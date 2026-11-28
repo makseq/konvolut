@@ -1,0 +1,384 @@
+"""The map server: the HTTP API of the canvas page and the static page itself.
+
+It owns nothing exclusively: state.json and the cards are re-read whenever they changed on
+disk, so a card changed by a session command or by hand shows up on the canvas within a second.
+It listens on 127.0.0.1 only and accepts POST bodies only as application/json, so a plain
+cross-site form cannot switch tabs or change the cards.
+
+GET  /api/state           the map, live numbers per topic and the launcher state
+GET  /api/card?id=        the card of one topic, with "new" marks
+GET  /api/history?id=     imported past messages and the topic's own session
+POST /api/focus           {id, source}            make a topic current (start its session if needed)
+POST /api/move            {dir, source}           move to the arrow-key neighbour
+POST /api/topic/create    {name, thought, mode, from}
+POST /api/topic/place     {id, x, y}
+POST /api/link/set        {from, to, mode}
+POST /api/link/remove     {from, to}
+POST /api/debt/add        {id, text}
+POST /api/debt/status     {id, num, status, until?}
+POST /api/conclusion/add  {id, text}
+POST /api/note/read       {id, key}
+POST /api/note/debt       {id, key}
+POST /api/ui              {action: "new_topic"}   ask the page to open the new-topic form
+GET  /, /<file>           the files of the web folder
+"""
+import errno
+import json
+import os
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+from . import cards, claude
+from .errors import KonvolutError
+from .history import TopicHistory
+from .launcher import Launcher
+from .state import MODE_ORDER, MODES, MapState, create_topic
+from .storage import file_sig
+from .terminal import KittyTerminal
+from .visits import Visits, link_fp
+
+CONTENT_TYPES = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.ico': 'image/x-icon',
+    '.woff2': 'font/woff2',
+}
+CARD_ACTIONS = ('/api/debt/add', '/api/debt/status', '/api/conclusion/add', '/api/note/read', '/api/note/debt')
+
+
+def log(msg):
+    sys.stderr.write(time.strftime('%H:%M:%S ') + msg + '\n')
+    sys.stderr.flush()
+
+
+class App:
+    """Everything the server knows: the map, the cards, the visits and the launcher."""
+
+    def __init__(self, inst, terminal=None):
+        self.inst = inst
+        self.map = MapState(inst)
+        self.terminal = terminal if terminal is not None else KittyTerminal(inst.kitten, inst.sock)
+        self.history = TopicHistory(inst)
+        self._cards = {}
+        self.visits = Visits(inst.visits_path, self.fingerprints, lambda tid: self.map.topics().get(tid))
+        self.launcher = Launcher(inst, self.map, self.terminal, lambda t: claude.topic_command(inst, t),
+                                 self.visits.commit)
+
+    def start(self, launcher_thread=True):
+        """The default topic becomes current; topics never seen before are seen as they are now."""
+        self.launcher.current = self.map.current()['default']
+        for tid in list(self.map.topics()):
+            self.visits.baseline(tid)
+        if launcher_thread:
+            self.launcher.start_thread()
+
+    # ---------- cards ----------
+
+    def card(self, tid):
+        """(parsed card or None, file signature), re-read when the file changed."""
+        p = self.inst.card_path(tid)
+        sig = file_sig(p)
+        c = self._cards.get(tid)
+        if c and c[0] == sig:
+            return c[1], sig
+        cd = cards.load_card(self.inst, tid) if sig else None
+        self._cards[tid] = (sig, cd)
+        return cd, sig
+
+    def fingerprints(self, tid):
+        """Everything on the topic's card that can be "new": items and links."""
+        cd, _ = self.card(tid)
+        fps = cd.fingerprints() if cd else set()
+        fps.update(link_fp(l) for l in self.map.current()['links'] if tid in (l['from'], l['to']))
+        return fps
+
+    def card_view(self, tid):
+        by_id = self.map.topics()
+        t = by_id[tid]
+        cd, sig = self.card(tid)
+        seen = self.visits.seen(tid)
+        day = cards.today()
+        conclusions = [{'key': it['key'], 'date': it['date'], 'text': it['text'], 'new': it['fp'] not in seen}
+                       for it in (cd.items('conclusions') if cd else [])]
+        debts = [{'num': it['num'], 'key': it['key'], 'state': cards.debt_state(it, day), 'status': it['status'],
+                  'until': it['until'], 'date': it['date'], 'text': it['text'], 'new': it['fp'] not in seen}
+                 for it in (cd.items('debts') if cd else [])]
+        notes = [{'key': it['key'], 'date': it['date'], 'status': it['status'], 'from': it['from'],
+                  'from_label': (by_id[it['from']]['label'] if it['from'] in by_id else it['from_label'] or it['from']),
+                  'text': it['text'], 'new': it['fp'] not in seen}
+                 for it in (cd.items('inbox') if cd else [])]
+        links = self.map.current()['links']
+        sees = [{'to': l['to'], 'label': by_id[l['to']]['label'], 'name': by_id[l['to']]['name'],
+                 'family': by_id[l['to']]['family'], 'mode': l['mode'], 'new': link_fp(l) not in seen}
+                for l in links if l['from'] == tid and l['to'] in by_id]
+        seen_by = [{'from': l['from'], 'label': by_id[l['from']]['label'], 'name': by_id[l['from']]['name'],
+                    'family': by_id[l['from']]['family'], 'mode': l['mode'], 'new': link_fp(l) not in seen}
+                   for l in links if l['to'] == tid and l['from'] in by_id]
+        for lst in (sees, seen_by):
+            lst.sort(key=lambda x: (MODE_ORDER[x['mode']], x['label']))
+        return {'ok': True, 'id': tid, 'label': t['label'], 'name': t['name'], 'family': t['family'],
+                'about': cd.about() if cd else '', 'file': self.inst.card_path(tid), 'sig': sig,
+                'last_visit': self.visits.baseline(tid)['at'], 'today': day.isoformat(),
+                'conclusions': conclusions, 'debts': debts, 'notes': notes, 'sees': sees, 'seen_by': seen_by}
+
+    # ---------- the whole map ----------
+
+    def history_count(self, tid):
+        t = self.map.topics().get(tid)
+        return self.history.count(t) if t else 0
+
+    def snapshot(self):
+        L = self.launcher
+        st = self.map.current()
+        by_id = self.map.topics()
+        nb = self.map.neighbours()
+        with L.cond:
+            # listed under the launcher's lock: a list taken while a tab opens still shows the previous tab
+            # as active, and sync would pull the current topic back to it
+            tabs = self.terminal.tabs()
+            L.sync(tabs)
+            open_ids = sorted({x['topic'] for x in tabs or [] if x['topic'] in by_id})
+            day = cards.today()
+            tlist = []
+            for t in st['topics']:
+                cd, sig = self.card(t['id'])
+                s = cards.card_summary(cd, day)
+                tlist.append({'id': t['id'], 'label': t['label'], 'name': t['name'], 'family': t['family'],
+                              'x': t['x'], 'y': t['y'], 'msg_count': t.get('msg_count') or 0,
+                              'neighbours': nb.get(t['id'], {}), 'open': s['open'], 'unread': s['unread'],
+                              'card': sig})
+            return {'version': self.map.version, 'default': st['default'], 'canvas': st['canvas'],
+                    'families': st['families'], 'modes': MODES, 'topics': tlist, 'links': st['links'],
+                    'current': L.current, 'history_count': self.history_count(L.current), 'open': open_ids,
+                    'terminal': tabs is not None, 'launching': L.launching, 'queue': list(L.queue),
+                    'sessions': len(open_ids), 'notice': L.current_notice(tabs),
+                    'ui': {'n': L.ui['n'], 'action': L.ui['action'], 'age': time.time() - L.ui['at']}}
+
+    def history_view(self, tid):
+        return {'ok': True, 'id': tid, 'messages': self.history.past.get(tid, []),
+                'new_work': self.history.own(self.map.topics()[tid]), 'seeded': bool(self.history.past),
+                'session_labels': self.history.session_labels}
+
+    # ---------- changes made on the canvas ----------
+
+    def need_topic(self, data, key='id'):
+        tid = str(data.get(key) or '')
+        if tid not in self.map.topics():
+            raise KonvolutError('No such topic: %s' % tid)
+        return tid
+
+    def api_create(self, data):
+        near = self.need_topic(data, 'from')
+        mode = data.get('mode') or 'conclusions_only'
+        mode = None if mode == 'none' else mode
+        t = self.visits.owner_change([near], lambda: create_topic(self.inst, str(data.get('name') or ''),
+                                                                  str(data.get('thought') or ''), mode, near))
+        self.map.invalidate()
+        self.visits.mark_all_seen(t['id'])
+        log('created %s next to %s (%s)' % (t['id'], near, mode))
+        f = self.launcher.focus(t['id'], 'canvas')
+        return dict(f, ok=True, id=t['id'], message='Created topic "%s".' % t['label'])
+
+    def api_place(self, data):
+        tid = self.need_topic(data)
+        try:
+            x, y = float(data.get('x')), float(data.get('y'))
+        except (TypeError, ValueError):
+            raise KonvolutError('The coordinates of the point are needed.')
+
+        def fn(st):
+            w, h = st['canvas']['width'], st['canvas']['height']
+            for t in st['topics']:
+                if t['id'] == tid:
+                    t['x'] = int(round(min(max(x, 24), w - 24)))
+                    t['y'] = int(round(min(max(y, 24), h - 48)))
+                    return {'x': t['x'], 'y': t['y']}
+        pos = self.map.mutate(fn)
+        log('placed %s at %s' % (tid, pos))
+        return {'ok': True, 'id': tid, **pos}
+
+    def api_link_set(self, data):
+        a, b = self.need_topic(data, 'from'), self.need_topic(data, 'to')
+        mode = data.get('mode')
+        if a == b:
+            raise KonvolutError('A topic cannot look at itself.')
+        if mode not in MODES:
+            raise KonvolutError('Unknown link mode.')
+
+        def fn(st):
+            for l in st['links']:
+                if l['from'] == a and l['to'] == b:
+                    l['mode'] = mode
+                    return
+            st['links'].append({'from': a, 'to': b, 'mode': mode})
+        self.visits.owner_change([a, b], lambda: self.map.mutate(fn))
+        return {'ok': True}
+
+    def api_link_remove(self, data):
+        a, b = self.need_topic(data, 'from'), self.need_topic(data, 'to')
+
+        def fn(st):
+            st['links'] = [l for l in st['links'] if not (l['from'] == a and l['to'] == b)]
+        self.visits.owner_change([a, b], lambda: self.map.mutate(fn))
+        return {'ok': True}
+
+    def api_card_change(self, path, data):
+        tid = self.need_topic(data)
+        name = self.map.topics()[tid]['name']
+        inst = self.inst
+        if path == '/api/debt/add':
+            fn = lambda: cards.add_debt(inst, tid, str(data.get('text') or ''), name)
+        elif path == '/api/conclusion/add':
+            fn = lambda: cards.add_conclusion(inst, tid, str(data.get('text') or ''), name)
+        elif path == '/api/debt/status':
+            try:
+                num = int(data.get('num'))
+            except (TypeError, ValueError):
+                raise KonvolutError('No debt number.')
+            fn = lambda: cards.set_debt_status(inst, tid, num, str(data.get('status') or ''), data.get('until'))
+        elif path == '/api/note/read':
+            fn = lambda: cards.mark_note_read(inst, tid, str(data.get('key') or ''))
+        else:
+            fn = lambda: cards.note_to_debt(inst, tid, str(data.get('key') or ''))
+        self.visits.owner_change([tid], fn)
+        return {'ok': True, 'card': self.card_view(tid)}
+
+    def api_ui(self, data):
+        if data.get('action') != 'new_topic':
+            raise KonvolutError('Unknown action.')
+        self.launcher.request_ui('new_topic')
+        return {'ok': True}
+
+    def post(self, path, data):
+        source = data.get('source') or 'canvas'
+        if path == '/api/focus':
+            return self.launcher.focus(str(data.get('id', '')), source)
+        if path == '/api/move':
+            return self.launcher.move(str(data.get('dir', '')), source)
+        if path == '/api/topic/create':
+            return self.api_create(data)
+        if path == '/api/topic/place':
+            return self.api_place(data)
+        if path == '/api/link/set':
+            return self.api_link_set(data)
+        if path == '/api/link/remove':
+            return self.api_link_remove(data)
+        if path in CARD_ACTIONS:
+            return self.api_card_change(path, data)
+        if path == '/api/ui':
+            return self.api_ui(data)
+        return None
+
+
+# ---------- http ----------
+
+def static_file(web_dir, path):
+    """(bytes, content type) of a file of the web folder, or None."""
+    rel = 'index.html' if path in ('', '/') else path.lstrip('/')
+    root = os.path.realpath(web_dir)
+    full = os.path.realpath(os.path.join(root, rel))
+    ctype = CONTENT_TYPES.get(os.path.splitext(full)[1].lower())
+    if not ctype or not full.startswith(root + os.sep) or not os.path.isfile(full):
+        return None
+    with open(full, 'rb') as f:
+        return f.read(), ctype
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'konvolut'
+
+    @property
+    def app(self):
+        return self.server.app
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def send_body(self, body, ctype, code=200):
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_json(self, obj, code=200):
+        self.send_body(json.dumps(obj, ensure_ascii=False).encode('utf-8'), 'application/json; charset=utf-8', code)
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        path = url.path
+        q = parse_qs(url.query)
+        app = self.app
+        try:
+            if path == '/api/state':
+                self.send_json(app.snapshot())
+            elif path in ('/api/card', '/api/history'):
+                tid = (q.get('id') or [''])[0]
+                if tid not in app.map.topics():
+                    return self.send_json({'ok': False, 'message': 'No such topic: %s' % tid}, 404)
+                self.send_json(app.card_view(tid) if path == '/api/card' else app.history_view(tid))
+            elif not path.startswith('/api/') and (f := static_file(app.inst.web_dir, path)):
+                self.send_body(f[0], f[1])
+            else:
+                self.send_json({'ok': False, 'message': 'not found'}, 404)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def do_POST(self):
+        path = self.path.split('?', 1)[0]
+        # JSON only: a plain cross-site form cannot trigger tab switching or change the cards
+        if not self.headers.get('Content-Type', '').startswith('application/json'):
+            return self.send_json({'ok': False, 'message': 'Content-Type: application/json is required'}, 415)
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+            data = json.loads(self.rfile.read(n) or b'{}')
+            if not isinstance(data, dict):
+                raise ValueError
+        except ValueError:
+            return self.send_json({'ok': False, 'message': 'invalid JSON'}, 400)
+        app = self.app
+        try:
+            res = app.post(path, data)
+            if res is None:
+                return self.send_json({'ok': False, 'message': 'not found'}, 404)
+        except KonvolutError as e:
+            res = {'ok': False, 'message': str(e)}
+        except Exception as e:                 # noqa: BLE001 - report, keep serving
+            log('%s %s failed: %r' % (path, data, e))
+            return self.send_json({'ok': False, 'message': 'Map server error: %s' % e}, 500)
+        if not res.get('ok'):
+            log('%s %s -> %s' % (path, data, res.get('message')))
+        res.setdefault('current', app.launcher.current)
+        self.send_json(res)
+
+
+def make_server(app, port, host='127.0.0.1'):
+    httpd = ThreadingHTTPServer((host, port), Handler)
+    httpd.app = app
+    return httpd
+
+
+def serve(inst):
+    app = App(inst)
+    app.map.current()
+    try:
+        httpd = make_server(app, inst.port)
+    except OSError as e:
+        if e.errno == errno.EADDRINUSE:
+            sys.exit('Port %d is already in use: the map server is already running or another program uses the port. '
+                     'Check: konvolut status   or   ss -ltnp | grep %d' % (inst.port, inst.port))
+        raise
+    app.start()
+    log('Konvolut server: http://127.0.0.1:%d  (kitty socket: %s%s)' % (
+        inst.port, inst.sock, ', test mode KONVOLUT_CMD' if inst.test_cmd else ''))
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass

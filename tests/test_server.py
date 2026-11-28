@@ -1,0 +1,313 @@
+import json
+import os
+import posixpath
+import re
+import shutil
+import time
+
+import pytest
+
+from konvolut import cards, launcher
+from konvolut.config import Instance
+
+from conftest import FakeTerminal, Server, clean_env
+
+FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'session.jsonl')
+STATE_KEYS = {'version', 'default', 'canvas', 'families', 'modes', 'topics', 'links', 'current', 'history_count',
+              'open', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui'}
+TOPIC_KEYS = {'id', 'label', 'name', 'family', 'x', 'y', 'msg_count', 'neighbours', 'open', 'unread', 'card'}
+CARD_KEYS = {'ok', 'id', 'label', 'name', 'family', 'about', 'file', 'sig', 'last_visit', 'today', 'conclusions',
+             'debts', 'notes', 'sees', 'seen_by'}
+
+
+def make(home, terminal=None, **env):
+    return Server(Instance(home, env=clean_env(home, **env)), terminal or FakeTerminal())
+
+
+def wait_for(cond, timeout=5.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_state_shape(server):
+    code, st = server.get('/api/state')
+    assert code == 200 and set(st) == STATE_KEYS
+    assert all(set(t) == TOPIC_KEYS for t in st['topics'])
+    assert st['current'] == 'kitchen' and st['terminal'] is True and st['sessions'] == 0
+    assert st['modes']['full_history'] == 'sees everything'
+    assert st['notice'] == 'Topic "Kitchen" has no open session. Click its dot to start it.'
+    by = {t['id']: t for t in st['topics']}
+    assert (by['garden']['open'], by['kitchen']['unread'], by['shed']['open']) == (1, 1, 1)
+    assert by['kitchen']['neighbours'] == {'left': 'garden', 'right': None, 'up': None, 'down': 'attic'}
+    assert st['ui']['n'] == 0
+
+
+def test_card_view(server):
+    code, c = server.get('/api/card?id=kitchen')
+    assert code == 200 and set(c) == CARD_KEYS
+    assert c['about'] == 'Where the oven, the sink and the table go.'
+    assert [(s['to'], s['mode']) for s in c['sees']] == [('garden', 'full_history'), ('attic', 'conclusions_only'),
+                                                        ('shed', 'occasional_reference')]
+    assert [(s['from'], s['mode']) for s in c['seen_by']] == [('garden', 'conclusions_only')]
+    assert c['notes'][0]['from_label'] == 'Garden' and c['notes'][0]['status'] == 'new'
+    assert not any(x['new'] for k in ('conclusions', 'debts', 'notes', 'sees', 'seen_by') for x in c[k])
+    assert server.get('/api/card?id=pond')[0] == 404
+    code, g = server.get('/api/card?id=garden')
+    assert [(d['num'], d['state']) for d in g['debts']] == [(1, 'open'), (2, 'done'), (3, 'deferred')]
+
+
+def test_history(home, inst):
+    os.makedirs(inst.session_dir(), exist_ok=True)
+    shutil.copy(FIXTURE, os.path.join(inst.session_dir(), '00000000-0000-4000-8000-000000000000.jsonl'))
+    past = {'topics': {'garden': [{'msg': 'old1', 'session': 'old', 'num': 1, 'ts': '2026-01-01T10:00', 'gist': 'Beds',
+                                   'unsure': False, 'own': True, 'other': 'kitchen', 'user': 'Q', 'asst': 'A',
+                                   'summary': False}]},
+            'sessions': {'old': {'short': 'old No. {n}', 'title': 'message {n} of the old session'}}}
+    with open(inst.past_messages_path, 'w') as f:
+        json.dump(past, f)
+    s = make(home)
+    try:
+        code, h = s.get('/api/history?id=garden')
+        assert code == 200 and h['seeded'] is True and h['messages'] == past['topics']['garden']
+        assert h['session_labels'] == past['sessions'] and len(h['new_work']) == 5
+        assert s.get('/api/history?id=kitchen')[1]['messages'] == []
+        assert s.get('/api/history?id=pond')[0] == 404
+        s.post('/api/focus', {'id': 'garden'})
+        assert s.get('/api/state')[1]['history_count'] == 6
+    finally:
+        s.close()
+
+
+def test_focus_queue_start_and_switch(home):
+    term = FakeTerminal()
+    s = make(home, term)
+    try:
+        code, r = s.post('/api/focus', {'id': 'garden', 'source': 'canvas'})
+        assert r == {'ok': True, 'action': 'queued', 'current': 'garden'}
+        assert wait_for(lambda: len(term.opened) == 1)
+        o = term.opened[0]
+        assert o['topic'] == 'garden' and o['keep_focus'] is False and o['cwd'] == s.app.inst.workdir
+        assert o['env'] == {'TOPIC_ID': 'garden', 'TOPIC_TITLE': 'Garden', 'KONVOLUT_HOME': home}
+        assert o['argv'][:2] == ['bash', '-c'] and o['argv'][3:7] == ['topic', '/bin/true', '-n', 'Garden']
+        assert wait_for(lambda: s.get('/api/state')[1]['launching'] is None)
+        assert s.post('/api/focus', {'id': 'kitchen'})[1]['action'] == 'queued'
+        assert wait_for(lambda: len(term.opened) == 2)
+        assert wait_for(lambda: s.get('/api/state')[1]['launching'] is None)
+        st = s.get('/api/state')[1]
+        assert st['open'] == ['garden', 'kitchen'] and st['sessions'] == 2 and st['notice'] is None
+        assert s.post('/api/focus', {'id': 'garden', 'source': 'terminal'})[1]['action'] == 'switched'
+        assert term.raised == 1
+        # no cap on open sessions: every topic gets its own, and so does a new one
+        for n, tid in enumerate(('attic', 'shed'), 3):
+            assert s.post('/api/focus', {'id': tid})[1]['action'] == 'queued'
+            assert wait_for(lambda: len(term.opened) == n)
+        r = s.post('/api/topic/create', {'name': 'Pantry', 'mode': 'none', 'from': 'shed'})[1]
+        assert r['action'] == 'queued' and wait_for(lambda: len(term.opened) == 5)
+        assert [o['topic'] for o in term.opened] == ['garden', 'kitchen', 'attic', 'shed', 'pantry']
+        assert wait_for(lambda: s.get('/api/state')[1]['sessions'] == 5)
+        assert s.post('/api/focus', {'id': 'pond'})[1] == {'ok': False, 'message': 'No such topic: pond',
+                                                           'current': 'pantry'}
+    finally:
+        s.close()
+
+
+def test_a_tab_switched_in_the_terminal_moves_the_canvas(home):
+    term = FakeTerminal()
+    term.list = [{'index': 1, 'id': 1, 'topic': 'garden', 'active': False},
+                 {'index': 2, 'id': 2, 'topic': 'shed', 'active': True}]
+    s = make(home, term)
+    try:
+        assert s.get('/api/state')[1]['current'] == 'shed'
+    finally:
+        s.close()
+
+
+class SlowListTerminal(FakeTerminal):
+    """The tab list of a page poll arrives late, as `kitten @ ls` can."""
+
+    def tabs(self, fresh=False):
+        tabs = super().tabs(fresh)
+        if not fresh:
+            time.sleep(0.8)
+        return tabs
+
+
+def test_a_tab_opening_during_a_poll_keeps_the_current_topic(home):
+    term = SlowListTerminal()
+    term.list = [{'index': 1, 'id': 1, 'topic': 'kitchen', 'active': True}]
+    s = make(home, term, KONVOLUT_DWELL='0.5')
+    try:
+        s.get('/api/state')
+        s.post('/api/focus', {'id': 'garden'})        # garden's tab opens 0.5 s later,
+        time.sleep(0.25)
+        st = s.get('/api/state')[1]                   # while this poll's tab list is on its way
+        assert st['current'] == 'garden' and wait_for(lambda: term.opened)
+    finally:
+        s.close()
+
+
+def test_skips_topics_passed_through(home):
+    term = FakeTerminal()
+    s = make(home, term, KONVOLUT_DWELL='0.4')
+    try:
+        s.post('/api/focus', {'id': 'garden'})
+        s.post('/api/move', {'dir': 'down'})          # garden -> shed before garden's session started
+        assert wait_for(lambda: len(term.opened) == 1)
+        time.sleep(0.3)
+        assert [o['topic'] for o in term.opened] == ['shed']
+    finally:
+        s.close()
+
+
+def test_no_terminal(home):
+    s = make(home, FakeTerminal(reachable=False))
+    try:
+        assert s.post('/api/focus', {'id': 'garden'})[1] == {'ok': True, 'action': 'no_terminal', 'current': 'garden'}
+        st = s.get('/api/state')[1]
+        assert st['terminal'] is False and st['notice'] is None and st['current'] == 'garden'
+        assert s.post('/api/move', {'dir': 'up'})[1]['message'] == 'There are no topics in that direction.'
+        assert s.post('/api/move', {'dir': 'right'})[1]['current'] == 'kitchen'
+        assert s.post('/api/move', {'dir': 'sideways'})[1]['ok'] is False
+    finally:
+        s.close()
+
+
+def test_create_place_and_links(server, terminal):
+    code, r = server.post('/api/topic/create', {'name': 'Pantry', 'thought': 'Jars\nand flour', 'mode': 'all_wrong',
+                                                'from': 'kitchen'})
+    assert r == {'ok': False, 'message': 'Unknown link mode: all_wrong', 'current': 'kitchen'}
+    code, r = server.post('/api/topic/create', {'name': 'Pantry', 'thought': 'Jars\nand flour', 'mode': 'full_history',
+                                                'from': 'kitchen'})
+    assert r['ok'] and r['id'] == 'pantry' and r['action'] == 'queued' and r['message'] == 'Created topic "Pantry".'
+    st = server.get('/api/state')[1]
+    t = next(x for x in st['topics'] if x['id'] == 'pantry')
+    assert (t['family'], st['current']) == ('indoor', 'pantry') and {'from': 'pantry', 'to': 'kitchen',
+                                                                     'mode': 'full_history'} in st['links']
+    c = server.get('/api/card?id=pantry')[1]
+    assert c['about'] == 'Jars\nand flour' and not any(x['new'] for x in c['sees'])
+    assert not any(x['new'] for x in server.get('/api/card?id=kitchen')[1]['seen_by'])
+    assert server.post('/api/topic/place', {'id': 'pantry', 'x': 5000, 'y': -5})[1] == {
+        'ok': True, 'id': 'pantry', 'x': 856, 'y': 24, 'current': 'pantry'}
+    assert server.post('/api/topic/place', {'id': 'pantry', 'x': 'left'})[1]['ok'] is False
+    assert server.post('/api/link/set', {'from': 'attic', 'to': 'attic', 'mode': 'full_history'})[1]['message'] == \
+        'A topic cannot look at itself.'
+    assert server.post('/api/link/set', {'from': 'attic', 'to': 'shed', 'mode': 'x'})[1]['message'] == 'Unknown link mode.'
+    assert server.post('/api/link/set', {'from': 'attic', 'to': 'shed', 'mode': 'occasional_reference'})[1]['ok']
+    assert server.post('/api/link/set', {'from': 'attic', 'to': 'shed', 'mode': 'conclusions_only'})[1]['ok']
+    links = server.get('/api/state')[1]['links']
+    assert [l for l in links if l['from'] == 'attic'] == [{'from': 'attic', 'to': 'shed', 'mode': 'conclusions_only'}]
+    assert not any(x['new'] for x in server.get('/api/card?id=attic')[1]['sees'])
+    assert server.post('/api/link/remove', {'from': 'attic', 'to': 'shed'})[1]['ok']
+    assert not [l for l in server.get('/api/state')[1]['links'] if l['from'] == 'attic']
+
+
+def test_card_actions(server):
+    r = server.post('/api/debt/add', {'id': 'attic', 'text': 'Fix the hatch'})[1]
+    assert r['ok'] and r['card']['debts'][0]['text'] == 'Fix the hatch' and r['card']['debts'][0]['new'] is False
+    r = server.post('/api/conclusion/add', {'id': 'attic', 'text': 'Boards are dry'})[1]
+    assert r['card']['conclusions'][-1]['text'] == 'Boards are dry'
+    r = server.post('/api/debt/status', {'id': 'attic', 'num': 1, 'status': 'deferred', 'until': '2099-02-03'})[1]
+    assert (r['card']['debts'][0]['state'], r['card']['debts'][0]['until']) == ('deferred', '2099-02-03')
+    assert server.post('/api/debt/status', {'id': 'attic', 'num': 'x', 'status': 'done'})[1]['message'] == 'No debt number.'
+    key = server.get('/api/card?id=kitchen')[1]['notes'][0]['key']
+    r = server.post('/api/note/read', {'id': 'kitchen', 'key': key})[1]
+    assert r['card']['notes'][0]['status'] == 'read'
+    r = server.post('/api/note/debt', {'id': 'kitchen', 'key': key})[1]
+    assert r['card']['debts'][-1]['text'].endswith('(from a note of topic "Garden")')
+    assert server.post('/api/note/debt', {'id': 'kitchen', 'key': 'nope'})[1]['ok'] is False
+    assert server.post('/api/debt/add', {'id': 'pond', 'text': 'x'})[1]['message'] == 'No such topic: pond'
+
+
+def test_new_marks_and_visits(server, monkeypatch, inst):
+    monkeypatch.setattr(launcher, 'VISIT_MIN', 0.0)
+    cards.add_conclusion(inst, 'garden', 'A session wrote this')
+    c = server.get('/api/card?id=garden')[1]
+    assert [x['text'] for x in c['conclusions'] if x['new']] == ['A session wrote this'] and c['last_visit'] is None
+    server.post('/api/focus', {'id': 'garden'})
+    server.post('/api/focus', {'id': 'kitchen'})        # leaving garden ends the visit
+    c = server.get('/api/card?id=garden')[1]
+    assert not any(x['new'] for x in c['conclusions']) and c['last_visit']
+    visits = json.load(open(inst.visits_path))
+    assert visits['garden']['at'] == c['last_visit']
+
+
+def test_ui_request(server):
+    assert server.post('/api/ui', {'action': 'new_topic'})[1] == {'ok': True, 'current': 'kitchen'}
+    ui = server.get('/api/state')[1]['ui']
+    assert ui['n'] == 1 and ui['action'] == 'new_topic' and 0 <= ui['age'] < 5
+    assert server.post('/api/ui', {'action': 'dance'})[1]['message'] == 'Unknown action.'
+
+
+def test_protocol_errors(server):
+    assert server.post('/api/focus', b'id=garden', ctype='application/x-www-form-urlencoded')[0] == 415
+    assert server.post('/api/focus', b'{not json')[0] == 400
+    assert server.post('/api/focus', b'[1, 2]')[0] == 400
+    assert server.post('/api/nothing', {})[0] == 404
+    assert server.get('/api/nothing')[0] == 404
+
+
+def test_static_files(server, inst):
+    code, ctype, body = server.raw('/')
+    assert code == 200 and ctype.startswith('text/html') and body.startswith(b'<!DOCTYPE html>')
+    assert server.raw('/index.html')[2] == body
+    for bad in ('/../config.json', '/%2e%2e/config.json', '/nope.js', '/index.html/x'):
+        assert server.get(bad)[0] == 404, bad
+    # a file that exists, with a served extension, but outside the web folder
+    assert server.get('/' + os.path.relpath(os.path.join(inst.home, 'state.json'), inst.web_dir))[0] == 404
+
+
+def test_page_files_resolve(server):
+    """Every script and style the page refers to, and every module those scripts import, is served."""
+    todo = ['/' + p for p in re.findall(r'(?:src|href)="([^":]+\.(?:js|css))"', server.raw('/')[2].decode())]
+    seen = set()
+    while todo:
+        path = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        code, ctype, body = server.raw(path)
+        assert code == 200, path
+        if path.endswith('.js'):
+            assert ctype.startswith('text/javascript'), path
+            base = posixpath.dirname(path)
+            todo += [posixpath.normpath(posixpath.join(base, m))
+                     for m in re.findall(r"^import (?:[^'\n]+ from )?'(\./[^']+)'", body.decode(), re.M)]
+        else:
+            assert ctype.startswith('text/css'), path
+    assert {'/style.css', '/js/main.js', '/js/keys.js'} <= seen
+    web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'konvolut', 'web')
+    on_disk = {'/' + os.path.relpath(os.path.join(r, f), web) for r, _, fs in os.walk(web) for f in fs}
+    assert on_disk - seen == {'/index.html'}, 'files of the web folder nothing uses'
+
+
+def test_session_files_and_hooks_in_settings(server, terminal, inst):
+    server.post('/api/focus', {'id': 'garden'})
+    assert wait_for(lambda: terminal.opened)
+    settings = json.load(open(os.path.join(inst.settings_dir, 'garden.json')))
+    start = settings['hooks']['SessionStart'][0]['hooks'][0]
+    assert start['command'].endswith("%s --home %s hook-start garden" % (inst.executable, inst.home))
+    assert settings['hooks']['UserPromptSubmit'][0]['hooks'][0]['timeout'] == 5
+    allow = settings['permissions']['allow']
+    assert 'Bash(%s conclude:*)' % inst.executable in allow and 'Read(/%s/**)' % inst.cards_dir in allow
+    assert open(os.path.join(inst.startup_dir, 'garden.md')).read().startswith('# This session is about one topic')
+
+
+def test_an_existing_session_is_resumed(inst):
+    from konvolut.claude import claude_command
+    t = {'id': 'garden', 'label': 'Garden', 'session': '00000000-0000-4000-8000-000000000000', 'first_prompt': 'Two words'}
+    assert claude_command(inst, t, 'S', 'G')[1:5] == ['-n', 'Garden', '--session-id', t['session']]
+    os.makedirs(inst.session_dir(), exist_ok=True)
+    shutil.copy(FIXTURE, os.path.join(inst.session_dir(), t['session'] + '.jsonl'))
+    cmd = claude_command(inst, t, 'S', 'G')
+    assert cmd[1:3] == ['--resume', t['session']] and '-n' not in cmd and cmd[-1] == 'G'   # no first prompt again
+
+
+@pytest.mark.parametrize('first', ['-x', '/clear', '!ls', 'update', 'Two words'])
+def test_first_prompt_argument(first):
+    from konvolut.claude import first_prompt_arg
+    out = first_prompt_arg(first)
+    assert out == first if first == 'Two words' else out == 'First thought on this topic:\n' + first

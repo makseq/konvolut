@@ -1,0 +1,80 @@
+"""How a topic session is started: the claude command line, and the per-topic settings file
+that adds this map's hooks and permission rules to the owner's own Claude Code settings."""
+import json
+import os
+import re
+import shlex
+import sys
+
+from . import context, sessions
+from .storage import atomic_write
+
+SESSION_COMMANDS = ('conclude', 'debt', 'done', 'drop', 'defer', 'note', 'new')
+
+# Keeps a failed claude start visible instead of closing the tab at once.
+PAUSE_ON_ERROR = ('"$@"; s=$?; if [ "$s" -ne 0 ]; then '
+                  'printf "\\nThe command exited with code %s. Press Enter to close the tab.\\n" "$s"; '
+                  'read -r _; fi')
+
+
+def first_prompt_arg(text):
+    text = (text or '').strip()
+    # claude would read a prompt starting with "-" as an option, one starting with "/" or "!" as
+    # a slash command or a shell command, and a lone word such as "update" as a sub-command
+    if text.startswith(('-', '/', '!')) or not re.search(r'\s', text):
+        return 'First thought on this topic:\n' + text
+    return text
+
+
+def claude_command(inst, t, startup, settings, with_prompt=True):
+    if sessions.session_exists(inst.session_dir(), t['session']):
+        cmd = [inst.claude, '--resume', t['session']]
+        new = False
+    else:
+        cmd = [inst.claude, '-n', t['label'], '--session-id', t['session']]
+        new = True
+    # --add-dir: the session may read the history files without permission prompts;
+    # --settings adds this topic's hooks and permission rules to the owner's own settings
+    cmd += ['--add-dir', inst.history_dir, '--append-system-prompt-file', startup, '--settings', settings]
+    if new and with_prompt and (t.get('first_prompt') or '').strip():
+        cmd.append(first_prompt_arg(t['first_prompt']))
+    return cmd
+
+
+def topic_command(inst, t, with_prompt=True):
+    """argv and extra environment for a topic tab (writes its start-up text and settings file)."""
+    env = {'TOPIC_ID': t['id'], 'TOPIC_TITLE': t['label'], 'KONVOLUT_HOME': inst.home}
+    startup, settings = write_session_files(inst, t)
+    real = claude_command(inst, t, startup, settings, with_prompt)
+    if inst.test_cmd:
+        # test mode: the would-be claude command goes along as "$@", so a test can see it in the tab
+        return ['bash', '-c', inst.test_cmd, 'topic'] + real, env
+    return ['bash', '-c', PAUSE_ON_ERROR, 'topic'] + real, env
+
+
+def hook_command(inst, kind, tid):
+    return ' '.join(shlex.quote(p) for p in (sys.executable or 'python3', inst.executable, '--home', inst.home,
+                                             kind, tid))
+
+
+def settings_obj(inst, tid):
+    allow = ['Bash(%s %s:*)' % (inst.executable, c) for c in SESSION_COMMANDS]
+    allow += ['Read(/%s/**)' % inst.cards_dir, 'Read(/%s/**)' % inst.history_dir]
+    return {
+        'hooks': {
+            'SessionStart': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-start', tid),
+                                         'timeout': 10}]}],
+            'UserPromptSubmit': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-prompt', tid),
+                                             'timeout': 5}]}],
+        },
+        'permissions': {'allow': allow},
+    }
+
+
+def write_session_files(inst, t):
+    """run/startup/<id>.md and run/settings/<id>.json for a topic tab; returns both paths."""
+    sp = os.path.join(inst.startup_dir, t['id'] + '.md')
+    gp = os.path.join(inst.settings_dir, t['id'] + '.json')
+    atomic_write(sp, context.startup_text(inst, t))
+    atomic_write(gp, json.dumps(settings_obj(inst, t['id']), ensure_ascii=False, indent=1) + '\n')
+    return sp, gp

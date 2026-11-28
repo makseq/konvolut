@@ -1,0 +1,22 @@
+{"type": "summary", "summary": "Garden beds", "leafUuid": "x"}
+{"type": "user", "isMeta": true, "message": {"role": "user", "content": "meta entry, never shown"}, "timestamp": "2026-03-01T09:59:00.000Z"}
+{"type": "user", "message": {"role": "user", "content": "<command-name>/clear</command-name>"}, "timestamp": "2026-03-01T09:59:30.000Z"}
+{"type": "user", "message": {"role": "user", "content": "How deep should the beds be?"}, "timestamp": "2026-03-01T10:00:00.000Z"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Let me check."}, {"type": "tool_use", "id": "t1", "name": "Read", "input": {}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "file text"}]}}
+{"type": "user", "message": {"content": "broken
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "About 30 cm."}]}}
+{"type": "user", "isSidechain": true, "message": {"role": "user", "content": "side chain prompt"}}
+{"type": "assistant", "isSidechain": true, "message": {"role": "assistant", "content": [{"type": "text", "text": "side chain reply"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "  Thirty centimetres is enough.  "}, {"type": "thinking", "thinking": "hidden"}]}}
+{"type": "user", "origin": {"kind": "task-notification"}, "message": {"role": "user", "content": "a background task finished"}}
+{"type": "user", "isCompactSummary": true, "message": {"role": "user", "content": "This session is being continued from a previous conversation that ran out of context. The beds are 30 cm deep."}, "timestamp": "2026-03-02T08:00:00.000Z"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Continuing."}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "\n  Line one\nLine two"}, {"type": "image", "source": {}}]}, "timestamp": "2026-03-02T09:00:00.000Z", "origin": {"kind": "human"}}
+{"type": "assistant", "message": {"role": "assistant", "content": "a plain string is not a reply"}}
+{"type": "user", "message": {"role": "user", "content": "[Request interrupted by user]"}}
+{"type": "user", "message": {"role": "user", "content": "<system-reminder>reminder</system-reminder>"}}
+{"type": "user", "message": {"role": "user", "content": "   "}}
+[1, 2, 3]
+{"type": "user", "message": {"role": "user", "content": "Please compare the clay beds and the sandy beds the clay beds and the sandy beds the clay beds and the sandy beds the clay beds and the sandy beds the clay beds and the sandy beds the clay beds and the sandy beds "}, "timestamp": "not a time"}
+{"type": "user", "message": {"role": "user", "content": "This session is being continued from a previous conversation. Older format."}, "timestamp": "2026-03-03T07:00:00.000Z"}

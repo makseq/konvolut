@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.venv/
+# an instance home never belongs in the repository; these guard against running with --home .
+/run/
+/state.json
+/config.json
+/cards/
+/history/
+/data/

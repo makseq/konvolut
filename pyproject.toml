@@ -1,0 +1,10 @@
+[project]
+name = "konvolut"
+version = "0.1.0"
+description = "A long conversation split into topics: one Claude Code session and one card per topic, on a canvas."
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

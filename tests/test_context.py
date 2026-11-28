@@ -1,0 +1,164 @@
+import json
+import os
+import re
+import subprocess
+import sys
+
+from konvolut import cards, context
+from konvolut.state import MapState
+
+from conftest import EXE, clean_env
+
+
+def hook(home, kind, tid):
+    p = subprocess.run([sys.executable, EXE, '--home', home, kind, tid], capture_output=True, text=True,
+                       env=clean_env(home), timeout=30)
+    return p.returncode, p.stdout, p.stderr
+
+
+def start(inst, tid):
+    text, now = context.session_start_text(inst, tid)
+    context.save_delivered(inst, tid, now)
+    return text
+
+
+def delta(inst, tid):
+    text, now = context.prompt_delta_text(inst, tid)
+    if now is not None:
+        context.save_delivered(inst, tid, now)
+    return text
+
+
+def set_link(inst, a, b, mode):
+    def fn(st):
+        st['links'] = [l for l in st['links'] if not (l['from'] == a and l['to'] == b)]
+        if mode:
+            st['links'].append({'from': a, 'to': b, 'mode': mode})
+    MapState(inst).update(fn)
+
+
+def test_session_start_shows_the_three_link_modes(inst):
+    text = start(inst, 'kitchen')
+    lines = text.split('\n')
+    assert lines[0].startswith('# Konvolut: fresh card of topic "Kitchen" (id kitchen) as of ')
+    assert '- [1] Order a new tap.' in lines
+    assert '- 2026-03-05 · from "Garden" (garden): Herbs could grow on the kitchen sill.' in lines
+    # sees everything: conclusions, open debts and the conversation file
+    i = lines.index('### "Garden" (garden): this topic sees everything in it. Card: %s' % inst.card_path('garden'))
+    assert lines[i + 1:i + 6] == ['Conclusions:', '- 2026-03-01 · Beds go to the south side.',
+                                  '- 2026-03-04 · The soil is clay: add sand.', 'Open debts:',
+                                  '- [1] Buy seeds for carrots.']
+    assert lines[i + 6].startswith('Conversation of this topic: %s (about ' % os.path.join(inst.history_dir, 'garden.md'))
+    # sees only conclusions: no debts
+    i = lines.index('### "Attic" (attic): this topic sees only conclusions in it. Card: %s' % inst.card_path('attic'))
+    assert lines[i + 1:i + 4] == ['Conclusions:', '- 2026-03-03 · Insulate before winter.', '']
+    # occasionally looks in: one line
+    assert ('### "Shed" (shed): this topic occasionally looks into its data. What it is about: Shed. Card: %s'
+            % inst.card_path('shed')) in lines
+    assert lines[-2] == 'garden: Garden; kitchen: Kitchen; attic: Attic; shed: Shed'
+    # the order of the links: everything, conclusions, occasionally
+    assert text.index('"Garden" (garden)') < text.index('"Attic" (attic)') < text.index('"Shed" (shed)')
+
+
+def test_closed_and_deferred_debts_are_only_counted(inst):
+    text = start(inst, 'garden')
+    assert '- [1] Buy seeds for carrots.' in text
+    assert 'Measure the beds' not in text and 'greenhouse' not in text
+    assert '2 more debts are closed or deferred: they are in the card file.' in text
+
+
+def test_prompt_delta_only_once(inst):
+    assert delta(inst, 'kitchen') == ''          # nothing delivered yet: counting starts here
+    start(inst, 'kitchen')
+    assert delta(inst, 'kitchen') == ''
+    cards.add_conclusion(inst, 'attic', 'Lay new boards')
+    text = delta(inst, 'kitchen')
+    assert text.startswith('# Konvolut: new since the previous message\n')
+    assert 'New conclusions in "Attic" (attic):' in text and 'Lay new boards' in text
+    assert delta(inst, 'kitchen') == ''
+    cards.add_debt(inst, 'attic', 'Not visible: only conclusions')
+    assert delta(inst, 'kitchen') == ''
+    cards.add_debt(inst, 'garden', 'Visible: sees everything')
+    text = delta(inst, 'kitchen')
+    assert 'New open debts in "Garden" (garden):' in text and '- [4] Visible: sees everything' in text
+    assert delta(inst, 'kitchen') == ''
+
+
+def test_prompt_delta_link_changes_and_notes(inst):
+    start(inst, 'kitchen')
+    set_link(inst, 'kitchen', 'shed', 'full_history')
+    set_link(inst, 'kitchen', 'attic', None)
+    cards.add_note(inst, 'kitchen', 'attic', 'Attic', 'Mind the stairs')
+    text = delta(inst, 'kitchen')
+    assert '### "Shed" (shed): this topic now sees everything in it' in text
+    assert 'No conclusions yet.' in text
+    assert 'This topic no longer sees "Attic" (attic).' in text
+    assert 'New notes for this topic:\n- %s · from "Attic" (attic): Mind the stairs' % cards.fmt_date(cards.today()) in text
+    set_link(inst, 'kitchen', 'shed', 'occasional_reference')
+    text = delta(inst, 'kitchen')
+    assert 'this topic now occasionally looks into its data. What it is about: Shed.' in text
+    assert delta(inst, 'kitchen') == ''
+
+
+def test_size_limit(inst):
+    def fill(card):
+        for i in range(120):
+            card.add('conclusions', {'t': 'c', 'date': '2026-01-01', 'text': ('conclusion %d ' % i) + 'x' * 900})
+        for i in range(80):
+            card.add('debts', {'t': 'd', 'num': None, 'status': 'open', 'until': '', 'date': '', 'text': 'y' * 700})
+    cards.update_card(inst, 'garden', fill)
+    cards.update_card(inst, 'kitchen', fill)
+    text = start(inst, 'kitchen')
+    assert len(text) <= context.LIMIT
+    assert re.search(r'^- \(\d+ more earlier: in the file %s\)$' % re.escape(inst.card_path('kitchen')), text, re.M)
+    assert 'conclusion 119 ' in text and 'conclusion 0 ' not in text
+    assert any(line.endswith('…') for line in text.split('\n'))
+
+
+def test_startup_text(inst):
+    t = MapState(inst).topics()['garden']
+    text = context.startup_text(inst, t)
+    assert text.startswith('# This session is about one topic: "Garden" (id garden)\n')
+    assert "Answer the owner in the owner's language" in text
+    for cmd in ('conclude', 'debt', 'done', 'drop', 'defer', 'note', 'new'):
+        assert '%s %s' % (inst.executable, cmd) in text
+    assert 'The earlier conversation of this topic is in the file %s' % os.path.join(inst.history_dir, 'garden.md') in text
+    shed = context.startup_text(inst, MapState(inst).topics()['shed'])
+    assert 'This topic has no earlier conversation: it is a new topic.' in shed
+
+
+def test_hooks_through_the_command_line(home, inst):
+    code, out, err = hook(home, 'hook-start', 'kitchen')
+    assert code == 0 and out.startswith('# Konvolut: fresh card of topic "Kitchen"') and err == ''
+    assert os.path.exists(context.delivered_path(inst, 'kitchen'))
+    assert hook(home, 'hook-prompt', 'kitchen') == (0, '', '')
+    cards.add_conclusion(inst, 'garden', 'Plant beans')
+    code, out, _ = hook(home, 'hook-prompt', 'kitchen')
+    assert code == 0 and 'Plant beans' in out
+    assert hook(home, 'hook-prompt', 'kitchen') == (0, '', '')
+
+
+def test_hooks_never_fail(home, inst):
+    # unknown topic, broken delivered file, broken card
+    assert hook(home, 'hook-prompt', 'pond') == (0, '', '')
+    code, out, _ = hook(home, 'hook-start', 'pond')
+    assert (code, out) == (0, '')
+    os.makedirs(inst.delivered_dir, exist_ok=True)
+    with open(context.delivered_path(inst, 'garden'), 'w') as f:
+        f.write('{not json')
+    assert hook(home, 'hook-prompt', 'garden') == (0, '', '')
+    assert json.load(open(context.delivered_path(inst, 'garden')))['links'] == {'kitchen': 'conclusions_only'}
+    with open(inst.card_path('attic'), 'wb') as f:
+        f.write(b'\xff\xfe\x00garbage\n## Debts\n- [x\n')
+    code, out, _ = hook(home, 'hook-start', 'kitchen')
+    assert code == 0 and '"Attic" (attic)' in out
+    # broken state: no output, a line in the error log, exit code 0
+    with open(inst.state_path, 'w') as f:
+        f.write('{"topics": [')
+    for kind in ('hook-start', 'hook-prompt'):
+        assert hook(home, kind, 'kitchen') == (0, '', '')
+    assert open(inst.hook_log).read().count(' kitchen: ') == 2
+    # broken settings: still no output and exit code 0
+    with open(os.path.join(home, 'config.json'), 'w') as f:
+        f.write('[')
+    assert hook(home, 'hook-start', 'kitchen') == (0, '', '')

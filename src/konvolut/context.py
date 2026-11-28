@@ -1,0 +1,335 @@
+"""The texts a topic session receives.
+
+  startup_text        short static text for --append-system-prompt-file: what the topic is,
+                      how the map works, the card commands and when to use them
+  session_start_text  SessionStart hook (start, resume, after compaction): the topic's fresh
+                      card and what it sees in other topics
+  prompt_delta_text   UserPromptSubmit hook: only what changed since the last delivery,
+                      nothing at all when nothing changed
+
+What a session has already been told is kept in run/delivered/<topic id>.json.
+"""
+import datetime
+import json
+import os
+import sys
+import time
+
+from . import cards
+from .cards import DOT, ELLIPSIS, load_card, open_debts
+from .state import MODE_HOW, MODE_ORDER, MODES, MapState, topics_by_id
+from .storage import atomic_write
+
+# Claude Code cuts plain hook output at 10 000 characters, so a hook text stays under LIMIT:
+# lists show their latest items, long items are cut, and the rest is pointed to in the card file.
+LIMIT = 9000
+CAPS = {'own': (10, 420), 'debts': (15, 300), 'notes': (10, 300), 'link': (5, 260), 'link_debts': (6, 200)}
+SEP = ' ' + DOT + ' '
+
+
+def _caps(scale):
+    return {k: (max(2, int(n * scale)), max(80, int(c * scale))) for k, (n, c) in CAPS.items()}
+
+
+def _cut(s, n):
+    return s if len(s) <= n else s[:n - 1].rstrip() + ELLIPSIS
+
+
+def _list(items, fmt, path, cap):
+    """The latest cap[0] items, each cut to cap[1] characters; the rest is pointed to in the card file."""
+    shown = items[-cap[0]:]
+    out = [fmt(it, cap[1]) for it in shown]
+    if len(items) > len(shown):
+        out.insert(0, '- (%d more earlier: in the file %s)' % (len(items) - len(shown), path))
+    return out
+
+
+def _concl(it, n):
+    return '- ' + (it['date'] + SEP if it['date'] else '') + _cut(it['text'], n)
+
+
+def _debt(it, n):
+    extra = ' (was deferred until %s, the date has passed)' % it['until'] if it['status'] == 'deferred' else ''
+    return '- [%d] %s%s' % (it['num'], _cut(it['text'], n), extra)
+
+
+def _label(by_id, tid):
+    return by_id[tid]['label'] if tid in by_id else tid
+
+
+def _note(by_id):
+    def fmt(it, n):
+        sender = it['from_label'] or _label(by_id, it['from']) or '?'
+        return '- %s%sfrom "%s" (%s): %s' % (it['date'], SEP, sender, it['from'] or '?', _cut(it['text'], n))
+    return fmt
+
+
+def _fit(build):
+    """build(caps) -> list of lines; tightens the caps until the text fits under LIMIT."""
+    for scale in (1, 0.75, 0.55, 0.4, 0.3):
+        text = '\n'.join(build(_caps(scale))) + '\n'
+        if len(text) <= LIMIT:
+            return text
+    return text[:LIMIT - 120].rstrip() + '\n' + ELLIPSIS + ' (cut to fit; the full text is in the card files)\n'
+
+
+def history_file(inst, tid):
+    p = os.path.join(inst.history_dir, tid + '.md')
+    return p if os.path.exists(p) else None
+
+
+def _size_kb(p):
+    try:
+        return max(1, round(os.path.getsize(p) / 1024))
+    except OSError:
+        return 0
+
+
+def out_links(st, tid, by_id):
+    ls = [l for l in st['links'] if l['from'] == tid and l['to'] in by_id and l['mode'] in MODES]
+    ls.sort(key=lambda l: (MODE_ORDER[l['mode']], by_id[l['to']]['label']))
+    return ls
+
+
+# ---------- session start ----------
+
+def session_start_text(inst, tid):
+    """(text, what was delivered)."""
+    st = MapState(inst).load()
+    by_id = topics_by_id(st)
+    t = by_id[tid]
+    card = load_card(inst, tid)
+    path = inst.card_path(tid)
+    now = datetime.datetime.now()
+    concl = card.items('conclusions') if card else []
+    debts = open_debts(card)
+    other = [d for d in (card.items('debts') if card else []) if cards.debt_state(d) != 'open']
+    notes = [n for n in (card.items('inbox') if card else []) if n['status'] == 'new']
+    links = out_links(st, tid, by_id)
+    lcards = {l['to']: load_card(inst, l['to']) for l in links}
+
+    def build(cap):
+        L = ['# Konvolut: fresh card of topic "%s" (id %s) as of %s' % (t['label'], tid, now.strftime('%Y-%m-%d %H:%M')),
+             'Card file: %s. This is the current state; changes will arrive together with the owner\'s messages.'
+             % path,
+             '', '## Conclusions of this topic']
+        L += _list(concl, _concl, path, cap['own']) if concl else ['- (none yet)']
+        L += ['', '## Open debts of this topic (the number in brackets is for the done, drop and defer commands)']
+        L += _list(debts, _debt, path, cap['debts']) if debts else ['- (none)']
+        if other:
+            L.append('%d more debts are closed or deferred: they are in the card file.' % len(other))
+        if notes:
+            L += ['', '## New notes for this topic from other topics']
+            L += _list(notes, _note(by_id), path, cap['notes'])
+        if links:
+            L += ['', '## What this topic sees in other topics']
+        for l in links:
+            o = by_id[l['to']]
+            oc = lcards[o['id']]
+            op = inst.card_path(o['id'])
+            L.append('')
+            if l['mode'] == 'occasional_reference':
+                L.append('### "%s" (%s): this topic occasionally looks into its data. What it is about: %s. Card: %s'
+                         % (o['label'], o['id'], o['name'], op))
+                continue
+            L.append('### "%s" (%s): this topic sees %s in it. Card: %s' % (o['label'], o['id'], MODE_HOW[l['mode']], op))
+            oconcl = oc.items('conclusions') if oc else []
+            L.append('Conclusions:')
+            L += _list(oconcl, _concl, op, cap['link']) if oconcl else ['- (none yet)']
+            if l['mode'] == 'full_history':
+                od = open_debts(oc)
+                L.append('Open debts:')
+                L += _list(od, _debt, op, cap['link_debts']) if od else ['- (none)']
+                h = history_file(inst, o['id'])
+                if h:
+                    L.append('Conversation of this topic: %s (about %d KB, not loaded into the session; search in it '
+                             'or read it in parts).' % (h, _size_kb(h)))
+        L += ['', '## Topics on the map (id: short name), the id is needed for the note command']
+        L.append('; '.join('%s: %s' % (o['id'], o['label']) for o in st['topics']))
+        return L
+    return _fit(build), delivered_now(inst, st, tid, by_id, card, dict(lcards))
+
+
+def delivered_now(inst, st, tid, by_id, card=None, lcards=None):
+    """What this topic's session has seen: conclusions (and for "sees everything" open debts) of
+    the topics it sees, by key, and the keys of its incoming notes."""
+    lcards = {} if lcards is None else lcards
+    card = card if card is not None else load_card(inst, tid)
+    links, c, d = {}, {}, {}
+    for l in out_links(st, tid, by_id):
+        to = l['to']
+        links[to] = l['mode']
+        if l['mode'] == 'occasional_reference':
+            continue
+        oc = lcards[to] if to in lcards else load_card(inst, to)
+        lcards[to] = oc
+        c[to] = [it['key'] for it in (oc.items('conclusions') if oc else [])]
+        if l['mode'] == 'full_history':
+            d[to] = [it['key'] for it in open_debts(oc)]
+    n = [it['key'] for it in (card.items('inbox') if card else [])]
+    return {'links': links, 'c': c, 'd': d, 'n': n}
+
+
+def delivered_path(inst, tid):
+    return os.path.join(inst.delivered_dir, tid + '.json')
+
+
+def save_delivered(inst, tid, data):
+    atomic_write(delivered_path(inst, tid), json.dumps(data, ensure_ascii=False))
+
+
+# ---------- before each prompt ----------
+
+def prompt_delta_text(inst, tid):
+    """Only what is new for the session since the last delivery: (text or '', what is delivered now)."""
+    st = MapState(inst).load()
+    by_id = topics_by_id(st)
+    if tid not in by_id:
+        return '', None
+    try:
+        with open(delivered_path(inst, tid), encoding='utf-8') as f:
+            prev = json.load(f)
+    except (OSError, ValueError):
+        prev = None
+    card = load_card(inst, tid)
+    lcards = {}
+    now = delivered_now(inst, st, tid, by_id, card, lcards)
+    if prev is None:
+        return '', now          # nothing delivered yet (no SessionStart): start counting from here
+    plan = []
+    for to, mode in now['links'].items():
+        oc = lcards.get(to)
+        was = prev.get('links', {}).get(to)
+        new_c = new_d = []
+        if mode != 'occasional_reference':
+            pc = set(prev.get('c', {}).get(to, []))
+            new_c = [it for it in (oc.items('conclusions') if oc else []) if it['key'] not in pc]
+        if mode == 'full_history':
+            pd = set(prev.get('d', {}).get(to, []))
+            new_d = [it for it in open_debts(oc) if it['key'] not in pd]
+        if was != mode or new_c or new_d:
+            plan.append((to, mode, was, new_c, new_d))
+    gone = [to for to in prev.get('links', {}) if to not in now['links'] and to in by_id]
+    pn = set(prev.get('n', []))
+    new_n = [it for it in (card.items('inbox') if card else []) if it['key'] not in pn]
+    if not plan and not gone and not new_n:
+        return '', now
+
+    def build(cap):
+        L = ['# Konvolut: new since the previous message']
+        for to, mode, was, new_c, new_d in plan:
+            o = by_id[to]
+            op = inst.card_path(to)
+            L.append('')
+            if was != mode:
+                if mode == 'occasional_reference':
+                    L.append('### "%s" (%s): this topic now occasionally looks into its data. What it is about: %s. '
+                             'Card: %s' % (o['label'], to, o['name'], op))
+                else:
+                    L.append('### "%s" (%s): this topic now sees %s in it' % (o['label'], to, MODE_HOW[mode]))
+            if new_c:
+                L.append('New conclusions in "%s" (%s):' % (o['label'], to) if was == mode else 'Conclusions:')
+                L += _list(new_c, _concl, op, cap['own'])
+            elif was != mode and mode != 'occasional_reference':
+                L.append('No conclusions yet.')
+            if new_d:
+                L.append('New open debts in "%s" (%s):' % (o['label'], to))
+                L += _list(new_d, _debt, op, cap['link_debts'])
+        for to in gone:
+            L += ['', 'This topic no longer sees "%s" (%s).' % (by_id[to]['label'], to)]
+        if new_n:
+            L += ['', 'New notes for this topic:']
+            L += _list(new_n, _note(by_id), inst.card_path(tid), cap['notes'])
+        return L
+    return _fit(build), now
+
+
+# ---------- the static start-up text ----------
+
+def startup_text(inst, t):
+    """The short static text for --append-system-prompt-file."""
+    card = load_card(inst, t['id'])
+    about = (card.about() if card else '') or t.get('name', '')
+    if len(about) > 900:
+        about = about[:899].rstrip() + ELLIPSIS
+    T = inst.executable
+    h = history_file(inst, t['id'])
+    if h:
+        hist = ('The earlier conversation of this topic is in the file %s (about %d KB): the owner\'s messages and the '
+                'replies in time order. It is not loaded into the session. If the owner refers to an earlier '
+                'discussion or details beyond the conclusions are needed, find the place with search (Grep) or read '
+                'the file in parts, not as a whole.' % (h, _size_kb(h)))
+    else:
+        hist = 'This topic has no earlier conversation: it is a new topic.'
+    return '\n'.join([
+        '# This session is about one topic: "%s" (id %s)' % (t['label'], t['id']),
+        '',
+        'Full name: %s' % t['name'],
+        'What the topic is about: %s' % about,
+        'Answer the owner in the owner\'s language: the language the owner writes to you in.',
+        '',
+        '## How the topic map works',
+        'The owner has split a big conversation into topics (ideas): each topic has its own Claude Code session and '
+        'its own card with conclusions, debts (what is left open) and incoming notes from other topics. '
+        'A link between topics says how much one topic sees of another: everything, only conclusions, or it '
+        'occasionally looks into the data. The owner watches the map and the card of the current topic in the window '
+        'on the right and marks debts there.',
+        '',
+        '## What you receive and when',
+        'At the start of the session (and after the conversation is compacted) you receive the fresh card of this '
+        'topic and what it sees in other topics. Before each message of the owner you receive only the changes: new '
+        'conclusions in the topics this topic sees, and new notes for it. If nothing changed, nothing arrives.',
+        '',
+        '## Card commands (run them through Bash exactly in this form, the topic is detected automatically)',
+        '- %s conclude "text": record a conclusion of this topic.' % T,
+        '- %s debt "text": add a debt.' % T,
+        '- %s done N: debt number N is done; %s drop N: dropped; %s defer N YYYY-MM-DD: deferred until that date. '
+        'The debt number is in square brackets in the card.' % (T, T, T),
+        '- %s note topic_id "text": send a note to another topic.' % T,
+        '- %s new "name" "first thought" --mode conclusions: create a new topic next to this one. '
+        '--mode says how the new topic sees this one: all (everything), conclusions (only conclusions), sometimes '
+        '(occasionally looks in), none (no link). The owner\'s screen does not switch to it; its session starts '
+        'when the owner opens it.' % T,
+        'Each command answers with one line. Each item is one line of text, short and to the point.',
+        '',
+        '## When to use them',
+        '- As soon as a decision is made or a result is obtained, record a conclusion in one or two sentences right '
+        'away. Do not wait for the end of the conversation.',
+        '- If something is left unfinished or postponed, add a debt. When a debt is closed, mark it.',
+        '- If a finding concerns another topic, send that topic a note.',
+        '- If the owner starts talking about another idea, say so in one line and offer to create a new topic for it '
+        '(the new command) or to switch to an existing topic on the map. Do not create a topic without the owner\'s '
+        'consent.',
+        '',
+        '## Conversation and card',
+        hist,
+        'Card of the topic: %s. You may read it; change it with the commands above.' % inst.card_path(t['id']),
+        '',
+    ])
+
+
+# ---------- hooks ----------
+
+def run_hook(make_instance, kind, tid):
+    """Never fails the session: any problem means no output and exit code 0."""
+    inst = None
+    try:
+        inst = make_instance()
+        if kind == 'hook-start':
+            text, now = session_start_text(inst, tid)
+        else:
+            text, now = prompt_delta_text(inst, tid)
+        if text:
+            sys.stdout.buffer.write(text.encode('utf-8'))
+            sys.stdout.flush()
+        if now is not None:        # saved after the output, so a failed write is delivered again next time
+            save_delivered(inst, tid, now)
+    except BaseException as e:   # noqa: BLE001 - a hook must never break the prompt
+        try:
+            if inst is not None:
+                os.makedirs(inst.run_dir, exist_ok=True)
+                with open(inst.hook_log, 'a', encoding='utf-8') as f:
+                    f.write('%s %s %s: %r\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), kind, tid, e))
+        except BaseException:   # noqa: BLE001
+            pass
+    os._exit(0)

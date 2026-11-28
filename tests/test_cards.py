@@ -1,0 +1,196 @@
+import os
+import re
+import subprocess
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from konvolut import cards
+from konvolut.config import Instance
+from konvolut.errors import KonvolutError
+
+from conftest import EXE, clean_env
+
+LENIENT = '''# Pantry
+
+free text before the first section stays
+
+## About
+Shelves and jars.
+
+## Conclusions
+- 2026-03-01 · Jars go on the top shelf.
+- 05.03.2026 · A date written the other way round.
+- No date at all.
+not a bullet: kept as it is
+  - indented: a detail of the item above
+
+## Debts
+- [4] open · 2026-03-01 · Fix the door.
+- [ ] Buy labels.
+- [x] Clean the floor.
+- Paint the walls.
+- [4] open · 2026-03-02 · Duplicate number gets a new one.
+- [7] DROPPED · 2026-03-02 · Upper-case status.
+- [8] deferred until 2020-01-01 · 2026-03-02 · Deferral in the past is open again.
+
+## Recipes
+- [1] open · this section is unknown, so this is not a debt
+
+## Inbox
+- 2026-03-05 · new · from kitchen "Kitchen" · Keep the flour dry.
+- 2026-03-06 · read · from garden · Seeds are in the pantry.
+- Plain note line.
+'''
+
+
+def test_lenient_parse():
+    c = cards.parse_card(LENIENT)
+    concl = c.items('conclusions')
+    assert [x['date'] for x in concl] == ['2026-03-01', '2026-03-05', '']
+    assert concl[2]['text'] == 'No date at all.'
+    debts = c.items('debts')
+    assert [(d['num'], d['status']) for d in debts] == [(4, 'open'), (9, 'open'), (10, 'done'), (11, 'open'),
+                                                       (12, 'open'), (7, 'dropped'), (8, 'deferred')]
+    assert cards.debt_state(debts[-1]) == 'open'
+    assert debts[-1]['until'] == '2020-01-01'
+    notes = c.items('inbox')
+    assert [(n['status'], n['from'], n['from_label']) for n in notes] == [('new', 'kitchen', 'Kitchen'),
+                                                                        ('read', 'garden', ''), ('new', '', '')]
+    assert c.about() == 'Shelves and jars.'
+    assert cards.card_summary(c) == {'open': 5, 'unread': 2}
+
+
+def test_unknown_lines_and_sections_survive_a_write(inst):
+    with open(inst.card_path('pantry'), 'w', encoding='utf-8') as f:
+        f.write(LENIENT)
+    cards.add_conclusion(inst, 'pantry', 'A new one', 'Pantry')
+    out = open(inst.card_path('pantry'), encoding='utf-8').read()
+    for keep in ('free text before the first section stays', 'not a bullet: kept as it is',
+                 '  - indented: a detail of the item above', '## Recipes',
+                 '- [1] open · this section is unknown, so this is not a debt',
+                 '- 05.03.2026 · A date written the other way round.', '- Plain note line.'):
+        assert keep in out.split('\n'), keep
+    # a new item goes after the last non-empty line of its section
+    lines = out.split('\n')
+    assert lines.index('  - indented: a detail of the item above') + 1 == \
+        lines.index('- %s · A new one' % cards.fmt_date(cards.today()))
+    # lenient debts got their numbers written, untouched items keep their raw line
+    assert '- [9] open · Buy labels.' in lines and '- [10] done · Clean the floor.' in lines
+    assert '- [4] open · 2026-03-01 · Fix the door.' in lines
+
+
+def test_render_canonical_english():
+    c = cards.parse_card(cards.new_card_text('Hall', 'Coats and shoes'))
+    c.add('conclusions', {'t': 'c', 'date': '2026-04-01', 'text': 'Hooks on the left'})
+    c.add('debts', {'t': 'd', 'num': None, 'status': 'open', 'until': '', 'date': '2026-04-01', 'text': 'Buy hooks'})
+    c.add('inbox', {'t': 'n', 'date': '2026-04-02', 'status': 'new', 'from': 'garden', 'from_label': 'The "big" garden',
+                    'text': 'Boots by the door'})
+    text = c.render()
+    assert '## About\nCoats and shoes\n' in text
+    assert '- 2026-04-01 · Hooks on the left' in text
+    assert '- [1] open · 2026-04-01 · Buy hooks' in text
+    assert '- 2026-04-02 · new · from garden "The \'big\' garden" · Boots by the door' in text
+    again = cards.parse_card(text)
+    assert [(n['from'], n['from_label']) for n in again.items('inbox')] == [('garden', "The 'big' garden")]
+
+
+def test_missing_section_is_created_in_its_place(inst):
+    with open(inst.card_path('bare'), 'w', encoding='utf-8') as f:
+        f.write('# Bare\n\n## About\nNothing else here.\n')
+    cards.add_debt(inst, 'bare', 'First debt')
+    cards.add_note(inst, 'bare', 'garden', 'Garden', 'A note')
+    cards.add_conclusion(inst, 'bare', 'A conclusion')
+    heads = [l for l in open(inst.card_path('bare'), encoding='utf-8').read().split('\n') if l.startswith('## ')]
+    assert heads == ['## About', '## Conclusions', '## Debts', '## Inbox']
+
+
+def test_card_actions(inst):
+    it = cards.add_debt(inst, 'attic', 'Fix the window')
+    assert it['num'] == 1
+    with pytest.raises(KonvolutError):
+        cards.add_debt(inst, 'attic', '   ')
+    with pytest.raises(KonvolutError, match='after today'):
+        cards.set_debt_status(inst, 'attic', 1, 'deferred', '2000-01-01')
+    with pytest.raises(KonvolutError, match='YYYY-MM-DD'):
+        cards.set_debt_status(inst, 'attic', 1, 'deferred', 'soon')
+    with pytest.raises(KonvolutError, match='no debt number 5'):
+        cards.set_debt_status(inst, 'attic', 5, 'done')
+    d = cards.set_debt_status(inst, 'attic', 1, 'deferred', '2099-12-31')
+    assert (d['status'], d['until']) == ('deferred', '2099-12-31')
+    assert '- [1] deferred until 2099-12-31 · ' in open(inst.card_path('attic'), encoding='utf-8').read()
+    key = cards.load_card(inst, 'kitchen').items('inbox')[0]['key']
+    cards.mark_note_read(inst, 'kitchen', key)
+    assert cards.load_card(inst, 'kitchen').items('inbox')[0]['status'] == 'read'
+    key = cards.load_card(inst, 'kitchen').items('inbox')[0]['key']
+    nd = cards.note_to_debt(inst, 'kitchen', key)
+    assert nd['text'] == 'Herbs could grow on the kitchen sill. (from a note of topic "Garden")'
+    with pytest.raises(KonvolutError, match='Note not found'):
+        cards.mark_note_read(inst, 'kitchen', 'n0000000000')
+
+
+def test_atomic_write_leaves_no_partial_or_temporary_file(inst):
+    path = inst.card_path('garden')
+    before = open(path, encoding='utf-8').read()
+
+    def boom(card):
+        card.add('conclusions', {'t': 'c', 'date': '2026-01-01', 'text': 'never written'})
+        raise RuntimeError('fails in the middle of a change')
+    with pytest.raises(RuntimeError):
+        cards.update_card(inst, 'garden', boom)
+    assert open(path, encoding='utf-8').read() == before
+    cards.add_conclusion(inst, 'garden', 'written in one step')
+    assert not [f for f in os.listdir(inst.cards_dir) if f.endswith('.tmp')]
+    after = open(path, encoding='utf-8').read()
+    assert 'written in one step' in after and len(after.split('\n')) == len(before.split('\n')) + 1
+
+
+def test_unique_debt_numbers_under_25_concurrent_threads(inst):
+    with ThreadPoolExecutor(25) as ex:
+        nums = list(ex.map(lambda i: cards.add_debt(inst, 'attic', 'thread debt %d' % i)['num'], range(25)))
+    assert sorted(nums) == list(range(1, 26))
+    c = cards.load_card(inst, 'attic')
+    assert sorted(d['num'] for d in c.items('debts')) == list(range(1, 26))
+    assert len({d['text'] for d in c.items('debts')}) == 25
+
+
+def test_unique_debt_numbers_under_25_concurrent_processes(home):
+    # 25 session commands at once, as 25 separate programs
+    procs = [subprocess.Popen([sys.executable, EXE, 'debt', 'process debt %d' % i], env=clean_env(home, TOPIC_ID='shed'),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for i in range(25)]
+    outs = [p.communicate(timeout=60) for p in procs]
+    assert all(p.returncode == 0 for p in procs), outs
+    nums = sorted(int(re.search(r'Debt \[(\d+)\]', o).group(1)) for o, _ in outs)
+    # the shed card already has one (numberless) debt, which becomes [1] on the first write
+    assert nums == list(range(2, 27))
+    inst = Instance(home, env=clean_env(home))
+    assert sorted(d['num'] for d in cards.load_card(inst, 'shed').items('debts')) == list(range(1, 27))
+
+
+def test_read_settled_waits_for_an_editor_that_empties_the_file(tmp_path):
+    p = str(tmp_path / 'card.md')
+    open(p, 'w').close()
+
+    def editor():
+        import time
+        time.sleep(0.15)
+        with open(p, 'w', encoding='utf-8') as f:
+            f.write('# Saved\n')
+    t = threading.Thread(target=editor)
+    t.start()
+    from konvolut.storage import read_settled
+    assert read_settled(p) == '# Saved\n'
+    t.join()
+
+
+def test_keys_and_fingerprints():
+    c = cards.parse_card(LENIENT)
+    d = c.items('debts')
+    assert d[0]['key'] == 'd4'
+    a = cards.parse_card(LENIENT.replace('Fix the door.', 'Fix the door!'))
+    assert a.items('debts')[0]['key'] == 'd4' and a.items('debts')[0]['fp'] != d[0]['fp']
+    twice = cards.parse_card('# T\n## Conclusions\n- 2026-01-01 · same\n- 2026-01-01 · same\n')
+    k = [x['key'] for x in twice.items('conclusions')]
+    assert k[1] == k[0] + '-2'

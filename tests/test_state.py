@@ -1,0 +1,106 @@
+import json
+import os
+
+import pytest
+
+from konvolut import layout, state
+from konvolut.config import Instance
+from konvolut.errors import KonvolutError
+
+from conftest import clean_env
+
+
+def test_neighbours_follow_the_arrow_cones(inst):
+    ms = state.MapState(inst)
+    nb = ms.neighbours()
+    assert nb['kitchen'] == {'left': 'garden', 'right': None, 'up': None, 'down': 'attic'}
+    assert nb['garden'] == {'left': None, 'right': 'kitchen', 'up': None, 'down': 'shed'}
+    assert layout.all_reachable(nb)
+
+
+def test_cached_view_follows_the_file(inst):
+    ms = state.MapState(inst)
+    v1 = ms.version
+    ms.current()
+    v2 = ms.version
+    assert v1 is None and v2
+    st = ms.load()
+    st['topics'][0]['x'] = 600
+    ms.save(st)
+    assert ms.topics()['garden']['x'] == 600
+    assert ms.version != v2
+
+
+def test_create_topic_links_family_and_persistence(inst):
+    t = state.create_topic(inst, '  Herb   corner ', 'Basil\nand mint', 'full_history', 'garden')
+    assert (t['id'], t['label'], t['name'], t['family']) == ('herb_corner', 'Herb corner', 'Herb corner', 'outdoor')
+    assert t['first_prompt'] == 'Basil\nand mint' and t['created'] and len(t['session']) == 36
+    again = Instance(inst.home, env=clean_env(inst.home))
+    st = state.MapState(again).load()
+    assert st['topics'][-1]['id'] == 'herb_corner'
+    assert {'from': 'herb_corner', 'to': 'garden', 'mode': 'full_history'} in st['links']
+    card = open(again.card_path('herb_corner'), encoding='utf-8').read()
+    assert card.startswith('# Herb corner\n') and '## About\nBasil\nand mint\n' in card
+    t2 = state.create_topic(inst, 'Herb corner', '', None, 'garden')
+    assert t2['id'] == 'herb_corner_2'
+    assert not [l for l in state.MapState(inst).load()['links'] if l['from'] == 'herb_corner_2']
+
+
+def test_create_topic_errors(inst):
+    with pytest.raises(KonvolutError):
+        state.create_topic(inst, '   ', '', 'conclusions_only', 'garden')
+    with pytest.raises(KonvolutError):
+        state.create_topic(inst, 'x' * 201, '', 'conclusions_only', 'garden')
+    with pytest.raises(KonvolutError):
+        state.create_topic(inst, 'Pond', '', 'bogus', 'garden')
+    with pytest.raises(KonvolutError):
+        state.create_topic(inst, 'Pond', '', 'conclusions_only', 'nowhere')
+
+
+def test_ids_and_labels(tmp_path):
+    taken = {'garden'}
+    assert state.make_id('Garden', taken, str(tmp_path)) == 'garden_2'
+    assert state.make_id('42 jars', set(), str(tmp_path)) == 'topic_42_jars'
+    assert state.make_id('\u03ba\u03ae\u03c0\u03bf\u03c2', set(), str(tmp_path)) == 'topic'   # Greek: no Latin letters
+    assert state.make_id('Caf\u00e9 corner', set(), str(tmp_path)) == 'cafe_corner'
+    assert state.make_id('A very long name for a topic that goes on', set(), str(tmp_path)) == 'a_very_long_name_for_a'
+    (tmp_path / 'pond.md').write_text('# Pond\n')
+    assert state.make_id('Pond', set(), str(tmp_path)) == 'pond_2'
+    assert state.short_label('Short name') == 'Short name'
+    assert state.short_label('A rather long name for the label here') == 'A rather long name for\u2026'
+
+
+def test_placement_is_free_on_canvas_and_reachable(inst):
+    made = []
+    for i, near in enumerate(['kitchen', 'kitchen', 'garden', 'attic', 'shed', 'kitchen', 'garden', 'attic']):
+        made.append(state.create_topic(inst, 'Room %d' % i, '', 'conclusions_only', near))
+    st = state.MapState(inst).load()
+    assert layout.check_layout(st['topics'], st['canvas']) == []
+    assert layout.all_reachable(layout.compute_neighbours(st['topics']))
+    # placement is deterministic: the first new topic goes right below kitchen
+    assert (made[0]['x'], made[0]['y']) == (450, 300)
+
+
+def test_canvas_grows_when_full(inst):
+    ms = state.MapState(inst)
+    st = ms.load()
+    st['canvas'] = {'width': 520, 'height': 520}
+    ms.save(st)
+    for i in range(16):
+        state.create_topic(inst, 'Box %d' % i, '', 'conclusions_only', 'kitchen')
+    st = ms.load()
+    assert st['canvas']['width'] > 520 or st['canvas']['height'] > 520
+    assert layout.check_layout(st['topics'], st['canvas']) == []
+    assert layout.all_reachable(layout.compute_neighbours(st['topics']))
+
+
+def test_init_home_makes_a_working_map(tmp_path):
+    home = str(tmp_path / 'fresh')
+    inst = Instance(home, env=clean_env(home))
+    assert state.init_home(inst) is True
+    assert state.init_home(inst) is False
+    st = json.load(open(inst.state_path))
+    assert st['default'] == 'first' and len(st['topics']) == 1 and st['links'] == []
+    assert os.path.exists(inst.card_path('first'))
+    t = state.create_topic(inst, 'Second', '', 'conclusions_only', 'first')
+    assert t['family'] == 'general'
