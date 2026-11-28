@@ -21,10 +21,11 @@ import hashlib
 import re
 
 from .errors import KonvolutError
-from .storage import WriteLock, atomic_write, read_settled, read_text
+from .storage import WriteLock, atomic_write, file_sig, read_settled, read_text
 
 DOT = '·'          # the separator inside an item line
 ELLIPSIS = '…'
+CARD_TRIES = 5     # a change is applied again this many times while someone else keeps saving the card
 
 # ---------- dates ----------
 
@@ -288,16 +289,21 @@ def load_card(inst, tid):
 
 
 def update_card(inst, tid, fn, title=None):
-    """Re-reads the card under the lock, applies fn(card), writes it back atomically if it changed."""
+    """Re-reads the card under the lock, applies fn(card), writes it back atomically if it changed.
+    If someone else (the owner's editor) saved the file after it was read, it is read and fn applied
+    again, so that save is never overwritten; after CARD_TRIES such saves the change is given up."""
     with WriteLock(inst.lock_path):
         path = inst.card_path(tid)
-        text = read_settled(path)
-        card = parse_card(text or new_card_text(title or tid, ''))
-        res = fn(card)
-        out = card.render()
-        if out != text:
-            atomic_write(path, out)
-        return res
+        for _ in range(CARD_TRIES):
+            sig = file_sig(path)
+            text = read_settled(path)
+            card = parse_card(text or new_card_text(title or tid, ''))
+            res = fn(card)
+            out = card.render()
+            if out == text or atomic_write(path, out, expect_sig=sig):
+                return res
+        raise KonvolutError('The card %s kept changing while the program was changing it (is it being saved in '
+                            'an editor?). Nothing was written: try again.' % path)
 
 
 # ---------- card actions shared by the server and the session commands ----------

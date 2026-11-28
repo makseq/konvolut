@@ -115,6 +115,36 @@ def test_size_limit(inst):
     assert any(line.endswith('…') for line in text.split('\n'))
 
 
+def test_what_the_size_cut_leaves_out_arrives_later(inst):
+    """A text too long even with the tightest caps is cut at the end; what the cut left out (here: link
+    sections and the new notes) must arrive with the next messages, not be counted as delivered."""
+    rooms = ['room%02d' % i for i in range(60)]
+
+    def add_rooms(st):
+        for i, rid in enumerate(rooms):
+            st['topics'].append({'id': rid, 'label': 'Room %d' % i, 'name': 'Room %d, what is stored in it and where' % i,
+                                 'family': 'indoor', 'x': 100, 'y': 100})
+            st['links'].append({'from': 'kitchen', 'to': rid, 'mode': 'occasional_reference'})
+
+    def deltas():
+        out = [delta(inst, 'kitchen') for _ in range(6)]
+        assert all(len(t) <= context.LIMIT for t in out) and out[-1] == ''
+        return [t for t in out if t]
+    # the text before a message
+    start(inst, 'kitchen')
+    MapState(inst).update(add_rooms)
+    cards.add_note(inst, 'kitchen', 'garden', 'Garden', 'Water the herbs')
+    texts = deltas()
+    assert 'cut to fit' in texts[0] and 'Water the herbs' not in texts[0]
+    got = '\n'.join(texts)
+    assert 'Water the herbs' in got and all('(%s)' % r in got for r in rooms)
+    # the text at the start of a session
+    first = start(inst, 'kitchen')
+    assert 'cut to fit' in first and not all('(%s)' % r in first for r in rooms)
+    got = first + '\n'.join(deltas())
+    assert all('(%s)' % r in got for r in rooms)
+
+
 def test_startup_text(inst):
     t = MapState(inst).topics()['garden']
     text = context.startup_text(inst, t)

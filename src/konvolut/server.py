@@ -50,6 +50,7 @@ CONTENT_TYPES = {
     '.woff2': 'font/woff2',
 }
 CARD_ACTIONS = ('/api/debt/add', '/api/debt/status', '/api/conclusion/add', '/api/note/read', '/api/note/debt')
+LOOPBACK_NAMES = ('127.0.0.1', 'localhost', '[::1]')
 
 
 def log(msg):
@@ -135,14 +136,13 @@ class App:
 
     def snapshot(self):
         L = self.launcher
-        st = self.map.current()
-        by_id = self.map.topics()
-        nb = self.map.neighbours()
         with L.cond:
             # listed under the launcher's lock: a list taken while a tab opens still shows the previous tab
             # as active, and sync would pull the current topic back to it
             tabs = self.terminal.tabs()
             L.sync(tabs)
+            # the map is taken once, after the sync (which may reload it): topics and version always match
+            st, by_id, nb, version = self.map.view()
             open_ids = sorted({x['topic'] for x in tabs or [] if x['topic'] in by_id})
             day = cards.today()
             tlist = []
@@ -153,7 +153,7 @@ class App:
                               'x': t['x'], 'y': t['y'], 'msg_count': t.get('msg_count') or 0,
                               'neighbours': nb.get(t['id'], {}), 'open': s['open'], 'unread': s['unread'],
                               'card': sig})
-            return {'version': self.map.version, 'default': st['default'], 'canvas': st['canvas'],
+            return {'version': version, 'default': st['default'], 'canvas': st['canvas'],
                     'families': st['families'], 'modes': MODES, 'topics': tlist, 'links': st['links'],
                     'current': L.current, 'history_count': self.history_count(L.current), 'open': open_ids,
                     'terminal': tabs is not None, 'launching': L.launching, 'queue': list(L.queue),
@@ -311,7 +311,18 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, obj, code=200):
         self.send_body(json.dumps(obj, ensure_ascii=False).encode('utf-8'), 'application/json; charset=utf-8', code)
 
+    def foreign(self):
+        """True for a request addressed to another host name or sent by a page of another origin: with DNS
+        rebinding a web page of another site reaches this server under its own host name. Requests without
+        Origin (the command line, curl) are not from a web page and stay allowed."""
+        hosts = {'%s:%d' % (h, self.server.server_address[1]) for h in LOOPBACK_NAMES}
+        origin = self.headers.get('Origin')
+        return ((self.headers.get('Host') or '').lower() not in hosts
+                or (origin is not None and origin.lower() not in {'http://' + h for h in hosts}))
+
     def do_GET(self):
+        if self.foreign():
+            return self.send_json({'ok': False, 'message': 'forbidden'}, 403)
         url = urlsplit(self.path)
         path = url.path
         q = parse_qs(url.query)
@@ -332,6 +343,8 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_POST(self):
+        if self.foreign():
+            return self.send_json({'ok': False, 'message': 'forbidden'}, 403)
         path = self.path.split('?', 1)[0]
         # JSON only: a plain cross-site form cannot trigger tab switching or change the cards
         if not self.headers.get('Content-Type', '').startswith('application/json'):

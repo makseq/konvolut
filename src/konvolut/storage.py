@@ -72,7 +72,9 @@ class WriteLock:
         return False
 
 
-def atomic_write(path, text):
+def atomic_write(path, text, expect_sig=None):
+    """With expect_sig, the file is replaced only if its signature is still expect_sig right before the
+    replace (otherwise someone else has saved it meanwhile and nothing is written). True if written."""
     d = os.path.dirname(path)
     os.makedirs(d, exist_ok=True)
     tmp = os.path.join(d, '.%s.%d.%d.tmp' % (os.path.basename(path), os.getpid(), threading.get_ident()))
@@ -80,7 +82,11 @@ def atomic_write(path, text):
         f.write(text)
         f.flush()
         os.fsync(f.fileno())
+    if expect_sig is not None and file_sig(path) != expect_sig:
+        os.remove(tmp)
+        return False
     os.replace(tmp, path)
+    return True
 
 
 def read_text(path):

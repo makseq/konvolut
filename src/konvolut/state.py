@@ -74,7 +74,8 @@ class MapState:
 
     # -- the cached view used by the server --
 
-    def current(self):
+    def view(self):
+        """(state, topics by id, neighbours, version), all of one and the same reading of the file."""
         sig = file_sig(self.path)
         with self._lock:
             if sig != self._sig or self._st is None:
@@ -82,7 +83,10 @@ class MapState:
                 self._sig, self._st = sig, st
                 self._by_id = topics_by_id(st)
                 self._nb = layout.compute_neighbours(st['topics'])
-            return self._st
+            return self._st, self._by_id, self._nb, self._sig
+
+    def current(self):
+        return self.view()[0]
 
     def topics(self):
         self.current()

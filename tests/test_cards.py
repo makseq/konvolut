@@ -147,6 +147,35 @@ def test_atomic_write_leaves_no_partial_or_temporary_file(inst):
     assert 'written in one step' in after and len(after.split('\n')) == len(before.split('\n')) + 1
 
 
+def test_a_save_in_an_editor_during_a_change_is_not_overwritten(inst):
+    path = inst.card_path('garden')
+
+    def editor_saves(change):       # in place, as many editors do
+        text = change(open(path, encoding='utf-8').read())
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
+        return text
+    calls = []
+
+    def fn(card):                   # the owner saves the card after the program has read it
+        calls.append(1)
+        if len(calls) == 1:
+            editor_saves(lambda t: t.replace('south side', 'sunny south-east side'))
+        card.add('conclusions', {'t': 'c', 'date': '2026-03-09', 'text': 'Water in the morning.'})
+    cards.update_card(inst, 'garden', fn)
+    text = open(path, encoding='utf-8').read()
+    assert 'sunny south-east side' in text and 'Water in the morning.' in text and len(calls) == 2
+    # an editor that saves again every time: a plain error, and the editor's last save stays as it is
+    saved = []
+
+    def fn_busy(card):
+        saved.append(editor_saves(lambda t: t + 'edit\n'))
+        card.add('conclusions', {'t': 'c', 'date': '2026-03-09', 'text': 'Never written.'})
+    with pytest.raises(KonvolutError, match='kept changing'):
+        cards.update_card(inst, 'garden', fn_busy)
+    assert len(saved) == cards.CARD_TRIES and open(path, encoding='utf-8').read() == saved[-1]
+
+
 def test_unique_debt_numbers_under_25_concurrent_threads(inst):
     with ThreadPoolExecutor(25) as ex:
         nums = list(ex.map(lambda i: cards.add_debt(inst, 'attic', 'thread debt %d' % i)['num'], range(25)))

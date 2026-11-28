@@ -65,12 +65,34 @@ def _note(by_id):
 
 
 def _fit(build):
-    """build(caps) -> list of lines; tightens the caps until the text fits under LIMIT."""
+    """build(caps) -> list of lines; tightens the caps until the text fits under LIMIT.
+    (text, how many of the lines of the last build are in the text whole)."""
     for scale in (1, 0.75, 0.55, 0.4, 0.3):
-        text = '\n'.join(build(_caps(scale))) + '\n'
+        lines = build(_caps(scale))
+        text = '\n'.join(lines) + '\n'
         if len(text) <= LIMIT:
-            return text
-    return text[:LIMIT - 120].rstrip() + '\n' + ELLIPSIS + ' (cut to fit; the full text is in the card files)\n'
+            return text, len(lines)
+    head = text[:LIMIT - 120].rstrip()
+    return head + '\n' + ELLIPSIS + ' (cut to fit; the full text is in the card files)\n', head.count('\n')
+
+
+def _pending(now, prev, sections, kept, new_notes):
+    """Takes out of the delivery record `now` what the final cut of the text left out, so it is shown
+    next time: sections is [(end line, linked topic id, or None for the new notes)], kept the number of
+    whole lines in the text; a linked topic cut away goes back to how prev had it."""
+    for end, to in sections:
+        if end <= kept:
+            continue
+        if to is None:
+            cut = {it['key'] for it in new_notes}
+            now['n'] = [k for k in now['n'] if k not in cut]
+            continue
+        for k in ('links', 'c', 'd'):
+            if to in prev.get(k, {}):
+                now[k][to] = prev[k][to]
+            else:
+                now[k].pop(to, None)
+    return now
 
 
 def history_file(inst, tid):
@@ -107,8 +129,10 @@ def session_start_text(inst, tid):
     notes = [n for n in (card.items('inbox') if card else []) if n['status'] == 'new']
     links = out_links(st, tid, by_id)
     lcards = {l['to']: load_card(inst, l['to']) for l in links}
+    sections = []
 
     def build(cap):
+        del sections[:]
         L = ['# Konvolut: fresh card of topic "%s" (id %s) as of %s' % (t['label'], tid, now.strftime('%Y-%m-%d %H:%M')),
              'Card file: %s. This is the current state; changes will arrive together with the owner\'s messages.'
              % path,
@@ -121,6 +145,7 @@ def session_start_text(inst, tid):
         if notes:
             L += ['', '## New notes for this topic from other topics']
             L += _list(notes, _note(by_id), path, cap['notes'])
+            sections.append((len(L), None))
         if links:
             L += ['', '## What this topic sees in other topics']
         for l in links:
@@ -131,6 +156,7 @@ def session_start_text(inst, tid):
             if l['mode'] == 'occasional_reference':
                 L.append('### "%s" (%s): this topic occasionally looks into its data. What it is about: %s. Card: %s'
                          % (o['label'], o['id'], o['name'], op))
+                sections.append((len(L), o['id']))
                 continue
             L.append('### "%s" (%s): this topic sees %s in it. Card: %s' % (o['label'], o['id'], MODE_HOW[l['mode']], op))
             oconcl = oc.items('conclusions') if oc else []
@@ -144,10 +170,12 @@ def session_start_text(inst, tid):
                 if h:
                     L.append('Conversation of this topic: %s (about %d KB, not loaded into the session; search in it '
                              'or read it in parts).' % (h, _size_kb(h)))
+            sections.append((len(L), o['id']))
         L += ['', '## Topics on the map (id: short name), the id is needed for the note command']
         L.append('; '.join('%s: %s' % (o['id'], o['label']) for o in st['topics']))
         return L
-    return _fit(build), delivered_now(inst, st, tid, by_id, card, dict(lcards))
+    text, kept = _fit(build)
+    return text, _pending(delivered_now(inst, st, tid, by_id, card, dict(lcards)), {}, sections, kept, notes)
 
 
 def delivered_now(inst, st, tid, by_id, card=None, lcards=None):
@@ -215,7 +243,10 @@ def prompt_delta_text(inst, tid):
     if not plan and not gone and not new_n:
         return '', now
 
+    sections = []
+
     def build(cap):
+        del sections[:]
         L = ['# Konvolut: new since the previous message']
         for to, mode, was, new_c, new_d in plan:
             o = by_id[to]
@@ -235,13 +266,17 @@ def prompt_delta_text(inst, tid):
             if new_d:
                 L.append('New open debts in "%s" (%s):' % (o['label'], to))
                 L += _list(new_d, _debt, op, cap['link_debts'])
+            sections.append((len(L), to))
         for to in gone:
             L += ['', 'This topic no longer sees "%s" (%s).' % (by_id[to]['label'], to)]
+            sections.append((len(L), to))
         if new_n:
             L += ['', 'New notes for this topic:']
             L += _list(new_n, _note(by_id), inst.card_path(tid), cap['notes'])
+            sections.append((len(L), None))
         return L
-    return _fit(build), now
+    text, kept = _fit(build)
+    return text, _pending(now, prev, sections, kept, new_n)
 
 
 # ---------- the static start-up text ----------

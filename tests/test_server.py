@@ -9,6 +9,7 @@ import pytest
 
 from konvolut import cards, launcher
 from konvolut.config import Instance
+from konvolut.state import create_topic
 
 from conftest import FakeTerminal, Server, clean_env
 
@@ -150,6 +151,31 @@ def test_a_tab_opening_during_a_poll_keeps_the_current_topic(home):
         s.close()
 
 
+class TopicCreatedDuringListTerminal(FakeTerminal):
+    """A session command creates a topic while the tab list of a page poll is on its way."""
+
+    def __init__(self, inst):
+        super().__init__()
+        self.inst = inst
+
+    def tabs(self, fresh=False):
+        if self.inst:
+            create_topic(self.inst, 'Pantry', '', None, 'kitchen')
+            self.inst = None
+        return super().tabs(fresh)
+
+
+def test_a_state_answer_never_pairs_old_topics_with_a_new_version(home, inst):
+    s = make(home, TopicCreatedDuringListTerminal(inst))
+    try:
+        first, second = s.get('/api/state')[1], s.get('/api/state')[1]
+        assert [t['id'] for t in second['topics']][-1] == 'pantry'
+        # the page rebuilds its points only when the version changes: the same version must mean the same topics
+        assert first['version'] != second['version'] or first['topics'] == second['topics']
+    finally:
+        s.close()
+
+
 def test_skips_topics_passed_through(home):
     term = FakeTerminal()
     s = make(home, term, KONVOLUT_DWELL='0.4')
@@ -248,6 +274,31 @@ def test_protocol_errors(server):
     assert server.post('/api/focus', b'[1, 2]')[0] == 400
     assert server.post('/api/nothing', {})[0] == 404
     assert server.get('/api/nothing')[0] == 404
+
+
+def test_requests_from_other_sites_are_refused(server):
+    """DNS rebinding: a page of another site reaches the server under its own host name; it must not read
+    or change anything. The page itself (same loopback origin) and the command line (no Origin) still work."""
+    import http.client
+    port = server.httpd.server_address[1]
+
+    def ask(method, path, host, origin=None):
+        c = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+        headers = {'Host': host, 'Content-Type': 'application/json'}
+        if origin:
+            headers['Origin'] = origin
+        c.request(method, path, b'{"name": "Pantry", "from": "kitchen"}' if method == 'POST' else None, headers)
+        status = c.getresponse().status
+        c.close()
+        return status
+    assert ask('GET', '/api/state', 'rebound.example:%d' % port) == 403
+    assert ask('GET', '/', 'rebound.example:%d' % port) == 403
+    assert ask('GET', '/api/state', '127.0.0.1:%d' % (port + 1 if port < 65535 else 1)) == 403
+    assert ask('POST', '/api/topic/create', '127.0.0.1:%d' % port, 'http://rebound.example:%d' % port) == 403
+    assert 'pantry' not in [t['id'] for t in server.get('/api/state')[1]['topics']]
+    assert ask('GET', '/api/state', '127.0.0.1:%d' % port) == 200
+    assert ask('GET', '/api/state', 'localhost:%d' % port, 'http://localhost:%d' % port) == 200
+    assert ask('POST', '/api/topic/create', '[::1]:%d' % port, 'http://[::1]:%d' % port) == 200
 
 
 def test_static_files(server, inst):
