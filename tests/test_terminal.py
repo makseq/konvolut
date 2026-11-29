@@ -127,6 +127,61 @@ def test_tmux_quoting():
     assert desktop.tmux_quote('a "b" $HOME \\ #{x}') == '"a \\"b\\" \\$HOME \\\\ ##{x}"'
 
 
+def stub_program(folder, name, body='exit 0'):
+    folder.mkdir(exist_ok=True)
+    path = folder / name
+    path.write_text('#!/bin/sh\n%s\n' % body)
+    path.chmod(0o755)
+    return path
+
+
+def test_the_clipboard_program_follows_the_desktop(tmp_path, monkeypatch):
+    """Text selected with the mouse leaves tmux through the desktop's clipboard program."""
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    progs = tmp_path / 'bin'
+    for name in ('xclip', 'xsel', 'wl-copy', 'pbcopy'):
+        stub_program(progs, name)
+    x11 = {'PATH': str(progs), 'DISPLAY': ':0'}
+    assert desktop.clipboard_command(x11) == '%s -selection clipboard -in >/dev/null 2>&1' % (progs / 'xclip')
+    assert desktop.clipboard_command(dict(x11, WAYLAND_DISPLAY='wayland-0')) == '%s >/dev/null 2>&1' % (progs / 'wl-copy')
+    (progs / 'xclip').unlink()
+    assert desktop.clipboard_command(x11) == '%s --clipboard --input >/dev/null 2>&1' % (progs / 'xsel')
+    assert desktop.clipboard_command({'PATH': str(progs)}) is None                      # no desktop to copy to
+    assert desktop.clipboard_command({'PATH': str(tmp_path), 'DISPLAY': ':0'}) is None    # no program for it
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    assert desktop.clipboard_command({'PATH': str(progs)}) == '%s >/dev/null 2>&1' % (progs / 'pbcopy')
+
+
+@needs_tmux
+def test_a_mouse_selection_goes_to_the_clipboard_program(inst, tmp_path, monkeypatch):
+    """The generated configuration: what the mouse selected in a topic's terminal is piped to the clipboard
+    program when the selection ends, and the right button opens no tmux menu (the browser shows its own)."""
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    copied = tmp_path / 'copied.txt'
+    progs = tmp_path / 'my "bin" $x #1'                 # a path the configuration has to quote
+    stub_program(progs, 'xclip', 'cat > "%s"' % copied)
+    conf = tmp_path / 'tmux.conf'
+    conf.write_text(desktop.tmux_conf_text(inst, {'PATH': str(progs), 'DISPLAY': ':0'}))
+    t = TmuxTerminal(TMUX, str(tmp_path / 'tmux.sock'), str(conf), attach_wait=0)
+    try:
+        assert t.open_tab('garden', 'Garden', 'Garden', str(tmp_path), {},
+                          ['sh', '-c', 'echo "beds and soil"; sleep 30'], False)[0]
+        assert wait_for(lambda: 'beds and soil' in t.run('capture-pane', '-p', '-t', '=garden:')[1])
+        # releasing the button after a drag, a double and a triple click all end in this command
+        assert 'copy-pipe-and-cancel' in t.run('list-keys', '-T', 'copy-mode', 'MouseDragEnd1Pane')[1]
+        for step in (['copy-mode'], ['send-keys', '-X', 'history-top'], ['send-keys', '-X', 'select-line'],
+                     ['send-keys', '-X', 'copy-pipe-and-cancel']):
+            assert t.run(step[0], '-t', '=garden:', *step[1:])[0], step
+        assert wait_for(lambda: copied.exists() and copied.read_text().strip() == 'beds and soil')
+        assert 'MouseDown3Pane' not in t.run('list-keys', '-T', 'root')[1]
+    finally:
+        t.kill_server()
+
+
+def test_no_clipboard_program_no_copy_command(inst):
+    assert 'copy-command' not in desktop.tmux_conf_text(inst, {'PATH': '/nonexistent', 'DISPLAY': ':0'})
+
+
 # ---------- konvolut term-attach: the access check ----------
 
 def attach(home, *args):

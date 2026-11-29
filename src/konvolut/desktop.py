@@ -15,6 +15,7 @@ import ctypes
 import ctypes.util
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -52,6 +53,9 @@ set -g prefix None
 set -g prefix2 None
 # the scroll position marker in the corner (and the selection) in grey instead of yellow
 set -g mode-style "fg=colour252,bg=colour238"
+# the right button is the browser's (its menu pastes): tmux would draw a menu of its own under that one
+unbind-key -q -n MouseDown3Pane
+unbind-key -q -n M-MouseDown3Pane
 """
 
 
@@ -240,12 +244,35 @@ def tmux_quote(text):
     return '"%s"' % text.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$').replace('#', '##')
 
 
-def tmux_conf_text(inst):
+def clipboard_command(env):
+    """The shell command that puts its input into the system clipboard, or None when no such program is here.
+    tmux has the mouse in the embedded terminal (the wheel scrolls its history), so text selected with the
+    mouse is tmux's selection, and ttyd's page cannot take it from tmux (it knows no OSC 52): tmux pipes it
+    to this command instead. The browser and tmux are on the same computer, so its clipboard is the right one."""
+    if sys.platform == 'darwin':
+        programs = [('pbcopy', '')]
+    else:
+        programs = [('wl-copy', '')] if env.get('WAYLAND_DISPLAY') else []
+        if env.get('DISPLAY'):
+            programs += [('xclip', ' -selection clipboard -in'), ('xsel', ' --clipboard --input')]
+    for name, args in programs:
+        path = shutil.which(name, path=env.get('PATH'))
+        if path:
+            # xclip stays behind to serve the clipboard: it must not keep the output tmux waits on
+            return shlex.quote(path) + args + ' >/dev/null 2>&1'
+    return None
+
+
+def tmux_conf_text(inst, env=None):
     exe = '%s --home %s' % (shlex.quote(inst.executable), shlex.quote(inst.home))
     # run-shell shows a command's output and failures over the terminal: there is nothing to show
     binds = ['bind-key -n %s run-shell -b %s\n' % (key, tmux_quote('%s %s >/dev/null 2>&1 || true' % (exe, cmd)))
              for key, cmd in TMUX_KEYS]
-    return TMUX_CONF + ''.join(binds)
+    copy = clipboard_command(os.environ if env is None else env)
+    # what the mouse selects goes to the system clipboard when the button is released (tmux does not expand
+    # formats in this option, so no "#" is doubled)
+    clip = 'set -sq copy-command "%s"\n' % re.sub(r'([\\"$])', r'\\\1', copy) if copy else ''
+    return TMUX_CONF + clip + ''.join(binds)
 
 
 def tmux_terminal(inst):
@@ -352,7 +379,7 @@ def start(inst):
         print('Created a new map in %s.' % inst.home)
     if embedded:
         with open(inst.tmux_conf, 'w', encoding='utf-8') as f:     # read when the tmux server starts
-            f.write(tmux_conf_text(inst))
+            f.write(tmux_conf_text(inst, env))
 
     # 1. server
     server_log = os.path.join(inst.run_dir, 'server.log')

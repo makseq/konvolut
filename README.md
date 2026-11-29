@@ -198,6 +198,14 @@ that call `konvolut move`, `konvolut new-form` and `konvolut focus-map`; tmux's 
 seconds for its terminal to appear in the window before Claude Code starts, so that it starts at the
 right size and draws its first screen once.
 
+The mouse in the terminal belongs to tmux, so that the wheel scrolls a session's history. Text selected
+with the mouse (a drag, a double click for a word, a triple click for a line) is copied to the system
+clipboard when the button is released, and the highlight goes away. tmux hands the text to a clipboard
+program found when the map starts: `pbcopy` on macOS (part of the system), `xclip` or `xsel` on Linux
+with X11, `wl-copy` on Linux with Wayland. On Linux without any of them, hold Shift while selecting: the
+browser then selects by itself and copies what it shows. Ctrl+Shift+V pastes (Cmd+V on a Mac); the right
+button opens the browser's own menu.
+
 **Access protection.** A terminal in a web page means: whoever can talk to ttyd and get a session
 can run commands as you. What protects it:
 
