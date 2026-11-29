@@ -9,6 +9,11 @@ import { openNew, closeNew } from './new-topic.js';
 import { post } from './api.js';
 
 const DIRS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+const svg = document.getElementById('map');
+
+function isShift(e) { return e.code === 'ShiftLeft' || e.code === 'ShiftRight'; }
+// the arrow-key caps at the neighbours show while Shift is held (render() keeps drawing them)
+function showHints(on) { svg.classList.toggle('show-hints', on); }
 
 document.addEventListener('keydown', function (e) {
   if (store.newOpen) {
@@ -26,6 +31,7 @@ document.addEventListener('keydown', function (e) {
     return;
   }
   if (e.metaKey || e.altKey || e.ctrlKey) return;
+  if (isShift(e)) { showHints(true); return; }
   if (e.code === 'Space' || e.key === ' ') {
     // over the map Space only moves it: no scrolling, no press on a focused button; elsewhere it works as usual
     if (spaceForMap()) { e.preventDefault(); if (!store.spaceDown) setSpace(true); }
@@ -34,7 +40,7 @@ document.addEventListener('keydown', function (e) {
   if ((e.code === 'Digit0' || e.key === '0') && !e.shiftKey) { e.preventDefault(); resetView(); return; }
   if (e.code === 'KeyN' && !e.shiftKey) { e.preventDefault(); openNew(); return; }
   const dir = DIRS[e.key];
-  if (!dir || !store.state || e.shiftKey) return;
+  if (!dir || !store.state) return;       // with Shift too: Shift shows the caps of these keys
   e.preventDefault();
   const t = store.byId[store.cur];
   const next = t && t.neighbours && t.neighbours[dir];
@@ -49,4 +55,8 @@ document.addEventListener('keydown', function (e) {
 
 document.addEventListener('keyup', function (e) {
   if ((e.code === 'Space' || e.key === ' ') && store.spaceDown) { e.preventDefault(); setSpace(false); }
+  if (isShift(e)) showHints(false);
 });
+// a Shift released in another window or tab never comes back as a keyup here
+window.addEventListener('blur', function () { showHints(false); });
+document.addEventListener('visibilitychange', function () { showHints(false); });

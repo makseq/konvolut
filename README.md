@@ -85,19 +85,21 @@ konvolut new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
 
 Keys: on the canvas the arrow keys move between topics, N opens the new-topic form; in the
 terminal Ctrl+Alt+arrows and Ctrl+Alt+N do the same. Shortcuts follow the physical keys, so they
-also work in a non-Latin keyboard layout.
+also work in a non-Latin keyboard layout. Holding Shift on the canvas shows, next to each neighbouring
+topic, the arrow key that leads to it; the arrow keys still move while Shift is held.
 On the canvas the mouse wheel zooms, and pressing on an empty spot and dragging moves the map; with
 Space held, dragging moves the map from anywhere, also from a dot (which then stays in place). A double
 click on an empty spot, the 0 key or "Reset view" brings back the automatic view.
 
-Two marks show what the agents are doing. While a topic's agent is working on your message, its dot
-slowly grows and shrinks (if your system asks for reduced motion, the dot gets a dashed rim instead);
-it stops when the agent has finished its answer, when the answer ended on an error, or when you stopped
-the agent with Esc, and a session that is started or resumed (for example after its tab was closed in
-the middle of an answer) does not pulse until you write to it. When an agent has answered and you have
-not looked at its topic since, a red dot sits at the lower left of the topic's circle; it goes when you
-open the topic (a stay of less than two seconds does not count, as for the "new" marks on the card),
-and hovering the topic's dot shows the time of the answer. Sessions opened before this version show
+Two marks show what the agents are doing. While a topic's agent is working on your message, rings in
+the topic's colour keep spreading out from its dot (if your system asks for reduced motion, the dot gets
+a dashed rim instead); they stop when the agent has finished its answer, when the answer ended on an
+error, or when you stopped the agent with Esc, and a session that is started or resumed (for example
+after its tab was closed in the middle of an answer) does not pulse until you write to it. When an agent
+has answered and you have not looked at its topic since, a red dot sits at the lower left of the topic's
+circle; it goes when you open the topic (a stay of less than two seconds does not count, as for the "new"
+marks on the card), and hovering the topic's dot shows the time of the answer (with its date if it was
+not today). Sessions opened before this version show
 neither mark: they get the hooks behind these marks when their tab is opened again.
 
 New sessions start one at a time, in the order you open their topics, and a session starts only
