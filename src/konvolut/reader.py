@@ -1,0 +1,336 @@
+"""konvolut read: the original Claude Code conversation of a topic and the helpers (subagents) of that
+conversation, as readable text for a topic session, page by page.
+
+  konvolut read [TOPIC_ID] [--turns A[-B]] [--grep TEXT] [--since YYYY-MM-DD] [--page N]
+  konvolut read [TOPIC_ID] --agents [--grep TEXT] [--page N]
+  konvolut read [TOPIC_ID] --agent AGENT_ID [--grep TEXT] [--page N]
+
+TOPIC_ID defaults to $TOPIC_ID. A session (with $TOPIC_ID) may read its own topic and the topics it sees
+everything in; the owner's shell (without $TOPIC_ID) every topic. This keeps the link modes meaningful;
+it is not a security boundary. The session file format is known to sessions.py only.
+"""
+import datetime
+import os
+import re
+import shlex
+
+from . import sessions
+from .config import resolve_home
+from .context import history_file
+from .errors import KonvolutError
+from .state import MODES, MapState, topics_by_id
+
+# Claude Code (2.1.332) shows at most 30 000 bytes of a command's output inline; a page, its header line
+# included, stays under PAGE_BYTES of UTF-8 (Cyrillic takes 2 bytes a character)
+PAGE_BYTES = 24000
+REPORT_CHARS = 600          # of a helper's report in the --agents list
+LINE_CHARS = 160            # of a description made from the first line of a task
+MIN_PREFIX = 4              # characters of a helper id that --agent needs at least
+SUMMARY_MARK = ('(automatic summary of the earlier part, not the owner\'s words; skipped: the earlier turns '
+                'are above)')
+VALUED = ('--turns', '--grep', '--since', '--page', '--agent')
+
+USAGE = '''Usage:
+  konvolut read [TOPIC_ID] [--turns A[-B]] [--grep TEXT] [--since YYYY-MM-DD] [--page N]
+  konvolut read [TOPIC_ID] --agents [--grep TEXT] [--page N]
+  konvolut read [TOPIC_ID] --agent AGENT_ID [--grep TEXT] [--page N]
+TOPIC_ID is this topic ($TOPIC_ID) when left out. The default page is the last (newest) one.'''
+
+
+def _parse(args):
+    opts = {'tid': None, 'agents': False}
+    i = 0
+    while i < len(args):
+        a = args[i]
+        name, eq, val = a.partition('=')
+        if name in VALUED:
+            if not eq:
+                if i + 1 >= len(args):
+                    raise KonvolutError(USAGE)
+                i += 1
+                val = args[i]
+            opts[name[2:]] = val
+        elif a == '--agents':
+            opts['agents'] = True
+        elif a.startswith('-') or opts['tid'] is not None:
+            raise KonvolutError(USAGE)
+        else:
+            opts['tid'] = a
+        i += 1
+    helpers = opts['agents'] or 'agent' in opts
+    if (opts['agents'] and 'agent' in opts) or (helpers and ('turns' in opts or 'since' in opts)):
+        raise KonvolutError(USAGE)
+    return opts
+
+
+def _who(t):
+    return '"%s" (%s)' % (t['label'], t['id'])
+
+
+def _check_access(st, by_id, me, tid):
+    """A session may read its own topic and the topics it sees everything in."""
+    if not me or tid == me:
+        return
+    link = next((l for l in st['links'] if l['from'] == me and l['to'] == tid), None)
+    if link and link['mode'] == 'full_history':
+        return
+    why = ('the link from %s to it is "%s"' % (_who(by_id[me]), MODES.get(link['mode'], link['mode'])) if link
+           else '%s has no link to it' % _who(by_id[me]))
+    raise KonvolutError('Topic %s cannot be read from here: %s; only this topic and the topics it sees everything '
+                        'in can be read.' % (_who(by_id[tid]), why))
+
+
+def _when(ts):
+    return (ts or '')[:16].replace('T', ' ')
+
+
+def _span(start, end):
+    if not end or end[:16] == start[:16]:
+        return _when(start)
+    return _when(start) + '–' + (end[11:16] if end[:10] == start[:10] else _when(end))
+
+
+def _one_line(text, n):
+    s = ' '.join((text or '').split())
+    return s if len(s) <= n else s[:n - 1].rstrip() + '…'
+
+
+def _has(needle, *texts):
+    return any(needle in (t or '').casefold() for t in texts)
+
+
+# ---------- the conversation ----------
+
+def _turn(n, r):
+    owner = SUMMARY_MARK + r['user'][len(r['base']):] if r['summary'] else r['user']
+    head = '## Turn %d' % n + (' · ' + _when(r['ts']) if r['ts'] else '')
+    if r['imported']:
+        head += ' · imported from an earlier conversation'
+    return head, owner, r['reply'] or '(no text)'
+
+
+def _pieces(blocks):
+    """The blocks with the blank line between them, as pieces that pages keep whole when they fit."""
+    return [b + '\n' for b in blocks[:-1]] + blocks[-1:]
+
+
+def _is_date(s):
+    if not re.fullmatch(r'\d{4}-\d\d-\d\d', s):
+        return False
+    try:
+        datetime.date.fromisoformat(s)
+    except ValueError:
+        return False
+    return True
+
+
+def conversation(path, opts):
+    """(the selected turns as pieces of the rendered text, one per turn, how many are selected, how many there
+    are)."""
+    turns = sessions.read_turns(path)
+    lo, hi = 1, len(turns)
+    if 'turns' in opts:
+        m = re.fullmatch(r'(\d+)(?:-(\d+))?', opts['turns'].strip())
+        if not m or int(m.group(1)) < 1 or (m.group(2) and int(m.group(2)) < int(m.group(1))):
+            raise KonvolutError('--turns takes a turn number or a range, for example --turns 3 or --turns 3-7.')
+        lo = int(m.group(1))
+        hi = int(m.group(2)) if m.group(2) else lo
+    since = opts.get('since')
+    if since is not None and not _is_date(since):
+        raise KonvolutError('--since takes a date as YYYY-MM-DD, for example --since 2026-03-01.')
+    needle = opts['grep'].casefold() if 'grep' in opts else None
+    blocks = []
+    for n, r in enumerate(turns, 1):
+        if not lo <= n <= hi or (since and not (re.match(r'\d{4}-\d\d-\d\d', r['ts']) and r['ts'][:10] >= since)):
+            continue
+        head, owner, answer = _turn(n, r)
+        if needle is not None and not _has(needle, owner, r['reply']):
+            continue
+        blocks.append('%s\n\n**Owner:** %s\n\n**Answer:** %s\n' % (head, owner, answer))
+    return _pieces(blocks), len(blocks), len(turns)
+
+
+# ---------- the helpers ----------
+
+def _kind(h):
+    if h['run']:
+        return 'workflow %s' % h['run'] + (', phase %s' % h['phase'] if h['phase'] else '')
+    return h['type'] or 'helper'
+
+
+def _description(h, d):
+    first = next((s for s in d['task'].split('\n') if s.strip()), '')
+    return h['description'] or _one_line(first, LINE_CHARS) or '(no description)'
+
+
+def _plural(n, word):
+    return '%d %s%s' % (n, word, '' if n == 1 else 's')
+
+
+def helper_list(helpers, opts):
+    """(the helpers as pieces of the rendered list, one per helper, how many are selected, how many there are),
+    ordered by start time."""
+    needle = opts['grep'].casefold() if 'grep' in opts else None
+    rows = sorted(((h, sessions.read_helper(h['path'])) for h in helpers), key=lambda x: (x[1]['start'], x[0]['id']))
+    blocks = []
+    for h, d in rows:
+        if needle is not None and not _has(needle, h['description'], d['task'], d['report']):
+            continue
+        blocks.append('## %s · %s · %s\nDescription: %s\nTool calls: %d\nReport: %s\n'
+                      % (h['id'], _span(d['start'], d['end']) or '(no time)', _kind(h), _description(h, d), d['tools'],
+                         _one_line(d['report'], REPORT_CHARS) or '(none)'))
+    return _pieces(blocks), len(blocks), len(rows)
+
+
+def find_helper(helpers, key, t):
+    exact = [h for h in helpers if h['id'] == key]
+    if exact:
+        return exact[0]
+    if len(key) < MIN_PREFIX:
+        raise KonvolutError('Give the helper id or at least its first %d characters.' % MIN_PREFIX)
+    hits = [h for h in helpers if h['id'].startswith(key)]
+    if not hits:
+        raise KonvolutError('The conversation of topic %s has no helper %s; --agents lists its helpers.'
+                            % (_who(t), key))
+    if len(hits) > 1:
+        raise KonvolutError('%d helpers of topic %s start with %s: %s. Give more characters.'
+                            % (len(hits), _who(t), key, ', '.join(h['id'] for h in hits)))
+    return hits[0]
+
+
+def helper_transcript(h, opts):
+    """The rendered transcript of one helper: task, steps, report."""
+    d = sessions.read_helper(h['path'])
+    needle = opts['grep'].casefold() if 'grep' in opts else None
+    steps = [s for s in d['steps'] if needle is None or _has(needle, s[2])]
+    parts, last = [], None
+    for kind, ts, text in steps:
+        if kind == 'message':
+            text = '**Message%s:** %s' % (' (%s)' % _when(ts) if ts else '', text)
+        # consecutive tool calls go one per line, everything else is a paragraph of its own
+        parts.append(('' if last is None else '\n' if kind == last == 'tool' else '\n\n') + text)
+        last = kind
+    body = ''.join(parts)
+    return ('%s · %s · %s · %s\n\n## Task\n\n%s\n\n## Steps\n\n%s\n\n## Report\n\n%s\n'
+            % (_kind(h), _description(h, d), _span(d['start'], d['end']) or '(no time)',
+               _plural(d['tools'], 'tool call'),
+               d['task'] or '(none)', body or ('(no step matches)' if needle is not None else '(none)'),
+               d['report'] or '(none)'))
+
+
+# ---------- pages ----------
+
+def split_pages(pieces, header):
+    """The bodies of the pages of the text ''.join(pieces): header(k, n) is the header line of page k of n;
+    every page, its header line and line break included, is at most PAGE_BYTES of UTF-8. A piece (a turn, a
+    helper) that fits on a page is not split, so a page starts at the head of a turn; a longer piece is split
+    at line breaks, a longer line between characters. The bodies join back to the text exactly."""
+    big = 10 ** len(str(max(sum(len(p.encode('utf-8')) for p in pieces), 1))) - 1     # more pages than there can be
+    room = PAGE_BYTES - len(header(big - 1, big).encode('utf-8')) - 1
+    if room < 1000:
+        raise KonvolutError('The search text is too long for the page header; give a shorter one.')
+    bodies, cur, size = [], [], 0
+    for piece in pieces:
+        n = len(piece.encode('utf-8'))
+        if size + n > room and cur:
+            bodies.append(''.join(cur))
+            cur, size = [], 0
+        if n <= room:
+            cur.append(piece)
+            size += n
+            continue
+        for line in piece.splitlines(keepends=True):
+            raw = line.encode('utf-8')
+            if size + len(raw) > room and cur:
+                bodies.append(''.join(cur))
+                cur, size = [], 0
+            while len(raw) > room:
+                cut = room
+                while raw[cut] & 0xC0 == 0x80:      # not inside a character
+                    cut -= 1
+                bodies.append(raw[:cut].decode('utf-8'))
+                raw = raw[cut:]
+            cur.append(raw.decode('utf-8'))
+            size += len(raw)
+    if cur:
+        bodies.append(''.join(cur))
+    return bodies or ['']
+
+
+def _header(what, cmd):
+    def header(k, n):
+        s = '# %s: page %d of %d.' % (what, k, n)
+        if k > 1:
+            s += ' Previous page: `%s`.' % shlex.join(cmd + ['--page', str(k - 1)])
+        if k < n:
+            s += ' Next page: `%s`.' % shlex.join(cmd + ['--page', str(k + 1)])
+        return s
+    return header
+
+
+def page(text, what, cmd, want):
+    header = _header(what, cmd)
+    bodies = split_pages(text, header)
+    n = len(bodies)
+    if want is None:
+        k = n
+    elif not re.fullmatch(r'\d+', want.strip()) or not 1 <= int(want) <= n:
+        raise KonvolutError('There %s: --page takes a number from 1 to %d.' % ('is 1 page' if n == 1 else
+                                                                               'are %d pages' % n, n))
+    else:
+        k = int(want)
+    return header(k, n) + '\n' + bodies[k - 1]
+
+
+# ---------- the command ----------
+
+def run(inst, args, env=None):
+    """The text konvolut read prints, or KonvolutError with one plain line (the usage for wrong arguments)."""
+    env = os.environ if env is None else env
+    opts = _parse(args)
+    st = MapState(inst).load()
+    by_id = topics_by_id(st)
+    me = env.get('TOPIC_ID', '')
+    if me and me not in by_id:
+        raise KonvolutError('Topic %s is not on the map.' % me)
+    tid = opts['tid'] or me
+    if not tid:
+        raise KonvolutError(USAGE)
+    if tid not in by_id:
+        raise KonvolutError('There is no topic with id "%s". There are: %s.' % (tid, ', '.join(sorted(by_id))))
+    _check_access(st, by_id, me, tid)
+    t = by_id[tid]
+    sdir = inst.session_dir()
+    path = sessions.session_path(sdir, t['session']) if t.get('session') else None
+    if not path or not os.path.exists(path):
+        h = history_file(inst, tid)
+        raise KonvolutError('Topic %s has no conversation of its own yet%s.'
+                            % (_who(t), '; its earlier conversation is in %s' % h if h else ''))
+    # the page commands name this map when the command would not find it by itself (the owner's --home)
+    cmd = [inst.executable] + ([] if resolve_home(None, env) == inst.home else ['--home', inst.home]) + ['read', tid]
+    if opts['agents'] or 'agent' in opts:
+        helpers = sessions.helper_files(sdir, t['session'])
+        if not helpers:
+            return 'The conversation of topic %s has no helpers.\n' % _who(t)
+        if opts['agents']:
+            text, got, total = helper_list(helpers, opts)
+            what = 'Helpers of the conversation of topic %s, %d of %d' % (_who(t), got, total)
+            cmd.append('--agents')
+        else:
+            h = find_helper(helpers, opts['agent'], t)
+            text, got = [helper_transcript(h, opts)], 1
+            what = 'Helper %s of the conversation of topic %s' % (h['id'], _who(t))
+            cmd += ['--agent', h['id']]
+        if not got:
+            return 'No helper of topic %s matches.\n' % _who(t)
+    else:
+        text, got, total = conversation(path, opts)
+        if not got:
+            return 'No turn of the conversation of topic %s matches (it has %s).\n' % (_who(t), _plural(total, 'turn'))
+        what = 'Conversation of topic %s, %d of %s' % (_who(t), got, _plural(total, 'turn'))
+        for k in ('turns', 'since'):
+            if k in opts:
+                cmd += ['--' + k, opts[k]]
+    if 'grep' in opts:
+        cmd += ['--grep', opts['grep']]
+    return page(text, what, cmd, opts.get('page'))

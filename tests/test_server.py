@@ -522,10 +522,17 @@ def test_static_files(server, inst):
     assert server.get('/' + os.path.relpath(os.path.join(inst.home, 'state.json'), inst.web_dir))[0] == 404
 
 
+# a relative module import or re-export, also minified (import{a as b}from"./x.js") and over several lines
+MODULE_IMPORT = re.compile(r'''(?:^|[\s;}])(?:import|export)\s*(?:[\w$*{},\s]*?\bfrom\s*)?['"](\.{1,2}/[^'"]+)['"]''', re.M)
+
+
 def test_page_files_resolve(server):
-    """Every script and style the page refers to, and every module those scripts import, is served."""
-    todo = ['/' + p for p in re.findall(r'(?:src|href)="([^":]+\.(?:js|css))"', server.raw('/')[2].decode())]
-    seen = set()
+    """Every script and style the page refers to, and every module those scripts import, is served; the
+    page loads nothing from elsewhere, and only js/lib.js imports the vendored libraries."""
+    page = server.raw('/')[2].decode()
+    assert not re.search(r'<script(?![^>]*\bsrc=)[^>]*>', page), 'inline script'
+    todo = ['/' + p for p in re.findall(r'(?:src|href)="([^":]+\.(?:js|css))"', page)]
+    seen, imports = set(), {}
     while todo:
         path = todo.pop()
         if path in seen:
@@ -536,14 +543,18 @@ def test_page_files_resolve(server):
         if path.endswith('.js'):
             assert ctype.startswith('text/javascript'), path
             base = posixpath.dirname(path)
-            todo += [posixpath.normpath(posixpath.join(base, m))
-                     for m in re.findall(r"^import (?:[^'\n]+ from )?'(\./[^']+)'", body.decode(), re.M)]
+            imports[path] = [posixpath.normpath(posixpath.join(base, m)) for m in MODULE_IMPORT.findall(body.decode())]
+            todo += imports[path]
         else:
             assert ctype.startswith('text/css'), path
-    assert {'/style.css', '/js/main.js', '/js/keys.js'} <= seen
+    assert {'/style.css', '/js/main.js', '/js/keys.js', '/js/lib.js', '/vendor/preact.js',
+            '/vendor/preact-hooks.js', '/vendor/htm.js'} <= seen
+    assert {p for p, ms in imports.items() if p.startswith('/js/') and any(m.startswith('/vendor/') for m in ms)} \
+        == {'/js/lib.js'}, 'only js/lib.js imports the vendored libraries'
     web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'konvolut', 'web')
     on_disk = {'/' + os.path.relpath(os.path.join(r, f), web) for r, _, fs in os.walk(web) for f in fs}
-    assert on_disk - seen == {'/index.html'}, 'files of the web folder nothing uses'
+    docs = {p for p in on_disk if p.startswith('/vendor/') and re.match(r'(README\.md|LICENSE-.+)$', posixpath.basename(p))}
+    assert on_disk - docs - seen == {'/index.html'}, 'files of the web folder nothing uses'
 
 
 def test_session_files_and_hooks_in_settings(server, terminal, inst):

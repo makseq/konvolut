@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from konvolut import cards, context
+from konvolut import cards, claude, context
 from konvolut.state import MapState
 
 from conftest import EXE, clean_env
@@ -49,7 +49,7 @@ def test_session_start_shows_the_three_link_modes(inst):
     assert lines[i + 1:i + 6] == ['Conclusions:', '- 2026-03-01 · Beds go to the south side.',
                                   '- 2026-03-04 · The soil is clay: add sand.', 'Open debts:',
                                   '- [1] Buy seeds for carrots.']
-    assert lines[i + 6].startswith('Conversation of this topic: %s (about ' % os.path.join(inst.history_dir, 'garden.md'))
+    assert lines[i + 6].startswith('Archive of its conversation from before the map: %s (about ' % os.path.join(inst.history_dir, 'garden.md'))
     # sees only conclusions: no debts
     i = lines.index('### "Attic" (attic): this topic sees only conclusions in it. Card: %s' % inst.card_path('attic'))
     assert lines[i + 1:i + 4] == ['Conclusions:', '- 2026-03-03 · Insulate before winter.', '']
@@ -67,6 +67,31 @@ def test_session_start_names_the_topics_own_conversation_file(inst):
     lines = start(inst, 'garden').split('\n')
     assert lines[2].startswith('Earlier conversation of this topic: %s (about ' % os.path.join(inst.history_dir, 'garden.md'))
     assert 'Earlier conversation of this topic' not in start(inst, 'kitchen')
+
+
+def test_session_start_names_the_read_command(inst):
+    exe = inst.executable
+    text = start(inst, 'kitchen')
+    assert ('Read this topic\'s own conversation, including what was said before a compaction, and its helpers: '
+            '`%s read kitchen`, `--agents`, `--agent ID`, `--grep TEXT`, `--page N`.' % exe) in text
+    # a link that sees everything: its current conversation; the other link modes: not offered
+    assert 'Read its current conversation and its helpers: `%s read garden`, `--agents`.' % exe in text
+    assert 'read attic' not in text and 'read shed' not in text
+
+
+def test_prompt_delta_names_the_read_command_when_a_link_starts_to_see_everything(inst):
+    start(inst, 'kitchen')
+    set_link(inst, 'kitchen', 'attic', 'full_history')
+    text = delta(inst, 'kitchen')
+    assert ('### "Attic" (attic): this topic now sees everything in it\nRead its current conversation and its helpers: '
+            '`%s read attic`, `--agents`.' % inst.executable) in text
+    set_link(inst, 'kitchen', 'attic', 'conclusions_only')
+    assert 'read attic' not in delta(inst, 'kitchen')
+
+
+def test_settings_allow_the_read_command(inst):
+    allow = claude.settings_obj(inst, 'kitchen')['permissions']['allow']
+    assert 'Bash(%s read:*)' % inst.executable in allow
 
 
 def test_closed_and_deferred_debts_are_only_counted(inst):
@@ -162,6 +187,7 @@ def test_startup_text(inst):
     for cmd in ('conclude', 'debt', 'done', 'drop', 'defer', 'note', 'new'):
         assert '%s %s' % (inst.executable, cmd) in text
     assert 'The earlier conversation of this topic is in the file %s' % os.path.join(inst.history_dir, 'garden.md') in text
+    assert 'can be read page by page with %s read [TOPIC_ID]' % inst.executable in text
     assert ('apart from the messages an import copied from it to the start of this session (between Konvolut\'s '
             'opening note and its marker where the imported messages end)') in text
     shed = context.startup_text(inst, MapState(inst).topics()['shed'])
