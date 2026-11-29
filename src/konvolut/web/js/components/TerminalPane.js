@@ -220,11 +220,11 @@ function movedOut(t) {
 
 function onFocusIn(e) { movedOut(e.target); }
 
-// a key or a press on the page side while no element is known to have the keyboard (nothing was pressed since
-// the page loaded, or the keyboard was left on the body): the page has it, so a frame must not take it
+// a key or a press on the page side: the page has the keyboard, in the element that has the focus, or on the
+// map when none has (nothing was focused since the page loaded, or Esc left a field: no event tells of that)
 function onPageInput(e) {
   const pane = paneRef.current, t = e.target;
-  if (outside || keyboardInTerminal() || (pane && t && t.nodeType === 1 && pane.contains(t))) return;
+  if (keyboardInTerminal() || (pane && t && t.nodeType === 1 && pane.contains(t))) return;
   const a = document.activeElement;
   outside = a && a !== document.body ? a : stage();
 }

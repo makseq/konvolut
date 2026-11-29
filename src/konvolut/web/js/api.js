@@ -142,7 +142,7 @@ function handleUi(ui) {
   if (ui.n !== uiSeen) {
     uiSeen = ui.n;
     if (ui.action === 'new_topic' && ui.age < 15) openNew();
-    else if (ui.action === 'focus_map' && ui.age < 15) focusMap();
+    else if (ui.action === 'focus_map' && ui.age < 15 && !store.newOpen) focusMap();   // not under the open dialog
   }
 }
 
