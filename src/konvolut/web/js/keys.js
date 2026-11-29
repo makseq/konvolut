@@ -30,7 +30,7 @@ document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') e.target.blur();
     return;
   }
-  if (e.metaKey || e.altKey || e.ctrlKey) return;
+  if (e.metaKey || e.altKey || e.ctrlKey) { showHints(false); return; }   // a window-manager chord, not a look at the caps
   if (isShift(e)) { showHints(true); return; }
   if (e.code === 'Space' || e.key === ' ') {
     // over the map Space only moves it: no scrolling, no press on a focused button; elsewhere it works as usual
