@@ -217,6 +217,14 @@ def no_real_claude(tmp_path, monkeypatch):
     monkeypatch.setitem(config.DEFAULTS, 'claude', '/bin/true')
 
 
+@pytest.fixture(autouse=True)
+def no_real_maps(tmp_path, monkeypatch):
+    """No test reads or writes the owner's maps: the folder of the maps of all projects is a temporary one
+    (a test that runs the konvolut command and needs that folder gives the command a temporary HOME)."""
+    from konvolut import config
+    monkeypatch.setattr(config, 'BASE', str(tmp_path / 'maps'))
+
+
 @pytest.fixture
 def home(tmp_path):
     return write_home(str(tmp_path / 'home'))

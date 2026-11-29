@@ -52,10 +52,11 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 
 from . import cards, claude, history, sessions
-from .config import Instance, write_default_config
+from .config import Instance, executable, write_default_config
 from .errors import KonvolutError
 from .state import MODE_ARGS, MODES, MapState, add_named_topic, topics_by_id
 from .storage import WriteLock, atomic_write, create_new, file_sig, read_text
@@ -132,16 +133,20 @@ def find_session(inst, arg):
     return hits[0]
 
 
-def _noting_cwd(lines, found):
-    """The lines as they are; the first working directory found in them goes to `found`."""
+def _noting_cwd(lines, found, folder):
+    """The lines as they are. Into `found`: "cwd", the first working directory in them, and "project_cwd",
+    the first one whose Claude Code folder name is `folder` (the folder the session file lies in, named
+    after the folder the session was started in; the first one may be a subfolder it moved to)."""
     for line in lines:
-        if not found and '"cwd"' in line:
+        if not found['project_cwd'] and '"cwd"' in line:
             try:
                 c = json.loads(line).get('cwd')
             except (ValueError, AttributeError):
                 c = None
             if isinstance(c, str) and c:
-                found.append(c)
+                found['cwd'] = found['cwd'] or c
+                if sessions.folder_name(c) == folder:
+                    found['project_cwd'] = c
         yield line
 
 
@@ -184,7 +189,7 @@ def extract(inst, arg, out=None, chunk_chars=CHUNK_CHARS):
     st = os.stat(src)
     turns_path = os.path.join(out, 'turns.jsonl')
     tmp = turns_path + '.part'
-    chunks, buf, cwd = [], [], []
+    chunks, buf, cwd = [], [], {'cwd': '', 'project_cwd': ''}
     size = [0]
     count = summaries = 0
     first_ts = last_ts = ''
@@ -202,7 +207,7 @@ def extract(inst, arg, out=None, chunk_chars=CHUNK_CHARS):
         size[0] = 0
 
     with open(src, encoding='utf-8', errors='replace') as f, open(tmp, 'w', encoding='utf-8') as tf:
-        for t in sessions.iter_turns(_noting_cwd(f, cwd)):
+        for t in sessions.iter_turns(_noting_cwd(f, cwd, os.path.basename(os.path.dirname(src)))):
             count += 1
             r = {'n': count, 'uuid': t['uuid'], 'ts': t['ts'], 'user': t['user'], 'reply': t['reply'],
                  'summary': t['summary'], 'images': t['images'], 'queued': t['queued'],
@@ -224,7 +229,7 @@ def extract(inst, arg, out=None, chunk_chars=CHUNK_CHARS):
             os.remove(p)        # a chunk of an earlier extraction that has no counterpart now
     index = {'source': {'path': src, 'session_id': sid, 'size': st.st_size,
                         'mtime': datetime.datetime.fromtimestamp(st.st_mtime).isoformat(timespec='seconds'),
-                        'cwd': cwd[0] if cwd else ''},
+                        'cwd': cwd['cwd'], 'project_cwd': cwd['project_cwd']},
              'extracted_at': datetime.datetime.now().isoformat(timespec='seconds'),
              'turns': count, 'summaries': summaries, 'first_ts': first_ts, 'last_ts': last_ts,
              'chunk_chars': chunk_chars, 'turns_file': 'turns.jsonl', 'plan_file': 'plan.json', 'chunks': chunks}
@@ -232,12 +237,21 @@ def extract(inst, arg, out=None, chunk_chars=CHUNK_CHARS):
     return out, index
 
 
-def extract_text(out, index):
+def map_command(inst, args):
+    """A konvolut command to print that names this map, so that it means the same map from any folder and in a
+    topic session (whose $KONVOLUT_HOME is its own map): --project for a map found from a project folder (given
+    with --project or the current folder), else --home with the map's folder."""
+    where = ['--project', inst.project] if inst.project else ['--home', inst.home]
+    return shlex.join(['konvolut'] + where + list(args))
+
+
+def extract_text(inst, out, index):
     return ('Extracted %d turns of session %s (%s to %s, %d automatic summaries) into %s: %d chunks of at most %d '
             'characters (chunks/), one record per turn (turns.jsonl) and index.json.\nNext: read the chunks one at '
-            'a time, write plan.json in that folder, then run: konvolut migrate check %s'
+            'a time, write plan.json in that folder, then run: %s'
             % (index['turns'], index['source']['session_id'], _when(index['first_ts']), _when(index['last_ts']),
-               index['summaries'], out, len(index['chunks']), index['chunk_chars'], out))
+               index['summaries'], out, len(index['chunks']), index['chunk_chars'],
+               map_command(inst, ['migrate', 'check', out])))
 
 
 # ---------- reading a work folder ----------
@@ -816,6 +830,16 @@ def session_line(item, budget, done=True):
 
 # ---------- summary ----------
 
+def new_map_workdir(inst, index, workdir=None):
+    """The folder the topic sessions of a new map run in: the project folder the map was found from (a map
+    of a project belongs to it); else --workdir; else the folder Claude Code filed the old session under,
+    when the session ran there; else the first folder it ran in; else the current folder."""
+    if inst.project:
+        return inst.project
+    src = index.get('source', {})
+    return os.path.abspath(workdir or src.get('project_cwd') or src.get('cwd') or os.getcwd())
+
+
 def summary_text(inst, ctx):
     T, msgs = ctx['turns'], messages(ctx)
     idx = ctx['index']
@@ -823,7 +847,7 @@ def summary_text(inst, ctx):
          % (ctx['sid'], len(T), _when(idx.get('first_ts')), _when(idx.get('last_ts')), inst.home)]
     if not ctx['has_map']:
         L.append('There is no map in this home yet: it will be created (topic sessions will run in %s).'
-                 % (idx.get('source', {}).get('cwd') or os.getcwd()))
+                 % new_map_workdir(inst, idx, ctx.get('workdir')))
     if ctx['old_turns']:
         L.append('This session was imported before (%d turns); new turns now: %d.%s' % (
             ctx['old_turns'], len(T) - ctx['old_turns'],
@@ -882,7 +906,8 @@ def check(inst, d):
          'so that opening the topic resumes them; at most %d characters per topic; --no-sessions skips this):'
          % SESSION_CHARS] + [session_line(it, SESSION_CHARS, done=False) for it in items]
     return (summary_text(inst, ctx) + '\n' + '\n'.join(L) +
-            '\n\nThe check passed. Nothing has been written; to write it into the map: konvolut migrate apply %s' % d)
+            '\n\nThe check passed. Nothing has been written; to write it into the map: '
+            + map_command(inst, ['migrate', 'apply', d]))
 
 
 # ---------- apply ----------
@@ -895,6 +920,10 @@ def _save_record(inst, migrations, sid, rec):
 def apply(inst, d, workdir=None, seed=True, session_chars=SESSION_CHARS):
     """Writes the plan into the map under the write lock, after checking it again; with `seed`, also the
     imported messages into topic sessions that do not exist yet (see session_plan). Returns a report."""
+    if inst.project and workdir and os.path.abspath(os.path.expanduser(workdir)) != inst.project:
+        raise KonvolutError('The map in %s is the map of the project %s, so its sessions cannot run in %s. For the '
+                            'map of that folder give --project %s instead of --workdir; for a map in a folder of '
+                            'your choice, --home FOLDER.' % (inst.home, inst.project, workdir, workdir))
     d, index, turns, plan = load_work(d)
     os.makedirs(inst.run_dir, exist_ok=True)
     with WriteLock(inst.lock_path, timeout=30):
@@ -904,6 +933,7 @@ def apply(inst, d, workdir=None, seed=True, session_chars=SESSION_CHARS):
         if errors:
             raise KonvolutError('The plan %s has %d problem(s); nothing was written:\n- %s'
                                 % (os.path.join(d, 'plan.json'), len(errors), '\n- '.join(errors)))
+        ctx['workdir'] = workdir
         report = summary_text(inst, ctx)
         sid = ctx['sid']
         orig = json.loads(json.dumps(ctx['rec']))       # the record as it was, to see whether anything changed
@@ -913,7 +943,7 @@ def apply(inst, d, workdir=None, seed=True, session_chars=SESSION_CHARS):
         rec.update(key=ctx['key'], label=ctx['label'], source=index['source'])
         to_create = [t for t in ctx['topics'] if t['status'] in ('new', 'recreate')]
         if not has_map:
-            write_default_config(inst.home, workdir or index['source'].get('cwd') or os.getcwd())
+            write_default_config(inst.home, new_map_workdir(inst, index, workdir))
             for p in (inst.cards_dir, inst.data_dir, inst.history_dir):
                 os.makedirs(p, exist_ok=True)
             MapState(inst).save(st)
@@ -1086,20 +1116,24 @@ def install_skill(executable, dest_root=None):
 
 # ---------- command line ----------
 
-USAGE = '''Usage: konvolut [--home PATH] migrate COMMAND
+USAGE = '''Usage: konvolut [--home PATH | --project PATH] migrate COMMAND   (--home and --project may also follow)
   extract SESSION [--out DIR]    SESSION: a .jsonl file or a session id; writes turns, chunks and an index
                                  to DIR (default: <home>/migrate/<session id>)
   check DIR                      validate DIR/plan.json against the turns and the map, show what would change
   apply DIR [--workdir PATH] [--no-sessions] [--session-chars N]
-                                 write the plan into the map (a new map runs its sessions in PATH, default:
-                                 the folder the old session ran in); a topic without a session of its own gets
-                                 one holding its imported messages, the newest N characters (default 400000),
+                                 write the plan into the map. A new map of a project folder (--project or
+                                 the current folder) runs its sessions there; a new map in a folder given
+                                 with --home or $KONVOLUT_HOME runs them in PATH, default: the folder the old
+                                 session was started in. A topic without a session of its own gets one
+                                 holding its imported messages, the newest N characters (default 400000),
                                  unless --no-sessions
   install-skill                  copy the konvolut-migrate skill into your Claude Code skills folder'''
 
 
 def run(inst, args, make_instance=None):
-    """konvolut migrate ...; returns the exit code."""
+    """konvolut migrate ...; returns the exit code. make_instance(home, project), when given, opens the map
+    (config.open_map) with the --home or --project given after the command, only for the commands that use
+    a map; it replaces `inst`."""
     opts, rest = {}, []
     i = 0
     while i < len(args):
@@ -1109,7 +1143,7 @@ def run(inst, args, make_instance=None):
             opts[name] = True
             i += 1
             continue
-        if name in ('--out', '--home', '--workdir', '--session-chars'):
+        if name in ('--out', '--home', '--project', '--workdir', '--session-chars'):
             if '=' in a:
                 opts[name] = a.split('=', 1)[1]
                 i += 1
@@ -1121,12 +1155,12 @@ def run(inst, args, make_instance=None):
             continue
         rest.append(a)
         i += 1
-    if '--home' in opts and make_instance:
-        inst = make_instance(opts['--home'])
     sub = rest[0] if rest else ''
+    if make_instance and sub in ('extract', 'check', 'apply') and len(rest) == 2:
+        inst = make_instance(opts.get('--home'), opts.get('--project'))
     if sub == 'extract' and len(rest) == 2:
         out, index = extract(inst, rest[1], opts.get('--out'))
-        print(extract_text(out, index))
+        print(extract_text(inst, out, index))
         return 0
     if sub == 'check' and len(rest) == 2:
         print(check(inst, rest[1]))
@@ -1139,7 +1173,7 @@ def run(inst, args, make_instance=None):
                     session_chars=int(chars)))
         return 0
     if sub == 'install-skill' and len(rest) == 1:
-        dest = install_skill(inst.executable)
+        dest = install_skill(executable())
         print('Installed the skill %s in %s. Claude Code picks it up in new sessions started in any folder.'
               % (SKILL_NAME, dest))
         return 0

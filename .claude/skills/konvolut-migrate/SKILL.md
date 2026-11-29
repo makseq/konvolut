@@ -6,7 +6,10 @@ description: Migrate (import, bring, move) an old Claude Code session or convers
 # Migrating an old Claude Code session into a Konvolut map
 
 Command path: bin/konvolut in the Konvolut repository (konvolut migrate install-skill writes the full path here).
-Below, `konvolut` means that command. Every command takes `--home HOME`, the folder of the map.
+Below, `konvolut` means that command. Every command names the map with `--project PROJECT`, the project
+folder whose map gets the conversation (konvolut keeps the map of each project folder in a folder of its
+own and finds it from that path), or with `--home HOME` only when the owner names a folder for the map.
+Always pass one of them: a topic session has `$KONVOLUT_HOME` set to its own map.
 
 The work has a mechanical part (the `konvolut migrate` commands: extract, check, apply) and a part
 that needs judgement, yours: reading the conversation, choosing topics, writing conclusions and
@@ -24,19 +27,24 @@ private data: never copy it into a repository, an issue, a message or any outsid
   Confirm with the owner when there is any doubt (size, date, first message).
 - A session id alone is enough for extract; it is looked up in all project folders.
 
-## 2. New map or existing map
+## 2. Which map: the project folder
 
-Ask the owner which, unless it is clear:
-- **New map**: a new, empty home folder (for example `~/.local/share/konvolut-<name>`). Apply creates the
-  map there; topic sessions will run in the folder the old session ran in (or `--workdir PATH`).
-- **Existing map**: its home (`$KONVOLUT_HOME`, or `~/.local/share/konvolut` by default). Read its
-  `state.json` (topics: id, label, name, family; links) and the cards in `cards/` first. A line of work
-  that matches an existing topic goes there (`"existing": true`) instead of becoming a new topic.
+Ask the owner which project the conversation belongs to, unless it is clear. PROJECT is that project's
+folder, where its topic sessions run: usually the folder the old session was started in (its folder
+under `~/.claude/projects` is that path with `-`). `konvolut --project PROJECT status` prints the map
+folder (HOME below) and either its project folder or that there is no map in it yet.
+- **New map** (no map there yet): apply creates it in HOME; its topic sessions run in PROJECT.
+- **Existing map**: read `HOME/state.json` (topics: id, label, name, family; links) and the cards in
+  `HOME/cards/` first. A line of work that matches an existing topic goes there (`"existing": true`)
+  instead of becoming a new topic.
+- **A folder the owner names** for the map: `--home HOME` instead of `--project PROJECT` in every
+  command; a new map there runs its sessions in the folder the old session was started in, or in
+  `--workdir PATH` given to apply.
 
 ## 3. Extract
 
 ```
-konvolut --home HOME migrate extract SESSION          # prints the work folder DIR
+konvolut --project PROJECT migrate extract SESSION          # prints the work folder DIR
 ```
 
 DIR (default `HOME/migrate/<session id>`) gets `index.json` (turn count, time range, chunk list),
@@ -119,7 +127,7 @@ map, `default` (optional) is the topic shown first.
 ## 10. Check, show the owner, wait
 
 ```
-konvolut --home HOME migrate check DIR
+konvolut --project PROJECT migrate check DIR
 ```
 
 It validates everything (every turn assigned once, ids, existing topics, clashes, links, dates and
@@ -131,7 +139,7 @@ asked and check again. Do not apply without a clear yes.
 ## 11. Apply
 
 ```
-konvolut --home HOME migrate apply DIR [--no-sessions] [--session-chars N]
+konvolut --project PROJECT migrate apply DIR [--no-sessions] [--session-chars N]
 ```
 
 It creates the new topics with exactly the planned ids, labels and families, writes their cards,
@@ -157,7 +165,8 @@ Claude Code's undocumented session file format (tested with 2.1.332); the histor
 remain as the fallback.
 
 Then tell the owner, using the "Topic sessions" part of apply's output:
-- how to open the map: `konvolut --home HOME start` in the project folder;
+- how to open the map: `cd PROJECT && konvolut start` (with `--home`: `konvolut --home HOME start` in the
+  project folder);
 - which topics were seeded: opening them resumes the imported conversation (a tab of such a topic that
   is open now must be closed and the topic opened again);
 - topics that already had a session ("already has a session") learn about their imported conversation

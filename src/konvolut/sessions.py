@@ -134,9 +134,14 @@ TOOL_LINE = 160                                           # characters of the on
 HELPER_SUMMARY_NOTE = '(the helper\'s context was compacted here: its automatic summary of its earlier work is skipped)'
 
 
+def folder_name(workdir):
+    """The name of the folder Claude Code keeps the sessions started in `workdir` in."""
+    return re.sub(r'[^A-Za-z0-9]', '-', workdir)
+
+
 def project_dir(projects_root, workdir):
     """The folder with the session files of the project in `workdir`."""
-    return os.path.join(projects_root, re.sub(r'[^A-Za-z0-9]', '-', workdir))
+    return os.path.join(projects_root, folder_name(workdir))
 
 
 def session_path(session_dir, session_id):

@@ -59,25 +59,76 @@ answered, and the number of background tasks may be wrong, until
 options, hooks (SessionStart, UserPromptSubmit, Stop, StopFailure, PreToolUse for the AskUserQuestion and
 ExitPlanMode tools, and PermissionRequest) and settings.
 
-## Quick start
+## Install
 
 ```
 git clone https://github.com/makseq/konvolut.git && cd konvolut
-cd /path/to/your/project          # topic sessions run here
-/path/to/konvolut/bin/konvolut start
+bin/konvolut install                        # the konvolut command in any folder
+cd /path/to/your/project && konvolut start  # topic sessions run in this folder
 ```
 
-The first start creates a map with one topic in the home folder (`~/.local/share/konvolut`, or
-`--home PATH`, or `$KONVOLUT_HOME`) and records the current folder as the project folder of the
-sessions. `konvolut stop` closes the window, the terminal and the server and ends the sessions; they
-continue where they were the next time you open a topic. Closing only the browser window keeps the
-sessions running: `konvolut start` opens the window again.
+`konvolut install` puts a symbolic link `~/.local/bin/konvolut` to the checkout's `bin/konvolut`, so
+the command works in any folder and a `git pull` in the checkout updates it (topic sessions and their
+hooks call the checkout's own path, as without installing). Run it again and it says the command is
+already installed. When `~/.local/bin/konvolut` is anything else (a file, a link to another checkout),
+it names it and changes nothing. When `~/.local/bin` is not on your `PATH` (usual on macOS), it prints
+the line to add to your shell profile, `export PATH="$HOME/.local/bin:$PATH"`; it never edits profiles.
+To remove the command: `rm ~/.local/bin/konvolut`. Without installing, call
+`/path/to/konvolut/bin/konvolut` wherever this text says `konvolut`.
+
+The first start in a project folder creates the map of that folder with one topic (see "Where a map
+lives") and records the folder as the map's project folder, where the topic sessions run. `konvolut
+stop` closes the window, the terminal and the server and ends the sessions; they continue where they
+were the next time you open a topic. Closing only the browser window keeps the sessions running:
+`konvolut start` opens the window again.
+
+## Where a map lives
+
+Every project folder has a map of its own, kept outside the project (so git, builds and `git clean`
+never touch it): in `~/.local/share/konvolut/`, in a folder named after the project's path. `konvolut
+start` in `/p/myproject` uses `~/.local/share/konvolut/p-myproject`, and every konvolut command you type
+in that folder finds this map by itself. `konvolut status` names the map folder and its project folder.
+In a project folder that has no map yet, `status` says so, and the commands that work with a map
+(`focus`, `move`, `stop`, the card commands and the others) refuse until `init`, `start` or
+`migrate apply` creates it.
+
+- **The name** is the absolute path of the project folder with every character other than a Latin
+  letter or a digit replaced by `-`, without `-` at the ends: `/work/my.app` has its map in
+  `work-my-app`. A path with other characters (spaces, letters of other alphabets) or a name longer than
+  40 characters is cut to at most 31 characters and ends with `-` and 8 characters of a hash of the
+  path, so that it stays unique and short (the map's terminal socket must fit the length macOS allows
+  for socket paths). The root folder `/` has its map in `root`.
+- **Only that exact folder counts**: konvolut does not look into parent folders. A command run in
+  `/p/myproject/server` uses the map of that subfolder; a map made there by mistake is one folder to
+  delete.
+- **Two paths with the same name** (`/p/my.app` and `/p/my-app`): a map records its project folder
+  (`workdir` in its `config.json`), and a map folder that belongs to another project is never used: the
+  command stops and says so. Give the second project a folder of its own with `--home`.
+- **`--project PATH`**, before the command, uses the map of that project folder from anywhere, checked
+  in the same way: `konvolut --project /p/myproject status`. To choose the map of another project
+  folder, use `--project`. `konvolut init --workdir PATH` is the same as `konvolut --project PATH init`
+  only when neither `--home` nor `$KONVOLUT_HOME` is set (a topic session sets `$KONVOLUT_HOME`); with
+  either of them, the map is the one in that folder, and PATH only becomes its project folder when the
+  map is new.
+- **`--home PATH`**, or `$KONVOLUT_HOME`, keeps a map in a folder of your choice; that folder is used as
+  it is. Which map a command uses: `--home`, else `--project`, else `$KONVOLUT_HOME`, else the map of the
+  current folder (`--home` and `--project` together are refused). Topic sessions, their hooks and the
+  terminal are always given their map's folder (`$KONVOLUT_HOME` or `--home`), so they never depend on
+  the folder they run in.
+- **Ports.** A new map gets the first port of 8765, 8775, 8785, ... that, together with the next one
+  (the port of its terminal), no other map in `~/.local/share/konvolut` uses and nothing listens on at
+  that moment. A map uses its `port` (8765 when its `config.json` has none) and its `terminal_port`
+  (`port` + 1 when it has none). The port is written into the new map's `config.json`; `$KONVOLUT_PORT`
+  still overrides it for one run. Maps kept elsewhere with `--home` are not seen by this choice: if one
+  clashes, give it another `port` in its `config.json`.
 
 ## Commands
 
 ```
-konvolut [--home PATH] init [--workdir PATH]   create a map (start does it too)
-konvolut start | stop | status                 server, terminal and the map window
+konvolut install                               the konvolut command in any folder (see "Install")
+konvolut [--home PATH | --project PATH] COMMAND   the map of a folder you choose (see "Where a map lives")
+konvolut init [--workdir PATH]                 create the map of this folder or of PATH (start does it too)
+konvolut start | stop | status                 server, terminal and the map window; status names the map folder
 konvolut move left|right|up|down               go to the neighbouring topic
 konvolut focus TOPIC_ID                        make a topic current
 konvolut new-form                              open the new-topic form on the canvas
@@ -240,12 +291,18 @@ file. Claude does the reading and the sorting, guided by the skill in
 `.claude/skills/konvolut-migrate/`; three commands do the mechanical part:
 
 ```
-konvolut [--home PATH] migrate extract SESSION [--out DIR]   turns and readable chunks of a session (file or id)
-konvolut [--home PATH] migrate check DIR                     validate DIR/plan.json, show what would change
-konvolut [--home PATH] migrate apply DIR [--workdir PATH] [--no-sessions] [--session-chars N]
-                                                             write the plan into the map
-konvolut migrate install-skill                               copy the skill to ~/.claude/skills
+konvolut [--project PATH] migrate extract SESSION [--out DIR]   turns and readable chunks of a session (file or id)
+konvolut [--project PATH] migrate check DIR                     validate DIR/plan.json, show what would change
+konvolut [--project PATH] migrate apply DIR [--no-sessions] [--session-chars N]
+                                                                write the plan into the map
+konvolut migrate install-skill                                  copy the skill to ~/.claude/skills
 ```
+
+`--project PATH` names the project whose map gets the conversation (without it: the map of the current
+folder, or `$KONVOLUT_HOME` inside a topic session); a new map of a project runs its topic sessions in
+that folder. `--home PATH` instead puts the map into a folder of your choice; a new map there runs its
+sessions in `--workdir PATH` of `apply`, by default in the folder the old session was started in. Both
+options may also follow the command (`konvolut migrate check DIR --home PATH`).
 
 In a Claude Code session started inside this repository the skill is available at once; after
 `konvolut migrate install-skill` it is available in any folder. Then ask, for example, "migrate
@@ -253,7 +310,7 @@ my session <id> into a new Konvolut map" or "bring this conversation into my map
 
 1. finds the session file and asks whether to make a new map or to add to an existing one;
 2. runs `extract`: one record per owner turn (`turns.jsonl`) and chunks of about 60 000 characters
-   (`chunks/`), in a work folder (default `<home>/migrate/<session id>`);
+   (`chunks/`), in a work folder (default `migrate/<session id>` in the map folder);
 3. reads the chunks one at a time, keeping running notes (`notes.md`); long sessions are read by
    subagents one after another, never in parallel, to keep memory use low;
 4. writes `plan.json`: 5 to 20 topics (new ones with explicit ids, labels and families, or existing
@@ -332,14 +389,14 @@ it in one step, so your edits and the sessions' edits do not overwrite each othe
 
 ## Configuration
 
-`config.json` in the home folder; every key is optional:
+`config.json` in the map folder; every key is optional:
 
 | key | default | meaning |
 |---|---|---|
-| `workdir` | the folder `init`/`start` ran in | project folder the topic sessions run in |
+| `workdir` | the project folder of the map | project folder the topic sessions run in |
 | `claude_projects_dir` | `~/.claude/projects` | where Claude Code keeps session files |
 | `claude_session_dir` | derived from `workdir` | this project's session folder, if it cannot be derived |
-| `port` | 8765 | port of the map server (127.0.0.1 only) |
+| `port` | 8765; a new map gets a free one | port of the map server (127.0.0.1 only; see "Where a map lives") |
 | `dwell` | 1.2 | seconds you stay on a topic before its session starts |
 | `terminal` | `"embedded"` | `"embedded"` (tmux and ttyd, in the map window) or `"kitty"` |
 | `terminal_port` | `port` + 1 | port of ttyd (127.0.0.1 only) |
@@ -361,7 +418,7 @@ command in the topic tabs instead of Claude (the would-be claude command line co
 ```
 bin/konvolut            the command (runs from a checkout)
 src/konvolut/
-  config.py             home folder, settings
+  config.py             where a map lives, its settings
   storage.py            write lock, atomic replace
   cards.py              card parser, renderer and actions
   state.py, layout.py   the map: topics, links, arrow-key neighbours, free spots for new topics
@@ -397,7 +454,7 @@ tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, tt
                         the tests that need tmux skip themselves without it)
 ```
 
-The home folder holds `config.json`, `state.json` (topics, places, links, session ids),
+The map folder holds `config.json`, `state.json` (topics, places, links, session ids),
 `cards/`, optional `history/` (an earlier conversation of a topic as one file the session may
 search), `data/visits.json`, optional `data/past_messages.json` (imported earlier messages for the
 conversation panel), optional `data/migrations.json` (what each import did) and `migrate/` (work

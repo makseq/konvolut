@@ -376,7 +376,7 @@ def start(inst):
     if alive(inst, 'server') and not terminal_alive(inst):
         stop_pid(inst, 'server')
     if state.init_home(inst):
-        print('Created a new map in %s.' % inst.home)
+        print('Created a new map in %s for the project %s.' % (inst.home, inst.workdir))
     if embedded:
         with open(inst.tmux_conf, 'w', encoding='utf-8') as f:     # read when the tmux server starts
             f.write(tmux_conf_text(inst, env))
@@ -511,6 +511,10 @@ def stop(inst):
 
 
 def status(inst):
+    if os.path.exists(inst.config_path):
+        print('  map folder: %s\n  project folder: %s' % (inst.home, inst.workdir))
+    else:
+        print('  map folder: %s (there is no map in it yet: konvolut start creates one)' % inst.home)
     print('  terminal: %s' % ('in the map window (tmux and ttyd)' if inst.terminal_kind == 'embedded' else 'kitty window'))
     for name in PROCESSES[inst.terminal_kind]:
         if alive(inst, name):

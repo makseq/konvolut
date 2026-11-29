@@ -1,13 +1,14 @@
 """konvolut migrate: extract, check, apply and install-skill on invented sessions and maps."""
 import json
 import os
+import shlex
 import subprocess
 import sys
 
 import pytest
 
 from conftest import CARDS, EXE, clean_env, write_home
-from konvolut import cards, history, layout, migrate, sessions
+from konvolut import cards, config, history, layout, migrate, sessions
 from konvolut.config import Instance
 from konvolut.errors import KonvolutError
 from konvolut.state import MapState, topics_by_id
@@ -1076,3 +1077,115 @@ def test_a_session_id_outside_the_session_folder_is_refused(tmp_path, src, inst,
         migrate.apply(inst, out)
     assert snapshot(inst) == before and not os.path.exists(str(tmp_path / 'outside'))
     assert not os.path.exists(migrate.migrations_path(inst))
+
+
+# ---------- the folder the topic sessions of a new map run in ----------
+
+def cwd_session(tmp_path, project, first_cwd):
+    """A one-turn session that Claude Code filed under `project`, whose first records ran in `first_cwd`."""
+    folder = sessions.project_dir(str(tmp_path / 'claude-projects'), project)
+    os.makedirs(folder, exist_ok=True)
+    entries = [user('u1', '2026-03-01T10:00:00.000Z', 'Where should the beds go?'), said(text('Let me look.'), TOOL),
+               RESULT, said(text('On the south side.')), END]
+    entries = [dict(e, cwd=first_cwd if k < 2 else project) for k, e in enumerate(entries)]
+    return write_session(os.path.join(folder, SID + '.jsonl'), entries)
+
+
+ONE_TURN = {'families': {'outdoor': 'Outdoor'}, 'assignments': [{'n': 1, 'uuid': 'u1', 'topic': 'beds'}],
+            'topics': [{'id': 'beds', 'existing': False, 'label': 'Beds', 'name': 'Beds', 'family': 'outdoor'}]}
+
+
+def test_a_new_map_runs_its_sessions_in_the_folder_the_session_is_filed_under(tmp_path):
+    proj = str(tmp_path / 'proj')
+    sub = os.path.join(proj, 'server')
+    src = cwd_session(tmp_path, proj, sub)
+    inst, out = work(tmp_path, src, ONE_TURN)
+    index_path = os.path.join(out, 'index.json')
+    index = json.load(open(index_path))
+    assert (index['source']['cwd'], index['source']['project_cwd']) == (sub, proj)
+    assert '(topic sessions will run in %s)' % proj in migrate.check(inst, out)
+    migrate.apply(inst, out, seed=False)
+    assert Instance(inst.home, env={}).workdir == proj
+    # --workdir still wins
+    inst, out = work(tmp_path, src, ONE_TURN, empty_inst(tmp_path, 'second'))
+    migrate.apply(inst, out, workdir=str(tmp_path / 'chosen'), seed=False)
+    assert Instance(inst.home, env={}).workdir == str(tmp_path / 'chosen')
+    # an extraction made before the rule: the first folder the session ran in
+    index = json.load(open(index_path))
+    del index['source']['project_cwd']
+    with open(index_path, 'w') as f:
+        json.dump(index, f)
+    inst = empty_inst(tmp_path, 'third')
+    migrate.apply(inst, out, seed=False)
+    assert Instance(inst.home, env={}).workdir == sub
+
+
+def test_a_map_found_from_a_project_folder_runs_its_sessions_there(tmp_path):
+    proj, garden = str(tmp_path / 'proj'), str(tmp_path / 'garden')
+    src = cwd_session(tmp_path, proj, proj)
+    inst, out = work(tmp_path, src, ONE_TURN, Instance(config.project_home(garden), env={}, project=garden))
+    assert '(topic sessions will run in %s)' % garden in migrate.check(inst, out)
+    with pytest.raises(KonvolutError, match='--project %s' % proj):
+        migrate.apply(inst, out, workdir=proj)
+    assert not os.path.exists(inst.config_path)
+    migrate.apply(inst, out, workdir=garden, seed=False)
+    assert config.open_map(project=garden, env={}).workdir == garden
+
+
+def test_an_option_after_migrate_chooses_the_map_before_it_is_checked(tmp_path, src):
+    """The map of the current folder belongs to another project; a --home or --project given after the
+    command is the map that is used, and only that one is checked."""
+    proj, garden, home, w = (str(tmp_path / n) for n in ('proj', 'garden', 'chosen', 'w'))
+    os.makedirs(proj)
+    os.makedirs(garden)
+    base = str(tmp_path / 'user' / '.local' / 'share' / 'konvolut')
+    taken = os.path.join(base, config.map_name(proj))
+    os.makedirs(taken)
+    with open(os.path.join(taken, 'config.json'), 'w') as f:
+        json.dump({'workdir': '/p/elsewhere'}, f)
+    env = clean_env('', HOME=str(tmp_path / 'user'))
+    del env['KONVOLUT_HOME']
+    run = lambda *a: subprocess.run([sys.executable, EXE] + list(a), env=env, cwd=proj, capture_output=True,
+                                    text=True, timeout=60)
+    r = run('migrate', 'extract', src, '--out', w, '--home', home)
+    assert r.returncode == 0, r.stderr
+    save_plan(w, plan_new_map())
+    r = run('migrate', 'check', w)
+    assert r.returncode == 1 and 'belongs to the project /p/elsewhere' in r.stderr
+    r = run('migrate', 'check', w, '--home', home)
+    assert r.returncode == 0 and 'The check passed' in r.stdout
+    r = run('migrate', 'apply', w, '--project', garden, '--workdir', proj)
+    assert r.returncode == 1 and '--project %s' % proj in r.stderr
+    r = run('migrate', 'apply', w, '--project=' + garden, '--no-sessions')
+    assert r.returncode == 0, r.stderr
+    with open(os.path.join(base, config.map_name(garden), 'config.json')) as f:
+        assert json.load(f)['workdir'] == garden
+    r = run('--home', home, 'migrate', 'check', w, '--project', garden)
+    assert r.returncode == 1 and 'either --home or --project' in r.stderr
+    r = run('migrate', 'install-skill')
+    assert r.returncode == 0 and os.path.exists(str(tmp_path / 'user' / '.claude' / 'skills' / 'konvolut-migrate'))
+
+
+def test_the_printed_next_command_names_the_map_it_was_given(tmp_path, src):
+    """In a topic session $KONVOLUT_HOME is that session's own map: the command extract and check print next
+    names the chosen map, so that copying it checks and applies the import there and nowhere else."""
+    garden, chosen, session_map, w = (str(tmp_path / n) for n in ('garden', 'my map', 'session-map', 'w'))
+    os.makedirs(garden)
+    env = clean_env(session_map, HOME=str(tmp_path / 'user'))
+    run = lambda *a, **e: subprocess.run([sys.executable, EXE] + list(a), env=dict(env, **e), cwd=garden,
+                                         capture_output=True, text=True, timeout=60)
+    r = run('--project', garden, 'migrate', 'extract', src, '--out', w)
+    assert r.returncode == 0, r.stderr
+    hint = r.stdout.split('then run: ')[1].strip()
+    assert hint == 'konvolut --project %s migrate check %s' % (garden, w)
+    save_plan(w, plan_new_map())
+    r = run(*shlex.split(hint)[1:])                                   # the printed command, as it is
+    assert r.returncode == 0 and '(topic sessions will run in %s)' % garden in r.stdout, r.stderr
+    assert r.stdout.rstrip().endswith(': konvolut --project %s migrate apply %s' % (garden, w))
+    # --home is given on (quoted); $KONVOLUT_HOME and the current folder become --home and --project
+    r = run('migrate', 'check', w, '--home', chosen)
+    assert r.stdout.rstrip().endswith(': konvolut --home %s migrate apply %s' % (shlex.quote(chosen), w))
+    r = run('migrate', 'check', w)
+    assert r.stdout.rstrip().endswith(': konvolut --home %s migrate apply %s' % (session_map, w))
+    r = run('migrate', 'check', w, KONVOLUT_HOME='')
+    assert r.stdout.rstrip().endswith(': konvolut --project %s migrate apply %s' % (garden, w))
