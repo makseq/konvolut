@@ -243,6 +243,77 @@ def test_the_stop_hook_marks_the_end_of_an_answer_and_says_nothing(home, inst):
     assert hook(home, 'hook-stop', 'garden') == (0, '', '')
 
 
+def ask_input(event='PreToolUse', tool='AskUserQuestion', transcript='', **extra):
+    """A PreToolUse or PermissionRequest hook input as Claude Code 2.1.332 builds it, cut down."""
+    v = {'session_id': '00000000-0000-4000-8000-000000000000', 'transcript_path': transcript, 'cwd': '/w',
+         'permission_mode': 'bypassPermissions', 'hook_event_name': event, 'tool_name': tool,
+         'tool_input': {'questions': [{'question': 'Clay or sand?'}]}}
+    if event == 'PreToolUse':
+        v['tool_use_id'] = 'toolu_01QMMky3xAdZgBqJZGgUziFW'
+    else:
+        v['permission_suggestions'] = []
+    v.update(extra)
+    return json.dumps(v)
+
+
+def test_the_ask_hook_marks_a_question_and_says_nothing(home, inst, tmp_path):
+    # any output could refuse or change the call (PreToolUse) or answer the dialog (PermissionRequest)
+    transcript = tmp_path / 's.jsonl'
+    transcript.write_text('{"type":"user"}\n' * 3)
+    before = time.time()
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input(transcript=str(transcript))) == (0, '', '')
+    ask = context.activity_mark(inst, 'garden', 'ask')
+    assert before <= ask.pop('time') <= time.time()
+    assert ask == {'tool_use_id': 'toolu_01QMMky3xAdZgBqJZGgUziFW', 'tool_name': 'AskUserQuestion', 'subagent': False,
+                   'offset': transcript.stat().st_size}
+    assert context.activity_time(inst, 'garden', 'prompt') is None
+    assert not os.path.exists(context.delivered_path(inst, 'garden'))
+    # the same question's permission dialog comes next, without the id: the mark stays as it was
+    first = open(context.activity_path(inst, 'garden', 'ask')).read()
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input('PermissionRequest')) == (0, '', '')
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input('PermissionRequest', 'ExitPlanMode')) == (0, '', '')
+    assert open(context.activity_path(inst, 'garden', 'ask')).read() == first
+    # a permission dialog of another tool, of the agent or of a subagent
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input('PermissionRequest', 'Bash')) == (0, '', '')
+    ask = context.activity_mark(inst, 'garden', 'ask')
+    assert (ask['tool_use_id'], ask['tool_name'], ask['subagent'], ask['offset']) == (None, 'Bash', False, None)
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input('PermissionRequest', 'Bash', agent_id='a1b2c3')) == \
+        (0, '', '')
+    assert context.activity_mark(inst, 'garden', 'ask')['subagent'] is True
+    # an id that is not a topic id, or an input that cannot be read, writes nothing
+    for bad in ('../garden', 'Garden', ''):
+        assert hook(home, 'hook-ask', bad, stdin=ask_input()) == (0, '', '')
+    for broken in ('{not json', '', '[1, 2]'):
+        assert hook(home, 'hook-ask', 'shed', stdin=broken) == (0, '', '')
+    assert sorted(os.listdir(inst.activity_dir)) == ['garden.ask']
+    assert not os.path.exists(inst.hook_log)
+    with open(os.path.join(home, 'config.json'), 'w') as f:
+        f.write('[')
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input()) == (0, '', '')
+
+
+def test_the_start_hook_records_the_process_start(home, inst, tmp_path):
+    transcript = tmp_path / 's.jsonl'
+    transcript.write_text('{"type":"user"}\n' * 5)
+
+    def start_with(source, **extra):
+        stdin = json.dumps(dict({'hook_event_name': 'SessionStart', 'source': source,
+                                 'transcript_path': str(transcript)}, **extra))
+        assert hook(home, 'hook-start', 'garden', stdin=stdin)[0] == 0
+        return context.activity_mark(inst, 'garden', 'start'), context.activity_mark(inst, 'garden', 'ask')
+    for source in ('startup', 'resume', 'clear'):
+        assert hook(home, 'hook-ask', 'garden', stdin=ask_input())[0] == 0
+        before = time.time()
+        start, ask = start_with(source)
+        assert ask is None                                   # the question of the previous process is gone
+        assert before <= start['time'] <= time.time() and start['offset'] == transcript.stat().st_size
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input())[0] == 0
+    start, ask = start_with('compact')                       # in the middle of a turn: tasks and questions stay
+    assert ask is not None and start['time'] < ask['time']
+    start, _ = start_with('startup', transcript_path=str(tmp_path / 'not-yet.jsonl'))
+    assert start['offset'] == 0                              # a new session has no file yet
+
+
 def test_hooks_never_fail(home, inst):
     # unknown topic, broken delivered file, broken card
     assert hook(home, 'hook-prompt', 'pond') == (0, '', '')

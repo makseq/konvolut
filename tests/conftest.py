@@ -1,5 +1,6 @@
 """Shared fixtures: a small invented map (garden, kitchen, attic, shed), a fake terminal and a
 real server on an ephemeral port. Nothing here needs Claude, kitty, a browser or the network."""
+import datetime
 import json
 import os
 import sys
@@ -89,6 +90,91 @@ Tools and the bicycle.
 ## Inbox
 ''',
 }
+
+
+# ---------- session file lines in the shapes of real files (Claude Code 2.1.332), cut down ----------
+
+def at(t):
+    """Epoch seconds as a session timestamp."""
+    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isoformat(timespec='milliseconds').replace(
+        '+00:00', 'Z')
+
+
+def jsonl(entries):
+    """Lines as Claude Code writes them: compact JSON, one per line."""
+    return ''.join(json.dumps(e, ensure_ascii=False, separators=(',', ':')) + '\n' for e in entries)
+
+
+def tool_use(t, tuid, name, **inp):
+    return {'parentUuid': 'p0', 'isSidechain': False, 'type': 'assistant', 'timestamp': at(t),
+            'message': {'model': 'claude-opus-5-5', 'role': 'assistant',
+                        'content': [{'type': 'tool_use', 'id': tuid, 'name': name, 'input': inp}]}}
+
+
+def tool_result(t, r, text, tuid='toolu_01', is_error=False):
+    block = {'tool_use_id': tuid, 'type': 'tool_result', 'content': text}
+    if is_error:
+        block['is_error'] = True
+    return {'parentUuid': 'p1', 'isSidechain': False, 'type': 'user', 'timestamp': at(t),
+            'message': {'role': 'user', 'content': [block]}, 'toolUseResult': r, 'sourceToolAssistantUUID': 'p0'}
+
+
+def notice(t, ids, status='completed', via='user', event=None):
+    """A task notice as one of the three entries that carry it: 'user', 'attachment' or 'queue' (enqueued only)."""
+    text = '<task-notification>\n' + ''.join('<task-id>%s</task-id>\n' % i for i in ids)
+    text += '<output-file>/tmp/claude-1000/-w/s/tasks/%s.output</output-file>\n' % ids[0]
+    text += ('<status>%s</status>\n' % status if status else '') + '<summary>Background command "x" done</summary>\n'
+    text += ('<event>%s</event>\n' % event if event else '') + '</task-notification>'
+    if via == 'user':
+        return {'type': 'user', 'timestamp': at(t), 'origin': {'kind': 'task-notification'}, 'isSidechain': False,
+                'message': {'role': 'user', 'content': text}}
+    if via == 'attachment':
+        return {'type': 'attachment', 'timestamp': at(t), 'isSidechain': False,
+                'attachment': {'type': 'queued_command', 'prompt': text, 'commandMode': 'task-notification',
+                               'timestamp': at(t)}}
+    return {'type': 'queue-operation', 'operation': 'enqueue', 'timestamp': at(t), 'sessionId': 's', 'content': text}
+
+
+def bash_launch(t, tid):
+    return tool_result(t, {'stdout': '', 'stderr': '', 'interrupted': False, 'isImage': False,
+                           'noOutputExpected': False, 'backgroundTaskId': tid},
+                       'Command running in background with ID: %s. Output is being written to: /tmp/claude-1000/-w/s/'
+                       'tasks/%s.output. You will be notified when it completes.' % (tid, tid))
+
+
+def monitor_launch(t, tid, ms=1800000):
+    return tool_result(t, {'taskId': tid, 'timeoutMs': ms, 'persistent': ms == 0},
+                       'Monitor started (task %s, timeout %dms). You will be notified on each event.' % (tid, ms))
+
+
+def agent_launch(t, aid):
+    return tool_result(t, {'isAsync': True, 'status': 'async_launched', 'agentId': aid, 'description': 'Review',
+                           'outputFile': '/tmp/claude-1000/-w/s/tasks/%s.output' % aid, 'canReadOutputFile': True},
+                       [{'type': 'text', 'text': 'Async agent launched successfully.\nagentId: %s' % aid}])
+
+
+def workflow_launch(t, wid):
+    return tool_result(t, {'status': 'async_launched', 'taskId': wid, 'taskType': 'local_workflow',
+                           'workflowName': 'review', 'runId': 'wf_0'},
+                       'Workflow launched in background. Task ID: ' + wid)
+
+
+def agent_woken(t, aid):
+    r = {'success': True, 'message': 'Resuming agent ' + aid[:7], 'resumedAgentId': aid}
+    return tool_result(t, r, [{'type': 'text', 'text': json.dumps(r)}])
+
+
+def mcp_launch(t, kid):
+    blocks = [{'type': 'text', 'text': 'MCP tool "codex/codex" is still running after 120s. It was moved to the '
+               'background as task %s and keeps running; you\'ll receive a notification with the result when it '
+               'completes. Note: it does not survive exiting this session.' % kid}]
+    return tool_result(t, blocks, blocks)
+
+
+def task_stopped(t, tid):
+    r = {'message': 'Successfully stopped task: %s (sleep 600)' % tid, 'task_id': tid, 'task_type': 'local_bash',
+         'command': 'sleep 600'}
+    return tool_result(t, r, json.dumps(r))
 
 
 def clean_env(home, **extra):

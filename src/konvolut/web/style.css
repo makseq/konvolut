@@ -124,21 +124,38 @@ body > .main { grid-row: 3; }
 .node .halo { fill: var(--c-accent-wash); opacity: 0; }
 .node .sel-ring { fill: none; stroke: var(--c-accent); stroke-width: 3.5; opacity: 0; }
 .node.is-cur .halo, .node.is-cur .sel-ring { opacity: 1; }
-.node .live { fill: var(--c-ink); stroke: var(--c-panel); stroke-width: 2; opacity: 0; }
-.node.is-live .live { opacity: 1; }
 .node .reply { fill: var(--c-reply); stroke: var(--c-panel); stroke-width: 2; opacity: 0; }
 .node.has-reply .reply { opacity: 1; }
-/* the agent is working: a ring in the family colour comes out from under the dot, grows (to --pulse-scale,
-   set per topic) and fades; the dot itself keeps its size. Weaker on a dimmed topic, but still there */
-.node .pulse, .lg .workpulse {
-  fill: none; stroke-width: 3; opacity: 0; pointer-events: none;
-  transform-box: fill-box; transform-origin: center; --pulse-from: 0.75;
+/* the agent asks the owner something: a white "?" on a red dot, in the reply dot's place */
+.node .ask { opacity: 0; }
+.node .ask circle, .lg .askdot { fill: var(--c-reply); stroke: var(--c-panel); stroke-width: 2; }
+.node .ask text, .lg .askt { fill: #fff; font: 800 11px var(--font-body); text-anchor: middle; dominant-baseline: central; }
+.node.has-ask .ask { opacity: 1; }
+/* how many background tasks run: white on the dot (its size is set per topic), with a dark edge so it reads on
+   light colours and over the debts badge */
+.node .bg, .lg .bgt {
+  fill: #fff; font: 700 11px var(--font-body); text-anchor: middle; dominant-baseline: central; pointer-events: none;
+  paint-order: stroke; stroke: rgba(10, 14, 20, 0.55); stroke-width: 2.5px; stroke-linejoin: round;
 }
-.node.is-dim .pulse { --pulse-from: 0.45; }
-/* it grows fast and slows down, but fades evenly, so it is still seen when it is out of the circle */
-.node.is-working .pulse, .lg .workpulse { animation: pulse-grow 1.6s ease-out infinite, pulse-fade 1.6s linear infinite; }
-@keyframes pulse-grow { from { transform: scale(1); } to { transform: scale(var(--pulse-scale)); } }
-@keyframes pulse-fade { from { opacity: var(--pulse-from); } to { opacity: 0; } }
+.node .bg { display: none; }
+.node.has-bg .bg { display: inline; }
+.node.is-dim .bg { opacity: 0.75; }
+/* the agent is working, or background tasks run: two rings in the family colour, half a period apart, come out
+   from under the dot and grow (to --pulse-scale, set per topic); each fades in at the dot's edge and is gone
+   again when it has grown, so no ring is seen to start or stop. The line keeps its width as the ring grows,
+   the dot keeps its size. Weaker on a dimmed topic, but still there */
+.node .pulse, .lg .workpulse {
+  fill: none; stroke-width: 2.5; opacity: 0; pointer-events: none; vector-effect: non-scaling-stroke;
+  transform-box: fill-box; transform-origin: center; --pulse-peak: 0.7;
+}
+.node.is-dim .pulse { --pulse-peak: 0.4; }
+.node.is-working .pulse, .lg .workpulse { animation: pulse 2.4s cubic-bezier(0.25, 0.1, 0.35, 1) infinite; }
+.node.is-working .pulse-2, .lg .workpulse-2 { animation-delay: -1.2s; }
+@keyframes pulse {
+  0% { transform: scale(1); opacity: 0; }
+  22% { opacity: var(--pulse-peak); }
+  100% { transform: scale(var(--pulse-scale)); opacity: 0; }
+}
 .node .label {
   font: 500 13px var(--font-body); fill: var(--c-ink); text-anchor: middle;
   paint-order: stroke; stroke: var(--c-panel); stroke-width: 4px; stroke-linejoin: round;
@@ -202,10 +219,12 @@ body > .main { grid-row: 3; }
 .lg .out { stroke: var(--c-accent); stroke-width: 3; }
 .lg .in { stroke: var(--c-looker); stroke-width: 3; }
 .lg .ring { fill: none; stroke: var(--c-accent); stroke-width: 2.5; }
-.lg .livedot { fill: var(--c-ink); }
 .lg .replydot { fill: var(--c-reply); }
+.lg .askdot { stroke-width: 1; }
+.lg .askt { font-size: 9.5px; }
 .lg .workdot { fill: var(--c-ink-2); }
 .lg .workpulse { stroke: var(--c-ink-2); stroke-width: 2; }
+.lg .bgt { font-size: 9.5px; stroke-width: 2px; }
 .lg .bd { fill: var(--c-ink); }
 .lg .bdt { fill: var(--c-panel); font: 700 9px var(--font-body); text-anchor: middle; dominant-baseline: central; }
 .lg .ml { fill: var(--c-new); }

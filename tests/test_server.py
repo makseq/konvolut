@@ -13,13 +13,14 @@ from konvolut.config import Instance
 from konvolut.state import create_topic
 from konvolut.storage import atomic_write
 
-from conftest import FakeTerminal, Server, clean_env
+from conftest import (FakeTerminal, Server, bash_launch, clean_env, jsonl, monitor_launch, notice, tool_result,
+                      tool_use)
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'session.jsonl')
 STATE_KEYS = {'version', 'default', 'canvas', 'families', 'modes', 'topics', 'links', 'current', 'history_count',
               'open', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui'}
 TOPIC_KEYS = {'id', 'label', 'name', 'family', 'x', 'y', 'msg_count', 'neighbours', 'open', 'unread', 'card',
-              'working', 'replied', 'replied_at'}
+              'working', 'waiting', 'background', 'replied', 'replied_at'}
 CARD_KEYS = {'ok', 'id', 'label', 'name', 'family', 'about', 'file', 'sig', 'last_visit', 'today', 'conclusions',
              'debts', 'notes', 'sees', 'seen_by'}
 
@@ -331,6 +332,110 @@ def test_the_map_shows_an_agent_at_work(home, inst):
         s.close()
 
 
+def ask_mark(inst, tid, t, tool_use_id, tool_name='AskUserQuestion', offset=0):
+    """The mark the ask hook leaves, at a chosen time."""
+    atomic_write(context.activity_path(inst, tid, 'ask'), json.dumps(
+        {'time': t, 'tool_use_id': tool_use_id, 'tool_name': tool_name, 'subagent': False, 'offset': offset}))
+
+
+def append(path, entries):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'a', encoding='utf-8') as f:
+        f.write(jsonl(entries))
+
+
+def test_the_map_shows_an_agent_waiting_for_the_owner(home, inst):
+    term = FakeTerminal()
+    term.list = [{'index': 1, 'id': 1, 'topic': 'kitchen', 'active': True},
+                 {'index': 2, 'id': 2, 'topic': 'garden', 'active': False}]
+    s = make(home, term)
+    path = sessions.session_path(inst.session_dir(), '00000000-0000-4000-8000-000000000000')    # garden's session
+
+    def garden():
+        g = topics_of(s)['garden']
+        return g['waiting'], g['working']
+    try:
+        assert not any(t['waiting'] for t in topics_of(s).values())
+        mark(inst, 'garden', 'prompt', T0)
+        append(path, [tool_use(T0 + 5, 'toolu_q1', 'AskUserQuestion')])
+        ask_mark(inst, 'garden', T0 + 5.05, 'toolu_q1')
+        assert garden() == (True, False)                     # it asks: not shown as working meanwhile
+        mark(inst, 'shed', 'prompt', T0)
+        ask_mark(inst, 'shed', T0 + 5, 'toolu_s1')
+        assert topics_of(s)['shed']['waiting'] is False      # its tab is not open
+        # the answer is in the session file: the agent works on
+        append(path, [tool_result(T0 + 60, {'answers': {}}, 'User has answered your questions: ...', tuid='toolu_q1')])
+        assert garden() == (False, True)
+        append(path, [{'type': 'file-history-snapshot', 'snapshot': 'x' * 1000}] * 300)     # 300 KB more work
+        assert garden() == (False, True)
+        # Esc at the question
+        append(path, [tool_use(T0 + 70, 'toolu_q2', 'AskUserQuestion')])
+        ask_mark(inst, 'garden', T0 + 70.05, 'toolu_q2', offset=os.path.getsize(path))
+        assert garden() == (True, False)
+        append(path, [{'type': 'user', 'timestamp': utc(T0 + 80), 'message': {'content': [
+            {'type': 'text', 'text': '[Request interrupted by user for tool use]'}]}}])
+        assert garden() == (False, False)
+        # the owner writes a new message instead of answering; the turn ends
+        ask_mark(inst, 'garden', T0 + 90, 'toolu_q3')
+        assert garden() == (True, False)
+        mark(inst, 'garden', 'prompt', T0 + 95)
+        assert garden() == (False, True)
+        ask_mark(inst, 'garden', T0 + 100, 'toolu_q4', 'ExitPlanMode')
+        assert garden() == (True, False)
+        mark(inst, 'garden', 'stop', T0 + 105)
+        assert garden() == (False, False)
+        # a permission dialog: no id
+        mark(inst, 'garden', 'prompt', T0 + 110)
+        append(path, [tool_use(T0 + 120, 'toolu_b1', 'Bash', command='rm -rf build')])
+        ask_mark(inst, 'garden', T0 + 120.05, None, 'Bash', os.path.getsize(path))
+        assert garden() == (True, False)
+        append(path, [tool_result(T0 + 130, {'stdout': ''}, '', tuid='toolu_b1')])
+        assert garden() == (False, True)
+        # the tab is closed while it asks
+        ask_mark(inst, 'garden', T0 + 140, 'toolu_q5')
+        assert garden() == (True, False)
+        term.list.pop()
+        assert garden() == (False, False)
+        # the current topic reports its question too (the page does not mark it there), and is not working
+        mark(inst, 'kitchen', 'prompt', T0)
+        ask_mark(inst, 'kitchen', T0 + 5, 'toolu_k1')
+        k = topics_of(s)['kitchen']
+        assert (k['waiting'], k['working'], s.get('/api/state')[1]['current']) == (True, False, 'kitchen')
+    finally:
+        s.close()
+
+
+def test_the_map_counts_background_tasks(home, inst):
+    term = FakeTerminal()
+    term.list = [{'index': 1, 'id': 1, 'topic': 'garden', 'active': True}]
+    s = make(home, term)
+    path = sessions.session_path(inst.session_dir(), '00000000-0000-4000-8000-000000000000')    # garden's session
+
+    def background():
+        return topics_of(s)['garden']['background']
+    try:
+        append(path, [bash_launch(T0 - 100, 'bold00001')])
+        offset = os.path.getsize(path)
+        append(path, [bash_launch(T0 + 1, 'bash00001')])
+        assert background() == 0                             # no mark of the process start: an older session
+        atomic_write(context.activity_path(inst, 'garden', 'start'), json.dumps({'time': T0, 'offset': offset}))
+        assert background() == 1
+        append(path, [monitor_launch(T0 + 2, 'bmon00001')])
+        g = topics_of(s)['garden']
+        assert (g['background'], g['working'], g['waiting']) == (2, False, False)   # the page draws the rings for these
+        append(path, [notice(T0 + 3, ['bash00001'])])
+        assert background() == 1
+        atomic_write(context.activity_path(inst, 'garden', 'start'), json.dumps({'time': T0 + 10, 'offset': 0}))
+        assert background() == 0                             # a new process: the Monitor died with the old one
+        append(path, [bash_launch(T0 + 11, 'bash00002')])
+        assert background() == 1
+        term.list = []
+        assert background() == 0                             # the tab was closed
+        assert topics_of(s)['shed']['background'] == 0
+    finally:
+        s.close()
+
+
 def test_the_map_shows_an_answer_not_read_yet(home, inst, monkeypatch):
     monkeypatch.setattr(launcher, 'VISIT_MIN', 0.0)
     s = make(home, FakeTerminal(reachable=False))
@@ -454,6 +559,13 @@ def test_session_files_and_hooks_in_settings(server, terminal, inst):
         h = settings['hooks'][event][0]['hooks'][0]
         assert h['command'].endswith("%s --home %s hook-stop garden" % (inst.executable, inst.home))
         assert (h['type'], h['timeout']) == ('command', 5)
+    # the agent asks the owner: a question or a plan (with the call's id), a permission dialog of any tool
+    pre, perm = settings['hooks']['PreToolUse'], settings['hooks']['PermissionRequest']
+    assert pre[0]['matcher'] == 'AskUserQuestion|ExitPlanMode' and 'matcher' not in perm[0]
+    for h in (pre[0]['hooks'][0], perm[0]['hooks'][0]):
+        assert h['command'].endswith("%s --home %s hook-ask garden" % (inst.executable, inst.home))
+        assert (h['type'], h['timeout']) == ('command', 5)
+    assert len(pre) == len(perm) == len(pre[0]['hooks']) == len(perm[0]['hooks']) == 1
     allow = settings['permissions']['allow']
     assert 'Bash(%s conclude:*)' % inst.executable in allow and 'Read(/%s/**)' % inst.cards_dir in allow
     assert open(os.path.join(inst.startup_dir, 'garden.md')).read().startswith('# This session is about one topic')

@@ -5,6 +5,9 @@ import shutil
 
 from konvolut import history, sessions
 
+from conftest import (agent_launch, agent_woken, at, bash_launch, jsonl, mcp_launch, monitor_launch, notice,
+                      task_stopped, tool_result, tool_use, workflow_launch)
+
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'session.jsonl')
 
 
@@ -134,3 +137,119 @@ def test_an_image_only_message_is_a_turn_in_the_conversation_panel(tmp_path):
     # the reply to the photos is not given to the message before them
     assert [(m['gist'], m['asst']) for m in msgs] == [('Look at the beds', 'Fine beds.'),
                                                        ('[2 images]', 'Two photos of weeds.')]
+
+
+# ---------- background tasks and questions to the owner ----------
+
+B0 = 1780000000.0       # the start of the session's Claude Code process in these tests
+
+
+def put(p, entries, mode='w'):
+    with open(p, mode, encoding='utf-8') as f:
+        f.write(jsonl(entries))
+    return p
+
+
+def test_background_tasks_launched_and_ended(tmp_path):
+    p = str(tmp_path / 's.jsonl')
+    quoted = notice(B0 + 30, ['kmcp00001'])['message']['content']
+    assert quoted.startswith('<task-notification>\n<task-id>kmcp00001</task-id>') and '<status>' in quoted
+    put(p, [
+        bash_launch(B0 - 50, 'bold00001'),                      # launched by the previous process: gone
+        bash_launch(B0 + 10, 'bash00001'), notice(B0 + 20, ['bash00001']),
+        monitor_launch(B0 + 11, 'bmon00001'),
+        notice(B0 + 21, ['bmon00001'], status=None, event='line 1'),      # an event of the Monitor: not its end
+        agent_launch(B0 + 12, 'a1234567890abcdef'), notice(B0 + 22, ['a1234567890abcdef'], via='attachment'),
+        workflow_launch(B0 + 13, 'wflow0001'), notice(B0 + 23, ['wflow0001'], 'killed', via='queue'),  # never delivered
+        mcp_launch(B0 + 14, 'kmcp00001'),
+        bash_launch(B0 + 15, 'bstop0001'), task_stopped(B0 + 16, 'bstop0001'),          # TaskStop writes no notice
+        notice(B0 + 17, ['bnever001']),                         # an id this file never launched (a forked session)
+        bash_launch(B0 + 18, 'bkeep0001'),
+        tool_result(B0 + 18, {'backgroundTaskId': 'berr00001'}, 'Error: no such file', is_error=True),
+        # copies of a notice, and a search that quotes a launch, change nothing
+        {'type': 'attachment', 'timestamp': at(B0 + 24), 'attachment': {'type': 'prompt_snapshot', 'text': quoted}},
+        {'type': 'api-request-blob', 'timestamp': at(B0 + 24), 'sessionId': 's', 'message': quoted},
+        tool_result(B0 + 25, {'type': 'text', 'file': {'content': quoted}}, quoted, tuid='toolu_read'),
+        tool_result(B0 + 26, [{'type': 'text', 'text': 'x.jsonl:1: It was moved to the background as task kfake0001'}],
+                    [{'type': 'text', 'text': 'x.jsonl:1: It was moved to the background as task kfake0001'}]),
+    ])
+    cache = {}
+    # running: the Monitor, the MCP call and the last bash command
+    assert sessions.background_tasks(p, B0, 0, cache) == 3
+    assert sessions.background_tasks(p, B0 - 100, 0) == 4                # the earlier process's command too
+    put(p, [notice(B0 + 30, ['bkeep0001']),
+            notice(B0 + 40, ['bmon00001'], status=None, event='[Monitor expired after 30m with no events.]')], 'a')
+    assert sessions.background_tasks(p, B0, 0, cache) == 1
+    # SendMessage wakes the finished agent: it runs again until its next notice
+    put(p, [agent_woken(B0 + 50, 'a1234567890abcdef')], 'a')
+    assert sessions.background_tasks(p, B0, 0, cache) == 2
+    put(p, [notice(B0 + 60, ['a1234567890abcdef'])], 'a')
+    assert sessions.background_tasks(p, B0, 0, cache) == 1
+    # a notice written before its launch result (as seen for MCP calls): the times count, not the places
+    put(p, [notice(B0 + 71, ['klate0001']), mcp_launch(B0 + 70, 'klate0001')], 'a')
+    assert sessions.background_tasks(p, B0, 0, cache) == 1
+    # a resumed session's notice for the tasks of the previous process, with its summary id
+    put(p, [notice(B0 + 80, ['__orphan_summary__:shell', 'kmcp00001'], 'stopped')], 'a')
+    assert sessions.background_tasks(p, B0, 0, cache) == 0
+    assert sessions.background_tasks(p, B0, 0) == 0                     # the same in one read
+
+
+def test_background_tasks_read_on_from_where_they_stopped(tmp_path):
+    p = str(tmp_path / 's.jsonl')
+    assert sessions.background_tasks(p, B0) == 0                         # no file
+    put(p, [bash_launch(B0 + 1, 'bfirst001'), bash_launch(B0 + 1, 'bfirst002')])
+    start = os.path.getsize(p)
+    cache = {}
+    assert sessions.background_tasks(p, B0, start, cache) == 0           # before the process's start offset
+    assert sessions.background_tasks(p, B0, 0, cache) == 2
+    line = jsonl([monitor_launch(B0 + 2, 'bpersist1', ms=0)])            # a persistent Monitor
+    with open(p, 'a', encoding='utf-8') as f:
+        f.write(line[:40])                                               # being written
+    assert sessions.background_tasks(p, B0, 0, cache) == 2
+    with open(p, 'a', encoding='utf-8') as f:
+        f.write(line[40:])
+    assert sessions.background_tasks(p, B0, 0, cache) == 3
+    assert sessions.background_tasks(p, B0, start, cache) == 1
+    put(str(tmp_path / 'new.jsonl'), [mcp_launch(B0 + 3, 'kmcp00002')])
+    os.replace(str(tmp_path / 'new.jsonl'), p)                          # replaced, and smaller than the offset
+    assert sessions.background_tasks(p, B0, start, cache) == 1
+    os.remove(p)
+    assert sessions.background_tasks(p, B0, 0, cache) == 0 and p not in cache
+
+
+def test_question_answered(tmp_path):
+    p = str(tmp_path / 's.jsonl')
+    ask = tool_use(B0 + 10, 'toolu_ask', 'AskUserQuestion', questions=[{'question': 'Clay or sand?'}])
+    since = B0 + 10.05                                                   # the hook runs right after the call
+    meta = [{'type': 'queue-operation', 'operation': 'enqueue', 'timestamp': at(B0 + 11), 'content': 'Go on'},
+            {'type': 'custom-title', 'customTitle': 'Garden', 'sessionId': 's'}]
+    later_block = tool_use(B0 + 10, 'toolu_par', 'Read', file_path='/x')     # written after the hook ran
+    answer = tool_result(B0 + 300, {'questions': [], 'answers': {'Clay or sand?': 'Sand'}},
+                         'User has answered your questions: "Clay or sand?"="Sand".', tuid='toolu_ask')
+    refused = tool_result(B0 + 300, 'User rejected tool use', "The user doesn't want to proceed with this tool use.",
+                          tuid='toolu_ask', is_error=True)
+    other = tool_result(B0 + 300, 'ok', 'done', tuid='toolu_par')
+
+    def answered(entries, *args, **kw):
+        put(p, entries)
+        return sessions.question_answered(p, since, *args, **kw)
+    assert not answered([ask] + meta + [later_block, other], 'toolu_ask', 'AskUserQuestion')
+    assert answered([ask] + meta + [answer], 'toolu_ask', 'AskUserQuestion')
+    assert answered([ask, refused, interrupt(at(B0 + 300), '[Request interrupted by user for tool use]')], 'toolu_ask')
+    assert answered(meta + [answer], 'toolu_ask')                      # the call itself is not on disk yet
+    assert not answered([ask, answer], 'toolu_ask', subagent=True)     # a subagent's result is in its own file
+    assert not answered([ask, answer])                                   # nothing to look for
+    assert not sessions.question_answered(str(tmp_path / 'none.jsonl'), since, 'toolu_ask')
+    # read from where the file ended when the question was asked: an answer larger than the margin is seen
+    put(p, [ask])
+    size = os.path.getsize(p)
+    put(p, [dict(answer, padding='x' * 5000)] + meta * 50, 'a')
+    assert sessions.question_answered(p, since, 'toolu_ask', offset=size, margin=100)
+    assert not sessions.question_answered(p, since, 'toolu_ask', margin=100)        # only the end of the file
+    # a permission dialog has no id: the result of a call of that tool made before it, after it began
+    bash_done = [tool_use(B0 + 1, 'toolu_b1', 'Bash', command='ls'), tool_result(B0 + 2, {}, 'x', tuid='toolu_b1')]
+    bash_ask = tool_use(B0 + 10, 'toolu_b2', 'Bash', command='rm -rf build')
+    bash_result = tool_result(B0 + 40, {'stdout': ''}, '', tuid='toolu_b2')
+    assert not answered(bash_done + [bash_ask] + meta, None, 'Bash')
+    assert not answered(bash_done + [bash_ask, later_block, other], None, 'Bash')     # another tool's result
+    assert answered(bash_done + [bash_ask] + meta + [bash_result], None, 'Bash')

@@ -13,7 +13,8 @@ It holds:
   migrate/      work folders of `konvolut migrate` (see migrate.py)
   run/          logs, pid files, the kitty socket, the browser profile, start-up texts and
                 settings of topic sessions, what each session has already been told, and
-                when each session last got a message from the owner and last finished answering
+                when each session last got a message from the owner, last finished answering, last
+                asked the owner something, and when its Claude Code process started
 
 Environment (overrides config.json):
   KONVOLUT_PORT          port of the map server

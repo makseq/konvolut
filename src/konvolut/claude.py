@@ -83,6 +83,12 @@ def settings_obj(inst, tid):
             'Stop': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-stop', tid), 'timeout': 5}]}],
             'StopFailure': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-stop', tid),
                                         'timeout': 5}]}],
+            # the agent asks the owner something: a question, a plan to approve, a permission dialog of any tool
+            'PreToolUse': [{'matcher': '|'.join(context.ASK_TOOLS),
+                            'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-ask', tid),
+                                       'timeout': 5}]}],
+            'PermissionRequest': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-ask', tid),
+                                              'timeout': 5}]}],
         },
         'permissions': {'allow': allow},
     }

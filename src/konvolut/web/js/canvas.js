@@ -1,6 +1,6 @@
 // The map: topic points, the links of the current topic, arrow-key caps, dragging a point.
 import { store } from './store.js';
-import { R_K, MIN_MSGS, BADGE_R, NOTE_R, REPLY_R, REPLY_OUT, PULSE_GROW, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_MIN_R, MODE_CLS, MODE_LONG, ARROWS } from './constants.js';
+import { R_K, MIN_MSGS, BADGE_R, NOTE_R, REPLY_R, REPLY_OUT, ASK_R, ASK_OUT, PULSE_GROW, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_MIN_R, MODE_CLS, MODE_LONG, ARROWS } from './constants.js';
 import { el, toast } from './dom.js';
 import { answerTime } from './dates.js';
 import { fillLinkTargets, renderCardHead } from './card.js';
@@ -39,16 +39,20 @@ export function build() {
     const g = el('g', { 'class': 'node ' + famClass(t.family), transform: 'translate(' + t.x + ',' + t.y + ')' }, nodeLayer);
     el('title', null, g).textContent = t.name;
     el('circle', { 'class': 'halo', r: (t.r + 13).toFixed(1) }, g);
-    // the agent is working: a ring comes out from under the dot and grows to PULSE_GROW beyond its edge;
-    // above the halo, below the current-topic ring, so it never hides that ring
-    el('circle', { 'class': 'pulse', r: t.r.toFixed(1), style: '--pulse-scale: ' + ((t.r + PULSE_GROW) / t.r).toFixed(3) }, g);
+    // the agent is working: two rings, half a period apart, come out from under the dot and grow to PULSE_GROW
+    // beyond its edge; above the halo, below the current-topic ring, so they never hide that ring
+    const grow = '--pulse-scale: ' + ((t.r + PULSE_GROW) / t.r).toFixed(3);
+    el('circle', { 'class': 'pulse', r: t.r.toFixed(1), style: grow }, g);
+    el('circle', { 'class': 'pulse pulse-2', r: t.r.toFixed(1), style: grow }, g);
     el('circle', { 'class': 'sel-ring', r: (t.r + 6).toFixed(1) }, g);
     el('circle', { 'class': 'back', r: t.r.toFixed(1) }, g);
     el('circle', { 'class': 'dot', r: t.r.toFixed(1) }, g);
+    // at the lower left, a little out, so most of it lies off the circle; the "?" takes the reply dot's place
     const a = Math.PI * 0.75;
-    el('circle', { 'class': 'live', r: '4.5', cx: (Math.cos(a) * (t.r + 1)).toFixed(1), cy: (Math.sin(a) * (t.r + 1)).toFixed(1) }, g);
-    // after "live", so it covers it; a little further out, so most of it lies off the circle
     el('circle', { 'class': 'reply', r: String(REPLY_R), cx: (Math.cos(a) * (t.r + REPLY_OUT)).toFixed(1), cy: (Math.sin(a) * (t.r + REPLY_OUT)).toFixed(1) }, g);
+    const ask = el('g', { 'class': 'ask', transform: 'translate(' + (Math.cos(a) * (t.r + ASK_OUT)).toFixed(1) + ',' + (Math.sin(a) * (t.r + ASK_OUT)).toFixed(1) + ')' }, g);
+    el('circle', { r: String(ASK_R) }, ask);
+    el('text', { y: '0.5' }, ask).textContent = '?';
     const mx = t.r * 0.72, my = t.r * 0.72;
     el('rect', { 'class': 'mail', x: (mx - NOTE_R * 0.7).toFixed(1), y: (my - NOTE_R * 0.7).toFixed(1), width: (NOTE_R * 1.4).toFixed(1), height: (NOTE_R * 1.4).toFixed(1),
       transform: 'rotate(45 ' + mx.toFixed(1) + ' ' + my.toFixed(1) + ')' }, g);
@@ -56,6 +60,9 @@ export function build() {
     el('circle', { r: BADGE_R }, badge);
     t.badgeText = el('text', null, badge);
     t.badge = badge;
+    // the number of running background tasks, on the dot: smaller on a small circle, where the debts badge reaches
+    // almost to the centre (it is drawn over the badge)
+    t.bgText = el('text', { 'class': 'bg', y: '0.5', style: 'font-size: ' + Math.max(8.5, Math.min(14, t.r * 0.8)).toFixed(1) + 'px' }, g);
     const text = el('text', { 'class': 'label', y: (t.r + 17).toFixed(1) }, g);
     const lines = wrapLabel(t.label);
     lines.forEach(function (line, k) { el('tspan', { x: '0', dy: k ? String(LINE_H) : '0' }, text).textContent = line; });
@@ -121,18 +128,26 @@ export function render() {
   const q = live.queue || [], open = live.open || [];
   S.topics.forEach(function (n) {
     n.g.classList.toggle('is-cur', n.id === cur);
-    n.g.classList.toggle('is-live', open.indexOf(n.id) >= 0);
     n.g.classList.toggle('is-dim', !related[n.id]);
     const openDebts = n.open !== undefined ? n.open : (n.open_count || 0);
     n.badgeText.textContent = String(openDebts);
     n.badge.classList.toggle('is-zero', !openDebts);
     n.g.classList.toggle('has-mail', !!n.unread);
-    n.g.classList.toggle('has-reply', !!n.replied);
-    n.g.classList.toggle('is-working', !!n.working);
+    // the question is not marked on the current topic: its tab shows it; it is marked again when the owner leaves
+    const asks = !!n.waiting && n.id !== cur, bg = n.background || 0;
+    n.g.classList.toggle('has-ask', asks);
+    n.g.classList.toggle('has-reply', !!n.replied && !asks);
+    n.g.classList.toggle('is-working', !!n.working || bg > 0);
+    n.g.classList.toggle('has-bg', bg > 0);
+    n.bgText.textContent = bg > 9 ? '9+' : String(bg);
     const mt = n.g.querySelector('title'), at = n.replied ? answerTime(n.replied_at) : '';
-    mt.textContent = n.name + ' (open debts: ' + openDebts + (n.unread ? ', unread notes: ' + n.unread : '') +
-      (n.working ? ', the agent is working' : '') +
-      (n.replied ? ', the agent answered' + (at ? ' ' + at : '') + ', not read yet' : '') + ')';
+    const about = [open.indexOf(n.id) >= 0 ? 'tab open' : 'no open tab', 'open debts: ' + openDebts];
+    if (n.unread) about.push('unread notes: ' + n.unread);
+    if (asks) about.push('the agent asks you something');
+    if (n.working) about.push('the agent is working');
+    if (bg) about.push(bg + (bg === 1 ? ' background task running' : ' background tasks running'));
+    if (n.replied) about.push('the agent answered' + (at ? ' ' + at : '') + ', not read yet');
+    mt.textContent = n.name + ' (' + about.join(', ') + ')';
     n.tag.textContent = n.id === live.launching ? 'starting…' : (q.indexOf(n.id) >= 0 ? 'queued' : '');
   });
   renderHints(t);
