@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from konvolut import cards, context
+from konvolut import cards, claude, context
 from konvolut.state import MapState
 
 from conftest import EXE, clean_env
@@ -49,7 +49,7 @@ def test_session_start_shows_the_three_link_modes(inst):
     assert lines[i + 1:i + 6] == ['Conclusions:', '- 2026-03-01 · Beds go to the south side.',
                                   '- 2026-03-04 · The soil is clay: add sand.', 'Open debts:',
                                   '- [1] Buy seeds for carrots.']
-    assert lines[i + 6].startswith('Conversation of this topic: %s (about ' % os.path.join(inst.history_dir, 'garden.md'))
+    assert lines[i + 6].startswith('Archive of its conversation from before the map: %s (about ' % os.path.join(inst.history_dir, 'garden.md'))
     # sees only conclusions: no debts
     i = lines.index('### "Attic" (attic): this topic sees only conclusions in it. Card: %s' % inst.card_path('attic'))
     assert lines[i + 1:i + 4] == ['Conclusions:', '- 2026-03-03 · Insulate before winter.', '']
@@ -67,6 +67,31 @@ def test_session_start_names_the_topics_own_conversation_file(inst):
     lines = start(inst, 'garden').split('\n')
     assert lines[2].startswith('Earlier conversation of this topic: %s (about ' % os.path.join(inst.history_dir, 'garden.md'))
     assert 'Earlier conversation of this topic' not in start(inst, 'kitchen')
+
+
+def test_session_start_names_the_read_command(inst):
+    exe = inst.executable
+    text = start(inst, 'kitchen')
+    assert ('Read this topic\'s own conversation, including what was said before a compaction, and its helpers: '
+            '`%s read kitchen`, `--agents`, `--agent ID`, `--grep TEXT`, `--page N`.' % exe) in text
+    # a link that sees everything: its current conversation; the other link modes: not offered
+    assert 'Read its current conversation and its helpers: `%s read garden`, `--agents`.' % exe in text
+    assert 'read attic' not in text and 'read shed' not in text
+
+
+def test_prompt_delta_names_the_read_command_when_a_link_starts_to_see_everything(inst):
+    start(inst, 'kitchen')
+    set_link(inst, 'kitchen', 'attic', 'full_history')
+    text = delta(inst, 'kitchen')
+    assert ('### "Attic" (attic): this topic now sees everything in it\nRead its current conversation and its helpers: '
+            '`%s read attic`, `--agents`.' % inst.executable) in text
+    set_link(inst, 'kitchen', 'attic', 'conclusions_only')
+    assert 'read attic' not in delta(inst, 'kitchen')
+
+
+def test_settings_allow_the_read_command(inst):
+    allow = claude.settings_obj(inst, 'kitchen')['permissions']['allow']
+    assert 'Bash(%s read:*)' % inst.executable in allow
 
 
 def test_closed_and_deferred_debts_are_only_counted(inst):
@@ -162,6 +187,7 @@ def test_startup_text(inst):
     for cmd in ('conclude', 'debt', 'done', 'drop', 'defer', 'note', 'new'):
         assert '%s %s' % (inst.executable, cmd) in text
     assert 'The earlier conversation of this topic is in the file %s' % os.path.join(inst.history_dir, 'garden.md') in text
+    assert 'can be read page by page with %s read [TOPIC_ID]' % inst.executable in text
     assert ('apart from the messages an import copied from it to the start of this session (between Konvolut\'s '
             'opening note and its marker where the imported messages end)') in text
     shed = context.startup_text(inst, MapState(inst).topics()['shed'])
@@ -237,10 +263,98 @@ def test_the_stop_hook_marks_the_end_of_an_answer_and_says_nothing(home, inst):
     # the id becomes a file name: anything else writes nothing
     for bad in ('../garden', 'Garden', 'a b', ''):
         assert hook(home, 'hook-stop', bad) == (0, '', '')
-    assert os.listdir(inst.activity_dir) == ['garden.stop']
+    assert marks_in(home) == ['run/activity/garden.stop']
     with open(os.path.join(home, 'config.json'), 'w') as f:
         f.write('[')
     assert hook(home, 'hook-stop', 'garden') == (0, '', '')
+
+
+def marks_in(home):
+    """Every time mark file anywhere in the home folder (an id such as "../garden" would leave one outside
+    run/activity)."""
+    return sorted(os.path.relpath(os.path.join(r, f), home) for r, _, fs in os.walk(home) for f in fs
+                  if f.endswith(('.prompt', '.stop', '.ask', '.start')))
+
+
+def ask_input(event='PreToolUse', tool='AskUserQuestion', transcript='', **extra):
+    """A PreToolUse or PermissionRequest hook input as Claude Code 2.1.332 builds it, cut down."""
+    v = {'session_id': '00000000-0000-4000-8000-000000000000', 'transcript_path': transcript, 'cwd': '/w',
+         'permission_mode': 'bypassPermissions', 'hook_event_name': event, 'tool_name': tool,
+         'tool_input': {'questions': [{'question': 'Clay or sand?'}]}}
+    if event == 'PreToolUse':
+        v['tool_use_id'] = 'toolu_01QMMky3xAdZgBqJZGgUziFW'
+    else:
+        v['permission_suggestions'] = []
+    v.update(extra)
+    return json.dumps(v)
+
+
+def test_the_ask_hook_marks_a_question_and_says_nothing(home, inst, tmp_path):
+    # any output could refuse or change the call (PreToolUse) or answer the dialog (PermissionRequest)
+    transcript = tmp_path / 's.jsonl'
+    transcript.write_text('{"type":"user"}\n' * 3)
+    before = time.time()
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input(transcript=str(transcript))) == (0, '', '')
+    ask = context.activity_mark(inst, 'garden', 'ask')
+    assert before <= ask.pop('time') <= time.time()
+    assert ask == {'tool_use_id': 'toolu_01QMMky3xAdZgBqJZGgUziFW', 'tool_name': 'AskUserQuestion', 'subagent': False,
+                   'offset': transcript.stat().st_size, 'session': '00000000-0000-4000-8000-000000000000'}
+    assert context.activity_time(inst, 'garden', 'prompt') is None
+    assert not os.path.exists(context.delivered_path(inst, 'garden'))
+    # the same question's permission dialog comes next, without the id: the mark stays as it was
+    first = open(context.activity_path(inst, 'garden', 'ask')).read()
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input('PermissionRequest')) == (0, '', '')
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input('PermissionRequest', 'ExitPlanMode')) == (0, '', '')
+    assert open(context.activity_path(inst, 'garden', 'ask')).read() == first
+    # a permission dialog of another tool, of the agent or of a subagent
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input('PermissionRequest', 'Bash')) == (0, '', '')
+    ask = context.activity_mark(inst, 'garden', 'ask')
+    assert (ask['tool_use_id'], ask['tool_name'], ask['subagent'], ask['offset']) == (None, 'Bash', False, None)
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input('PermissionRequest', 'Bash', agent_id='a1b2c3')) == \
+        (0, '', '')
+    assert context.activity_mark(inst, 'garden', 'ask')['subagent'] is True
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input('PermissionRequest', 'Bash', session_id='served:x')) == \
+        (0, '', '')
+    assert context.activity_mark(inst, 'garden', 'ask')['session'] is None     # not an id of a session file
+    # an id that is not a topic id, or an input that cannot be read, writes nothing
+    for bad in ('../garden', 'Garden', ''):
+        assert hook(home, 'hook-ask', bad, stdin=ask_input()) == (0, '', '')
+    for broken in ('{not json', '', '[1, 2]'):
+        assert hook(home, 'hook-ask', 'shed', stdin=broken) == (0, '', '')
+    assert marks_in(home) == ['run/activity/garden.ask']
+    assert not os.path.exists(inst.hook_log)
+    with open(os.path.join(home, 'config.json'), 'w') as f:
+        f.write('[')
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input()) == (0, '', '')
+
+
+def test_the_start_hook_records_the_process_start(home, inst, tmp_path):
+    transcript = tmp_path / 's.jsonl'
+    transcript.write_text('{"type":"user"}\n' * 5)
+
+    def start_with(source, **extra):
+        stdin = json.dumps(dict({'hook_event_name': 'SessionStart', 'source': source,
+                                 'transcript_path': str(transcript),
+                                 'session_id': '00000000-0000-4000-8000-000000000000'}, **extra))
+        assert hook(home, 'hook-start', 'garden', stdin=stdin)[0] == 0
+        return context.activity_mark(inst, 'garden', 'start'), context.activity_mark(inst, 'garden', 'ask')
+    for source in ('startup', 'resume', 'clear'):
+        assert hook(home, 'hook-ask', 'garden', stdin=ask_input())[0] == 0
+        before = time.time()
+        start, ask = start_with(source)
+        assert ask is None                                   # the question of the previous process is gone
+        assert before <= start['time'] <= time.time() and start['offset'] == transcript.stat().st_size
+        assert start['session'] == '00000000-0000-4000-8000-000000000000'
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input())[0] == 0
+    start, ask = start_with('compact')                       # in the middle of a turn: tasks and questions stay
+    assert ask is not None and start['time'] < ask['time']
+    start, _ = start_with('startup', transcript_path=str(tmp_path / 'not-yet.jsonl'))
+    assert start['offset'] == 0                              # a new session has no file yet
+    # after /clear Claude Code goes on in a new file under a new id: the mark names it
+    start, _ = start_with('clear', session_id='11111111-2222-4333-8444-555555555555')
+    assert start['session'] == '11111111-2222-4333-8444-555555555555'
+    start, _ = start_with('resume', session_id='../../etc/passwd')
+    assert start['session'] is None
 
 
 def test_hooks_never_fail(home, inst):

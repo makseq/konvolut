@@ -5,10 +5,11 @@ disk, so a card changed by a session command or by hand shows up on the canvas w
 It listens on 127.0.0.1 only and accepts POST bodies only as application/json, so a plain
 cross-site form cannot switch tabs or change the cards.
 
-GET  /api/state           the map, live numbers per topic (also: is its agent working, has it answered
-                          since the owner last looked), the launcher state and what the page needs
-                          to show the terminal ("term": its kind; for the embedded terminal also the
-                          port of ttyd and the access token of its frames)
+GET  /api/state           the map, live numbers per topic (also: is its agent working, does it wait for the
+                          owner's answer, its running background tasks, has it answered since the owner last
+                          looked), the launcher state and what the page needs to show the terminal ("term":
+                          its kind; for the embedded terminal also the port of ttyd and the access token of
+                          its frames)
 GET  /api/card?id=        the card of one topic, with "new" marks
 GET  /api/history?id=     imported past messages and the topic's own session
 POST /api/focus           {id, source}            make a topic current (start its session if needed)
@@ -76,6 +77,8 @@ class App:
         self.history = TopicHistory(inst)
         self._cards = {}
         self._interrupts = {}
+        self._answers = {}
+        self._tasks = {}
         self.visits = Visits(inst.visits_path, self.fingerprints, lambda tid: self.map.topics().get(tid),
                              lambda tid: context.activity_time(inst, tid, 'stop'))
         self.launcher = Launcher(inst, self.map, self.terminal, lambda t: claude.topic_command(inst, t),
@@ -150,17 +153,52 @@ class App:
             c = self._interrupts[path] = (sig, sessions.interrupted_at(path) if sig else None)
         return c[1]
 
+    def mark_path(self, t, mark):
+        """The session file an ask or start mark refers to: the one Claude Code was writing then (after /clear it
+        goes on in a new file under a new id), or the topic's own when the mark does not say."""
+        sid = mark.get('session')
+        return sessions.session_path(self.inst.session_dir(), sid if isinstance(sid, str) and sid else t['session'])
+
+    def answered(self, t, ask):
+        """Whether the session file shows the owner's answer to the question of this ask mark (no hook tells),
+        re-read when the file changed until the answer is there."""
+        path = self.mark_path(t, ask)
+        offset = ask.get('offset') if type(ask.get('offset')) is int else None
+        mark = (ask['time'], ask.get('tool_use_id'), ask.get('tool_name'), bool(ask.get('subagent')), offset)
+        sig = file_sig(path)
+        c = self._answers.get(path)
+        if not c or c[0] != mark or not c[2] and c[1] != sig:
+            c = self._answers[path] = (mark, sig, bool(sig) and sessions.question_answered(path, *mark))
+        return c[2]
+
+    def background(self, t):
+        """How many background tasks the topic's session runs, counted since its process started (no mark of
+        that start: none); the session file is read on from where the last count stopped."""
+        start = context.activity_mark(self.inst, t['id'], 'start')
+        if start is None:
+            return 0
+        offset = start.get('offset') if type(start.get('offset')) is int else 0
+        return sessions.background_tasks(self.mark_path(t, start), start['time'], offset, self._tasks)
+
     def agent(self, t, is_open, current):
-        """The topic's agent as the map shows it: working on the owner's message, and an answer the owner
-        has not looked at yet (one that came after he last left the topic)."""
+        """The topic's agent as the map shows it: waiting for the owner's answer to its question (only an open
+        session, a kitty tab or a tmux session; until the answer, an Esc, the owner's next message or the end of
+        the turn), working on the owner's message (not while it waits), its running background tasks, and an
+        answer the owner has not looked at yet (one that came after he last left the topic). The current topic reports its question too: the map
+        does not show it there, but the agent is not working meanwhile."""
         prompt = context.activity_time(self.inst, t['id'], 'prompt')
         stop = context.activity_time(self.inst, t['id'], 'stop')
-        working = is_open and prompt is not None and (stop is None or prompt > stop)
+        ask = context.activity_mark(self.inst, t['id'], 'ask') if is_open else None
+        waiting = ask is not None and all(m is None or m < ask['time'] for m in (prompt, stop))
+        if waiting:
+            esc = self.interrupted_at(t)
+            waiting = (esc is None or esc <= ask['time']) and not self.answered(t, ask)
+        working = is_open and not waiting and prompt is not None and (stop is None or prompt > stop)
         if working:
             esc = self.interrupted_at(t)
             working = esc is None or esc <= prompt
         seen = self.visits.reply_seen(t['id'])
-        return {'working': working,
+        return {'working': working, 'waiting': waiting, 'background': self.background(t) if is_open else 0,
                 'replied': t['id'] != current and stop is not None and (seen is None or stop > seen),
                 'replied_at': (datetime.datetime.fromtimestamp(stop).strftime('%Y-%m-%dT%H:%M:%S')
                                if stop is not None else None)}

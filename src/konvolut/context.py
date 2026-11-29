@@ -9,13 +9,20 @@
 
 What a session has already been told is kept in run/delivered/<topic id>.json.
 
-The hooks also leave two time marks for the map (run/activity/<topic id>.prompt and .stop, epoch
+The hooks also leave time marks for the map in run/activity/: <topic id>.prompt and .stop (epoch
 seconds): when the owner last sent the session a message (UserPromptSubmit) and when the agent last
 finished answering (Stop, or StopFailure when the turn ended on an API error). The message mark is left
 only when the hook is called with MARK_ARG, which only settings that also have the Stop hooks pass: a
 session started by an older version reads its hooks once, at its start, and would never clear it. A
 session that starts or is resumed drops its message mark (SessionStart), so one closed in the middle
 of an answer, or resumed after Esc, does not show as working.
+<topic id>.ask (JSON {time, tool_use_id, tool_name, subagent, offset, session}): the agent asks the owner
+something (PreToolUse of AskUserQuestion and ExitPlanMode, PermissionRequest of any tool); the session file, read
+on from its size then (offset), tells when he has answered. <topic id>.start (JSON {time, offset, session}): when
+the session's Claude Code process started or was resumed or cleared, and the size of its session file then;
+background work of an earlier process is gone. session: the id of the session file Claude Code was writing (after
+/clear it goes on in a new file under a new id, not the topic's), or null. Both are made or dropped by the hooks
+only.
 """
 import datetime
 import json
@@ -116,6 +123,15 @@ def _size_kb(p):
         return 0
 
 
+def _read_own(inst, tid):
+    return ('Read this topic\'s own conversation, including what was said before a compaction, and its helpers: '
+            '`%s read %s`, `--agents`, `--agent ID`, `--grep TEXT`, `--page N`.' % (inst.executable, tid))
+
+
+def _read_link(inst, to):
+    return 'Read its current conversation and its helpers: `%s read %s`, `--agents`.' % (inst.executable, to)
+
+
 def out_links(st, tid, by_id):
     ls = [l for l in st['links'] if l['from'] == tid and l['to'] in by_id and l['mode'] in MODES]
     ls.sort(key=lambda l: (MODE_ORDER[l['mode']], by_id[l['to']]['label']))
@@ -153,6 +169,7 @@ def session_start_text(inst, tid):
             L.append('Earlier conversation of this topic: %s (about %d KB, not loaded into the session apart from '
                      'the messages an import put at its start; search in it or read it in parts).'
                      % (own_hist, _size_kb(own_hist)))
+        L.append(_read_own(inst, tid))
         L += ['', '## Conclusions of this topic']
         L += _list(concl, _concl, path, cap['own']) if concl else ['- (none yet)']
         L += ['', '## Open debts of this topic (the number in brackets is for the done, drop and defer commands)']
@@ -185,8 +202,9 @@ def session_start_text(inst, tid):
                 L += _list(od, _debt, op, cap['link_debts']) if od else ['- (none)']
                 h = history_file(inst, o['id'])
                 if h:
-                    L.append('Conversation of this topic: %s (about %d KB, not loaded into the session; search in it '
-                             'or read it in parts).' % (h, _size_kb(h)))
+                    L.append('Archive of its conversation from before the map: %s (about %d KB, not loaded into the '
+                             'session; search in it or read it in parts).' % (h, _size_kb(h)))
+                L.append(_read_link(inst, o['id']))
             sections.append((len(L), o['id']))
         L += ['', '## Topics on the map (id: short name), the id is needed for the note command']
         L.append('; '.join('%s: %s' % (o['id'], o['label']) for o in st['topics']))
@@ -275,6 +293,8 @@ def prompt_delta_text(inst, tid):
                              'Card: %s' % (o['label'], to, o['name'], op))
                 else:
                     L.append('### "%s" (%s): this topic now sees %s in it' % (o['label'], to, MODE_HOW[mode]))
+                if mode == 'full_history':
+                    L.append(_read_link(inst, to))
             if new_c:
                 L.append('New conclusions in "%s" (%s):' % (o['label'], to) if was == mode else 'Conclusions:')
                 L += _list(new_c, _concl, op, cap['own'])
@@ -357,6 +377,9 @@ def startup_text(inst, t):
         '',
         '## Conversation and card',
         hist,
+        'The original conversation of this topic (also what was said before a compaction) or of a topic it sees '
+        'everything in, and the helpers (subagents) of that conversation, can be read page by page with %s read '
+        '[TOPIC_ID]; the text at the start of the session lists the exact commands.' % T,
         'Card of the topic: %s. You may read it; change it with the commands above.' % inst.card_path(t['id']),
         '',
     ])
@@ -366,6 +389,7 @@ def startup_text(inst, t):
 
 MARK_ARG = 'mark'                       # hook-prompt TOPIC_ID mark: leave the message mark
 FRESH_SOURCES = ('startup', 'resume', 'clear')   # not 'compact': an automatic one comes in the middle of a turn
+ASK_TOOLS = ('AskUserQuestion', 'ExitPlanMode')  # their PreToolUse hook already left the mark, with the call's id
 
 
 def activity_path(inst, tid, kind):
@@ -377,10 +401,12 @@ def _topic_id(tid):
     return bool(re.fullmatch(r'[a-z0-9_]+', tid or ''))
 
 
-def record_activity(inst, tid, kind):
-    """kind 'prompt': the owner has sent a message; 'stop': the agent has finished its answer."""
+def record_activity(inst, tid, kind, data=None):
+    """kind 'prompt': the owner has sent a message; 'stop': the agent has finished its answer (the time alone);
+    'ask' and 'start': the time and `data`, as JSON."""
     if _topic_id(tid):
-        atomic_write(activity_path(inst, tid, kind), repr(time.time()))
+        now = time.time()
+        atomic_write(activity_path(inst, tid, kind), repr(now) if data is None else json.dumps(dict(data, time=now)))
 
 
 def clear_activity(inst, tid, kind):
@@ -391,14 +417,52 @@ def clear_activity(inst, tid, kind):
             pass
 
 
-def start_source():
-    """How the session starts, from the SessionStart hook's input on stdin: 'startup', 'resume', 'clear',
-    'compact', or None when it cannot be read."""
+def hook_input():
+    """The hook's input on stdin (a JSON object), or None when it cannot be read."""
     try:
         v = json.loads(sys.stdin.buffer.read().decode('utf-8') or 'null')
     except (OSError, ValueError):
         return None
-    return v.get('source') if isinstance(v, dict) else None
+    return v if isinstance(v, dict) else None
+
+
+def _text(v):
+    return v if isinstance(v, str) and v else None
+
+
+def _session_id(data):
+    """The id of the session in the hook's input (it names the session file), or None."""
+    v = data.get('session_id')
+    return v if isinstance(v, str) and re.fullmatch(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', v) else None
+
+
+def _session_size(data):
+    """The size of the session file named in the hook's input now, or None."""
+    try:
+        return os.path.getsize(data.get('transcript_path'))
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def record_start(inst, tid, data):
+    """SessionStart: a session that starts, is resumed or cleared answers nothing and asks nothing yet; its
+    process starts now (data: the hook's input; source 'compact' or unknown changes nothing)."""
+    if (data or {}).get('source') not in FRESH_SOURCES:
+        return
+    clear_activity(inst, tid, 'prompt')
+    clear_activity(inst, tid, 'ask')
+    record_activity(inst, tid, 'start', {'offset': _session_size(data) or 0, 'session': _session_id(data)})
+
+
+def record_ask(inst, tid, data):
+    """PreToolUse of a question, or PermissionRequest: the agent waits for the owner (data: the hook's input).
+    A question's dialog runs both hooks; the second has no id and leaves the first mark as it is."""
+    if data is None or data.get('hook_event_name') == 'PermissionRequest' and data.get('tool_name') in ASK_TOOLS:
+        return
+    record_activity(inst, tid, 'ask', {'tool_use_id': _text(data.get('tool_use_id')),
+                                       'tool_name': _text(data.get('tool_name')),
+                                       'subagent': bool(data.get('agent_id')), 'offset': _session_size(data),
+                                       'session': _session_id(data)})
 
 
 def activity_time(inst, tid, kind):
@@ -408,6 +472,16 @@ def activity_time(inst, tid, kind):
             return float(f.read().strip())
     except (OSError, ValueError):
         return None
+
+
+def activity_mark(inst, tid, kind):
+    """The last 'ask' or 'start' mark as a dict with a number "time", or None."""
+    try:
+        with open(activity_path(inst, tid, kind), encoding='utf-8') as f:
+            v = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return v if isinstance(v, dict) and type(v.get('time')) in (int, float) else None
 
 
 # ---------- hooks ----------
@@ -425,16 +499,18 @@ def _log_hook_error(inst, kind, tid, e):
 def _marks(inst, kind, tid, mark):
     """The map's time marks of this hook call."""
     if kind == 'hook-start':
-        if start_source() in FRESH_SOURCES:      # nothing is being answered yet
-            clear_activity(inst, tid, 'prompt')
+        record_start(inst, tid, hook_input())
+    elif kind == 'hook-ask':
+        record_ask(inst, tid, hook_input())
     elif kind == 'hook-stop' or mark:
         record_activity(inst, tid, 'prompt' if kind == 'hook-prompt' else 'stop')
 
 
 def run_hook(make_instance, kind, tid, mark=False):
-    """Never fails the session: any problem means no output and exit code 0. hook-stop prints nothing at
-    all: output or exit code 2 of a Stop hook would keep the agent working. mark: hook-prompt leaves the
-    message mark (MARK_ARG was given)."""
+    """Never fails the session: any problem means no output and exit code 0. hook-stop and hook-ask print
+    nothing at all: output or exit code 2 of a Stop hook would keep the agent working, of a PreToolUse hook
+    could refuse or change the tool call, of a PermissionRequest hook could answer the dialog. mark:
+    hook-prompt leaves the message mark (MARK_ARG was given)."""
     inst = None
     try:
         inst = make_instance()

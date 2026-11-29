@@ -10,7 +10,7 @@ import sys
 from . import context, sessions
 from .storage import atomic_write
 
-SESSION_COMMANDS = ('conclude', 'debt', 'done', 'drop', 'defer', 'note', 'new')
+SESSION_COMMANDS = ('conclude', 'debt', 'done', 'drop', 'defer', 'note', 'new', 'read')
 
 # Keeps a failed claude start visible instead of closing the session at once.
 PAUSE_ON_ERROR = ('"$@"; s=$?; if [ "$s" -ne 0 ]; then '
@@ -65,8 +65,11 @@ def topic_command(inst, t, with_prompt=True):
 
 
 def hook_command(inst, kind, tid, *extra):
+    """A hook's shell command; it always exits 0 (run_hook does so for the program's own errors). Python itself
+    exits 2 when the program file is gone (the checkout was moved), and exit code 2 refuses the tool call
+    (PreToolUse), drops the owner's message (UserPromptSubmit) or keeps the agent working (Stop)."""
     return ' '.join(shlex.quote(p) for p in (sys.executable or 'python3', inst.executable, '--home', inst.home,
-                                             kind, tid) + extra)
+                                             kind, tid) + extra) + ' || true'
 
 
 def settings_obj(inst, tid):
@@ -83,6 +86,12 @@ def settings_obj(inst, tid):
             'Stop': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-stop', tid), 'timeout': 5}]}],
             'StopFailure': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-stop', tid),
                                         'timeout': 5}]}],
+            # the agent asks the owner something: a question, a plan to approve, a permission dialog of any tool
+            'PreToolUse': [{'matcher': '|'.join(context.ASK_TOOLS),
+                            'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-ask', tid),
+                                       'timeout': 5}]}],
+            'PermissionRequest': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-ask', tid),
+                                              'timeout': 5}]}],
         },
         'permissions': {'allow': allow},
     }

@@ -1,0 +1,37 @@
+// The page: header, message bar, map and card (with the conversation panel over them), the new-topic
+// dialog and the toast. App is the only component that follows the store; the rest re-render with it.
+// With the terminal in the window, the terminal pane and its divider come first and the rest is the
+// side on the right. The pane is always the first child, so its element (and the frames in it) is never
+// made anew by a render.
+import { html, useEffect } from '../lib.js';
+import { store, useStore } from '../store.js';
+import { installKeys } from '../keys.js';
+import { Header, Notice } from './Header.js';
+import { MapCanvas } from './MapCanvas.js';
+import { Card } from './Card.js';
+import { HistoryPanel } from './HistoryPanel.js';
+import { NewTopicDialog } from './NewTopicDialog.js';
+import { Toast } from './Toast.js';
+import { TerminalPane } from './TerminalPane.js';
+
+export function App() {
+  useStore();
+  useEffect(installKeys, []);
+  useEffect(function () {
+    const t = store.byId[store.cur];
+    if (t) document.title = 'Konvolut: ' + t.label;
+  });
+  return html`
+    <${TerminalPane} />
+    <div className="side" id="side">
+      <${Header} />
+      <${Notice} />
+      <div className="main" id="main">
+        <${MapCanvas} />
+        <${Card} />
+        <${HistoryPanel} />
+      </div>
+    </div>
+    <${NewTopicDialog} />
+    <${Toast} />`;
+}

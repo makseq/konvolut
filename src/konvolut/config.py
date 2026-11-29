@@ -12,10 +12,11 @@ It holds:
                 migrations.json (what each import of an old session did)
   migrate/      work folders of `konvolut migrate` (see migrate.py)
   run/          logs, pid files, the browser profile, start-up texts and settings of topic
-                sessions, what each session has already been told, when each
-                session last got a message from the owner and last finished answering; for the embedded terminal
-                the tmux socket and configuration and the terminal's access token
-                (terminal.token, readable by the owner only), for kitty the kitty socket
+                sessions, what each session has already been told, when each session last got
+                a message from the owner, last finished answering, last asked the owner something,
+                and when its Claude Code process started; for the embedded terminal the tmux socket
+                and configuration and the terminal's access token (terminal.token, readable by the
+                owner only), for kitty the kitty socket
 
 Environment (overrides config.json):
   KONVOLUT_PORT          port of the map server

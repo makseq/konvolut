@@ -20,7 +20,7 @@ Topics are not isolated: a link from topic A to topic B says how much A sees of 
 
 | mode | what A's session gets from B |
 |---|---|
-| sees everything | B's conclusions, B's open debts and the path to B's earlier conversation |
+| sees everything | B's conclusions, B's open debts, the path to B's earlier conversation, and B's own Claude Code conversation with its helpers (`konvolut read B`) |
 | sees only conclusions | B's conclusions |
 | occasionally looks into the data | one line: what B is about and where its card is |
 
@@ -46,14 +46,18 @@ output: long lists show their latest items and point to the card file.
   free workspace)
 
 **Honest warning.** To show what you wrote in a topic's own session on the canvas, to notice that you
-stopped an agent with Esc (Claude Code runs no hook for that), and to decide whether a session is
-resumed or started, Konvolut reads Claude Code's own session files, and
-`konvolut migrate apply` writes such files for topics that have no session yet. Their
-format is not documented and may change with any Claude Code update; when it does, the
-"conversation" panel and `konvolut migrate extract` may miss messages, a seeded session may fail
-to open (see "Seeded sessions"), and a dot may go on pulsing after you stopped its agent with Esc, until
+stopped an agent with Esc (Claude Code runs no hook for that), to tell when you have answered an agent's
+question and how many of its background tasks still run (no hook tells either), to decide whether a
+session is resumed or started, and for `konvolut read`, Konvolut reads Claude Code's own session files, and
+for `konvolut read` also the files of the helpers (subagents) of a session; `konvolut migrate apply`
+writes session files for topics that have no session yet. Their format is not documented and may
+change with any Claude Code update; when it does, the "conversation" panel, `konvolut read` and
+`konvolut migrate extract` may miss messages, a seeded session may fail to open (see "Seeded
+sessions"), a dot may go on pulsing after you stopped its agent with Esc, a "?" may stay after you
+answered, and the number of background tasks may be wrong, until
 `src/konvolut/sessions.py` is adapted (all knowledge of that format is in this one file). The rest uses documented features only: command line
-options, hooks (SessionStart, UserPromptSubmit, Stop and StopFailure) and settings.
+options, hooks (SessionStart, UserPromptSubmit, Stop, StopFailure, PreToolUse for the AskUserQuestion and
+ExitPlanMode tools, and PermissionRequest) and settings.
 
 ## Quick start
 
@@ -94,6 +98,27 @@ konvolut note TOPIC_ID "text"                  send a note to another topic
 konvolut new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
 ```
 
+A session can also read, on demand, the original Claude Code conversation of its own topic (also
+what was said before a compaction) and of the topics it sees everything in, with the helpers
+(subagents) that conversation started:
+
+```
+konvolut read [TOPIC_ID] [--turns A[-B]] [--grep TEXT] [--since YYYY-MM-DD] [--page N]
+konvolut read [TOPIC_ID] --agents [--grep TEXT] [--page N]
+konvolut read [TOPIC_ID] --agent AGENT_ID [--grep TEXT] [--page N]
+```
+
+The topic defaults to `$TOPIC_ID`. Without options it shows the turns of the conversation: your
+messages (also those typed while the agent was working) and the agent's final answers, numbered from
+the start of the file; an automatic summary after a compaction is replaced by one marker line.
+`--turns`, `--since` and `--grep` (any case) choose turns. `--agents` lists the helpers with their
+time, kind, description, number of tool calls and the start of their report; `--agent ID` (the id or
+its first 4 or more characters) shows one helper's task, its texts, one line per tool call, and its
+report. The text comes in pages of at most 24 000 bytes, so it fits what Claude Code shows of a
+command's output; page 1 is the oldest, without `--page` the last (newest) page is shown, and each
+page names the exact commands for the previous and the next one. A session reads only its own topic
+and the topics it sees everything in; in your own shell (no `$TOPIC_ID`) every topic can be read.
+
 Keys: on the canvas the arrow keys move between topics, N opens the new-topic form; in the
 terminal Ctrl+Alt+arrows and Ctrl+Alt+N do the same. Shortcuts follow the physical keys, so they
 also work in a non-Latin keyboard layout. Holding Shift on the canvas shows, next to each neighbouring
@@ -103,16 +128,35 @@ On the canvas the mouse wheel zooms, and pressing on an empty spot and dragging 
 Space held, dragging moves the map from anywhere, also from a dot (which then stays in place). A double
 click on an empty spot, the 0 key or "Reset view" brings back the automatic view.
 
-Two marks show what the agents are doing. While a topic's agent is working on your message, rings in
-the topic's colour keep spreading out from its dot (if your system asks for reduced motion, the dot gets
-a dashed rim instead); they stop when the agent has finished its answer, when the answer ended on an
-error, or when you stopped the agent with Esc, and a session that is started or resumed (for example
-after its tab was closed in the middle of an answer) does not pulse until you write to it. When an agent
-has answered and you have not looked at its topic since, a red dot sits at the lower left of the topic's
-circle; it goes when you open the topic (a stay of less than two seconds does not count, as for the "new"
-marks on the card), and hovering the topic's dot shows the time of the answer (with its date if it was
-not today). Sessions opened before this version show
-neither mark: they get the hooks behind these marks when their tab is opened again.
+Marks on a topic's dot show what its agent is doing.
+- While the agent is working on your message, rings in the topic's colour keep spreading out from its
+  dot, two at a time, each fading in at the dot's edge and out again as it grows (if your system asks for
+  reduced motion, the dot gets a dashed rim instead). They stop when the agent has finished its answer,
+  when the answer ended on an error, when you stopped the agent with Esc, or while it waits for you (next
+  point), and a session that is started or resumed (for example after it was closed in the middle of an
+  answer) does not pulse until you write to it.
+- When the agent asks you something (a question, a plan to approve, or a permission it needs), a red dot
+  with a white "?" sits at the lower left of the circle. It is not shown on the current topic, whose
+  terminal shows the question, and comes back if you leave the topic without answering. It goes when you
+  have answered a question or a plan, when you pressed Esc or wrote a new message, when the turn ended, or
+  when the session was closed. A permission you give leaves no trace of its own in the session's file: its
+  "?" goes only when the allowed command has finished (so it stays while a long command runs), or at once
+  when you refused it. A permission a helper agent (a subagent) asks for is not in the main session's file at all:
+  that "?" stays until the turn ends or you write again. A helper that runs in the background cannot ask
+  you: Claude Code refuses such a call by itself, but the "?" shows all the same, until the turn ends or
+  you write again.
+- When the agent has answered and you have not looked at its topic since, a red dot sits at the same place
+  (the "?" goes first); it goes when you open the topic (a stay of less than two seconds does not count, as
+  for the "new" marks on the card), and hovering the topic's dot shows the time of the answer (with its
+  date if it was not today).
+- While background tasks of the session run (commands, monitors, agents, workflows or tool calls it moved
+  to the background), their number is written on the dot ("9+" above nine), and the rings spread out too,
+  also when the agent itself has finished its answer. Only tasks started since the session was last
+  started count: none survives its Claude Code process.
+
+Hovering a dot also says whether its topic's session is open (its tab, with the kitty terminal). Sessions
+opened before this version show none of these marks: they get the hooks behind them when they are started
+again.
 
 New sessions start one at a time, in the order you open their topics, and a session starts only
 for a topic you stay on: walking past topics with the arrow keys starts nothing.
@@ -319,25 +363,27 @@ src/konvolut/
   migrate.py            konvolut migrate: extract, check, apply, install-skill
   claude.py             claude command line, hooks and permissions of a topic session
   commands.py           the session commands
+  reader.py             konvolut read: a topic's own conversation and its helpers, page by page
   visits.py             what is "new" since your last visit of a topic
   terminal.py           terminal interface: tmux sessions (the terminal in the map window) and kitty;
                         the access check of `konvolut term-attach`
   launcher.py           switching topics, start queue
   server.py             HTTP API and static files
   desktop.py, cli.py    start / stop / status, the command line
-  web/                  the canvas page: plain HTML, CSS and JavaScript modules, no build step,
+  web/                  the canvas page: Preact function components written with htm (no build step),
                         nothing loaded from the internet
     index.html, style.css
-    js/main.js          entry point: loads the modules, polls the server
+    vendor/             Preact and htm as published (see its README.md); only js/lib.js imports them
+    js/main.js          entry point: draws the page, polls the server
+    js/lib.js           the libraries for the components
+    js/store.js         the state the components are drawn from
     js/api.js           polling the map state and applying it; sending changes
     js/view.js          zoom, pan and the automatic view
-    js/canvas.js        topic points, links, arrow-key caps, dragging a point
-    js/card.js          the card of the current topic
-    js/history.js       the conversation panel
-    js/new-topic.js     the new-topic form
-    js/term.js          the terminal in the map window: a frame per topic, the divider, hiding the map
     js/keys.js          keyboard (shortcuts follow the physical keys)
-    js/header.js, dom.js, dates.js, store.js, constants.js   small shared parts
+    js/dates.js, constants.js   small shared parts
+    js/components/      App, Header (with the message bar), MapCanvas (+ Legend), Card, HistoryPanel,
+                        NewTopicDialog, Toast, and TerminalPane: the terminal in the map window (a frame
+                        per topic, the divider, hiding the map)
 .claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
 tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, ttyd, browser or network;
                         the tests that need tmux skip themselves without it)
@@ -349,7 +395,8 @@ search), `data/visits.json`, optional `data/past_messages.json` (imported earlie
 conversation panel), optional `data/migrations.json` (what each import did) and `migrate/` (work
 folders of imports), and `run/` (logs, pid files, sockets, the tmux configuration, the terminal's
 access token, browser profile, session settings, and `activity/`: when each session last got a message
-from you and when its agent last finished answering).
+from you, when its agent last finished answering, when it last asked you something, and when its Claude
+Code process started).
 
 ## License
 

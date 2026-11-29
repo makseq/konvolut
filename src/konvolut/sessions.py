@@ -9,7 +9,8 @@ lives in this module, so a change has to be followed here only.
 What is read: what the owner typed in each turn and the agent's final text reply of that turn.
 Tool calls, tool results, meta entries, reminders, command echoes and side chains are skipped;
 an automatic summary of an earlier part of the conversation is marked as such. The same parser
-serves the conversation panel and `konvolut migrate extract`.
+serves the conversation panel, `konvolut migrate extract` and `konvolut read`. The helpers
+(subagents) of a session have files of their own, read by a separate parser (see "Helpers" below).
 
 The shapes this relies on (as of Claude Code 2.1):
 
@@ -38,6 +39,41 @@ The shapes this relies on (as of Claude Code 2.1):
   owner message or an assistant entry follows it (interrupted_at); the summary a later /compact writes
   is not an owner message there. From a real file: such an entry at 11:39:14.053Z, the owner's next
   message at 11:39:14.205Z.
+- a tool call's result is a user entry {"type": "user", "timestamp", "message": {"content": [{"type":
+  "tool_result", "tool_use_id", "content", "is_error"?}]}, "toolUseResult": R} (R: what the tool returned,
+  a dict, a list or a string); the call itself is a block {"type": "tool_use", "id", "name", "input"} of an
+  assistant entry. The id is the "tool_use_id" a PreToolUse hook gets.
+- a question to the owner (AskUserQuestion, ExitPlanMode) waits until its tool call has a result: answered,
+  refused ("clarify"), stopped with Esc (is_error, followed by an interrupt entry) or, after the tab was closed
+  and the session resumed, a placeholder result Claude Code writes on resume. So the result with the id is
+  the end of the wait, whatever it says (question_answered). Records are written in batches (every 100 ms)
+  and a tool starts before the rest of its message is written, so a later assistant entry proves nothing.
+  A permission dialog of another tool has no id in its hook input, and nothing is written when the owner
+  allows it: the first result of a call of that tool made before the dialog ends that wait, once the tool
+  has run. The result of a call made by a subagent goes to the subagent's own file, not read here. In
+  real files (versions 2.1.300 to 2.1.332): 106 such questions, all in the main conversation, each with
+  exactly one result; at most 12.9 KB was written while one was open, but one result alone was 633 KB, so
+  the file is read from where it ended when the question was asked.
+- background work (background_tasks). It is launched by a tool result, R being a dict and the result not
+  is_error: R.backgroundTaskId (Bash: run in the background, or moved there by its timeout or otherwise);
+  R.taskId with a number R.timeoutMs (Monitor; 0 for a persistent one); R.status "async_launched" with
+  R.agentId (an agent) or with R.taskType "local_workflow" and R.taskId (a workflow); R.success true with
+  R.resumedAgentId or R.revivedAgentId (SendMessage woke a stopped agent: the id runs again). An MCP tool call
+  moved to the background has no field: R is a list of text blocks, and the text starts 'MCP tool "NAME" is
+  still running after 120s. It was moved to the background as task ID'.
+  It ends with a notice whose text starts with <task-notification>, has one or more <task-id>ID</task-id>
+  and a <status> (completed, failed, killed, stopped; a resumed session also writes one "stopped" notice for
+  the tasks of the previous process, with ids such as "__orphan_summary__:shell" that are no tasks), or for a
+  Monitor an <event>[Monitor expired ...]</event> (older versions: "[Monitor timed out ..."); other Monitor
+  events end nothing. A notice counts in three
+  entries only: a user entry (origin {"kind": "task-notification"}, or older files: none), an attachment
+  {"type": "queued_command", "commandMode": "task-notification", "prompt"}, or {"type": "queue-operation",
+  "operation": "enqueue", "content"} (sometimes the only copy, when the turn or the session ended first);
+  copies inside API request records, prompt snapshots, hook records and tool results are ignored. TaskStop
+  writes no notice for most tasks: its R {task_id, task_type} ends the task. A notice can be written before
+  its launch result, so times are compared, not places in the file. Nothing survives the Claude Code
+  process: the count takes only tasks launched after the session's last start. In 789 real files 8,438 of
+  8,450 launches had such an end.
 
 Writing (`konvolut migrate apply` seeds a topic's session with its imported conversation): Claude
 Code resumes a file written by hand (tested with 2.1.332): one user record and one assistant record
@@ -50,6 +86,24 @@ the start of each imported message. The session's name is a record {"type": "cus
 `claude -n NAME` writes them. A probe with 2.1.332: a seeded file with these two records only at its
 start resumed and answered from its imported turns, Claude Code appended both records again with the
 same name, and its session picker (claude --resume) listed a 290 KB seeded file under that name.
+
+Helpers (as of Claude Code 2.1.332): every helper the agent starts (the Agent tool, or a workflow) has
+its own file <session dir>/<session id>/subagents/agent-<id>.jsonl; the helpers of a workflow run are
+in subagents/workflows/<run id>/agent-<id>.jsonl, next to the run's journal.jsonl, which is not a
+helper. An optional agent-<id>.meta.json next to the file holds {"agentType", "description",
+"workflowPhase", ...}. Every user and assistant record of a helper file has "isSidechain": true. The
+first user record is the helper's task; a workflow helper first gets the relayed request of the
+owner and then the computed task (WF_TASK), whose text follows WF_TASK_START with every line indented
+by two spaces. Tool results are user records with tool_result blocks. A message the agent that runs
+the helper sends it (SendMessage) is either a user record with "isMeta": true and origin {"kind":
+"coordinator"}, whose text starts "The coordinator sent a message while you were working:", or an
+attachment {"type": "queued_command", "origin": {"kind": "coordinator"}, "isMeta": true, "prompt"}
+with the time on the record; a message of another session has origin {"kind": "peer"} in either
+shape. Other isMeta records (task notifications, notes) are skipped. When a helper's own context is
+compacted, the automatic summary (isCompactSummary, as in a session file) becomes one "note" step. The report is the
+helper's text after its last tool call, or, when that call is StructuredOutput (a workflow helper with
+an output schema), the input of that call. Records of other types (api-request, data-flow-records,
+...) are skipped.
 """
 import datetime
 import json
@@ -70,6 +124,14 @@ LATER_MARK = '[later%s]'                                  # %s: " HH:MM" or noth
 IMPORT_FIELD = 'konvolutImport'                           # the field on every record an import writes
 OLD_IMPORT_NOTE = '[Imported by Konvolut'                 # the start of every message older imports wrote
 FALLBACK_VERSION = '2.1.332'                              # "version" of written records if the installed one is unknown
+HELPER_FILE = re.compile(r'agent-(.+)\.jsonl')
+WF_TASK = '[Workflow harness — computed task]'
+WF_TASK_START = 'The computed task text follows:\n'
+STRUCTURED_OUTPUT = 'StructuredOutput'
+HELPER_MESSAGE_KINDS = ('coordinator', 'peer')          # origins of a message another agent sends a helper
+TOOL_FIELDS = ('command', 'file_path', 'pattern', 'url', 'description', 'prompt', 'query')
+TOOL_LINE = 160                                           # characters of the one line shown for a tool call
+HELPER_SUMMARY_NOTE = '(the helper\'s context was compacted here: its automatic summary of its earlier work is skipped)'
 
 
 def project_dir(projects_root, workdir):
@@ -312,11 +374,294 @@ def interrupted_at(path, tail_bytes=262144):
             o = _owner_entry(n) if n and n.get('type') == 'user' else None
             if n and n.get('type') == 'assistant' or o and not o[2]:
                 return None
-        try:
-            return datetime.datetime.fromisoformat(e['timestamp'].replace('Z', '+00:00')).timestamp()
-        except (KeyError, ValueError, AttributeError):
-            return None
+        return _epoch(e.get('timestamp'))
     return None
+
+
+def _epoch(ts):
+    try:
+        return datetime.datetime.fromisoformat(ts.replace('Z', '+00:00')).timestamp()
+    except (ValueError, AttributeError):
+        return None
+
+
+def _tool_results(e):
+    """The tool_result blocks of a user entry ([] for any other entry)."""
+    content = (e.get('message') or {}).get('content') if e.get('type') == 'user' else None
+    if not isinstance(content, list):
+        return []
+    return [b for b in content if isinstance(b, dict) and b.get('type') == 'tool_result']
+
+
+# ---------- reading: has the owner answered the agent's question ----------
+
+def question_answered(path, since, tool_use_id=None, tool_name=None, subagent=False, offset=None, margin=262144):
+    """True when the session file shows the end of a wait for the owner that began at `since` (epoch seconds):
+    the result of the tool call `tool_use_id`, or, without an id (a permission dialog), a result after `since`
+    of a call of `tool_name` made before it. A subagent's dialog, and a missing file, give False: its result
+    is not in this file. The file is read from `margin` bytes before `offset` (its size when the wait began;
+    None: the end of the file) on, and only the lines that can matter are parsed."""
+    if subagent or not (tool_use_id or tool_name):
+        return False
+    needle = (tool_use_id or tool_name).encode()
+    calls = set()                   # ids of the calls of tool_name made before the dialog
+    try:
+        with open(path, 'rb') as f:
+            size = f.seek(0, os.SEEK_END)
+            start = max(0, min(size if offset is None else offset, size) - margin)
+            f.seek(start)
+            if start:
+                f.readline()        # cut
+            for raw in f:
+                if needle not in raw and (tool_use_id or b'tool_result' not in raw):
+                    continue
+                e = _entry(raw.decode('utf-8', errors='replace'))
+                if not e:
+                    continue
+                if e.get('type') == 'assistant' and not tool_use_id:
+                    ts = _epoch(e.get('timestamp'))
+                    content = (e.get('message') or {}).get('content')
+                    if ts is not None and ts <= since and isinstance(content, list):
+                        calls.update(b.get('id') for b in content if isinstance(b, dict) and
+                                     b.get('type') == 'tool_use' and b.get('name') == tool_name)
+                    continue
+                for b in _tool_results(e):
+                    if tool_use_id and b.get('tool_use_id') == tool_use_id:
+                        return True
+                    if not tool_use_id and b.get('tool_use_id') in calls and (_epoch(e.get('timestamp')) or 0) >= since:
+                        return True
+    except OSError:
+        pass
+    return False
+
+
+# ---------- reading: background work that is still running ----------
+
+TASK_ID_RX = re.compile(r'<task-id>([^<]*)</task-id>')
+# at the start of the result's text, so a result that only quotes such a text (a search in a session file) is none
+MCP_TASK_RX = re.compile(r'MCP tool "[^"\n]+" [^\n]{0,80}?It was moved to the background as task ([a-z0-9]+)')
+MONITOR_ENDS = ('<event>[Monitor expired', '<event>[Monitor timed out')    # the second: older versions (2.1.269)
+# a line that can launch or end a task holds one of these (lines are tested before they are parsed: a single
+# line can hold megabytes, and the copies of the requests sent to the API are never parsed)
+TASK_MARKS = (b'backgroundTaskId', b'timeoutMs', b'async_launched', b'resumedAgentId', b'revivedAgentId', b'task_type',
+              b'moved to the background as task', TASK_NOTIFICATION.encode())
+API_COPY = b'{"type":"api-request'
+
+
+def _launched(e, results):
+    """[(task id, True)] of the background tasks a tool result launches, [(task id, False)] of those it ends
+    (TaskStop)."""
+    if any(b.get('is_error') for b in results):
+        return []
+    r = e.get('toolUseResult')
+    if isinstance(r, dict):
+        if isinstance(r.get('task_id'), str) and isinstance(r.get('task_type'), str):
+            return [(r['task_id'], False)]
+        ids = [r.get('backgroundTaskId')]                                                  # Bash
+        if type(r.get('timeoutMs')) in (int, float):
+            ids.append(r.get('taskId'))                                                    # Monitor
+        if r.get('status') == 'async_launched':
+            ids.append(r.get('agentId'))                                                   # an agent
+            ids.append(r.get('taskId') if r.get('taskType') == 'local_workflow' else None)  # a workflow
+        if r.get('success') is True:
+            ids += [r.get('resumedAgentId'), r.get('revivedAgentId')]                     # SendMessage woke one
+        return [(i, True) for i in dict.fromkeys(ids) if isinstance(i, str) and i]
+    if not isinstance(r, list):
+        return []
+    out = []                                                                               # an MCP tool call
+    for b in results:
+        got = _blocks_text(b.get('content'))
+        m = MCP_TASK_RX.match(got[0]) if got else None
+        if m:
+            out.append((m.group(1), True))
+    return out
+
+
+def _notice(e):
+    """The text of a task notice (one of the three entries that carry one), or None."""
+    typ = e.get('type')
+    if typ == 'user':
+        got = _blocks_text((e.get('message') or {}).get('content'))
+        text = got[0] if got else None
+    elif typ == 'attachment':
+        a = e.get('attachment') or {}
+        got = _blocks_text(a.get('prompt')) if a.get('type') == 'queued_command' and \
+            a.get('commandMode') == 'task-notification' else None
+        text = got[0] if got else None
+    elif typ == 'queue-operation' and e.get('operation') == 'enqueue':
+        text = e.get('content') if isinstance(e.get('content'), str) else None
+    else:
+        return None
+    return text if text and text.lstrip().startswith(TASK_NOTIFICATION) else None
+
+
+def task_changes(e):
+    """[(task id, True for a launch or False for an end)] of one session entry. (A resumed session's notice also
+    names ids such as "__orphan_summary__:shell": never launched, so they change no count.)"""
+    results = _tool_results(e)
+    if results:
+        return _launched(e, results)
+    text = _notice(e)
+    if text is None or ('<status>' not in text and not any(m in text for m in MONITOR_ENDS)):
+        return []
+    return [(i, False) for i in TASK_ID_RX.findall(text)]
+
+
+def background_tasks(path, since, offset=0, cache=None):
+    """How many background tasks of the session in `path` are running: launched at or after `since` (epoch
+    seconds of the start of the session's Claude Code process; no task outlives its process) and not ended
+    since. The file is read from `offset` (its size at that start) on, or from its beginning when it is
+    smaller now; with a cache dict only what was appended since the last call is read, whole lines only."""
+    cache = {} if cache is None else cache
+    try:
+        st = os.stat(path)
+    except OSError:
+        cache.pop(path, None)
+        return 0
+    size, c = st.st_size, cache.get(path)
+    if not c or c['key'] != (st.st_ino, since, offset) or size < c['pos']:
+        c = cache[path] = {'key': (st.st_ino, since, offset), 'pos': offset if offset <= size else 0, 'open': {},
+                           'end': {}}
+    if size > c['pos']:
+        try:
+            with open(path, 'rb') as f:
+                f.seek(c['pos'])
+                for raw in f:
+                    if not raw.endswith(b'\n'):
+                        break                   # still being written: read it when it is whole
+                    c['pos'] += len(raw)
+                    if raw.startswith(API_COPY) or not any(m in raw for m in TASK_MARKS):
+                        continue
+                    e = _entry(raw.decode('utf-8', errors='replace'))
+                    ts = _epoch(e.get('timestamp')) if e else None
+                    if ts is None:
+                        continue
+                    for tid, launch in task_changes(e):
+                        seen = c['open' if launch else 'end']
+                        seen[tid] = max(ts, seen.get(tid, ts))
+        except OSError:
+            pass
+    return sum(1 for tid, ts in c['open'].items() if ts >= since and ts > c['end'].get(tid, float('-inf')))
+
+
+# ---------- reading: the helpers (subagents) of a session ----------
+
+def _read_json(path):
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _str(v):
+    return v.strip() if isinstance(v, str) else ''
+
+
+def helper_files(session_dir, session_id):
+    """The helpers of a session, [{id, path, meta, run, type, phase, description}] in file-name order: meta is
+    the parsed meta.json or {}, run the workflow run id (the folder name) or None, type, phase and description
+    come from meta ('' when missing)."""
+    root = os.path.join(session_dir, session_id, 'subagents')
+    out = []
+    for folder, subs, names in os.walk(root):
+        subs.sort()
+        run = os.path.basename(folder) if os.path.basename(os.path.dirname(folder)) == 'workflows' else None
+        for name in sorted(names):
+            m = HELPER_FILE.fullmatch(name)
+            if not m:
+                continue
+            meta = _read_json(os.path.join(folder, 'agent-%s.meta.json' % m.group(1)))
+            out.append({'id': m.group(1), 'path': os.path.join(folder, name), 'meta': meta, 'run': run,
+                        'type': _str(meta.get('agentType')), 'phase': _str(meta.get('workflowPhase')),
+                        'description': _str(meta.get('description'))})
+    return out
+
+
+def tool_line(name, inp):
+    """'→ Name: short input' for one tool call: the first meaningful field of the input (TOOL_FIELDS), else the
+    input as compact JSON; on one line, cut to about TOOL_LINE characters."""
+    short = next((inp[k] for k in TOOL_FIELDS if _str(inp.get(k))), None) if isinstance(inp, dict) else None
+    if short is None:
+        short = json.dumps(inp, ensure_ascii=False, separators=(',', ':')) if inp else ''
+    short = re.sub(r'\s*\n\s*', ' ', short).strip()
+    line = '→ %s: %s' % (name or '?', short) if short else '→ %s' % (name or '?')
+    return line if len(line) <= TOOL_LINE else line[:TOOL_LINE - 1].rstrip() + '…'
+
+
+def _dedent(text):
+    return '\n'.join(s[2:] if s.startswith('  ') else s for s in text.split('\n')).strip()
+
+
+def _helper_message(r):
+    """A user record or queued_command attachment that carries a message another agent sent the helper."""
+    return (isinstance(r, dict) and r.get('type') in ('user', 'queued_command')
+            and _kind(r.get('origin')) in HELPER_MESSAGE_KINDS)
+
+
+def read_helper(path):
+    """What one helper did: {task, steps, report, start, end, tools}. steps is [(kind, ts, text)] in file order,
+    kind 'text' (the helper's own text), 'tool' (one line per tool call), 'message' (a further message from
+    the agent that runs it) or 'note' (HELPER_SUMMARY_NOTE where its context was compacted); start, end and ts are local times, tools the number of tool calls. For a workflow
+    helper the task is the computed task only. Reads one line at a time; side-chain records are what it reads."""
+    pre, task, steps, after, structured = [], None, [], [], None
+    start = end = ''
+    tools = 0
+    working = False
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            typ = e.get('type') if isinstance(e, dict) else None
+            if typ == 'attachment' and _helper_message(e.get('attachment')):
+                typ, content, meta = 'user', e['attachment'].get('prompt'), False
+            elif typ in ('user', 'assistant'):
+                content = (e.get('message') or {}).get('content')
+                meta = e.get('isMeta') and not _helper_message(e)
+            else:
+                continue
+            ts = local_ts(e.get('timestamp'))
+            if ts:
+                start, end = start or ts, ts
+            if typ == 'user':
+                got = None if meta else _blocks_text(content)
+                if not got or not got[0] or got[0].startswith(SKIP_PREFIXES):
+                    continue
+                if e.get('isCompactSummary') or got[0].startswith(SUMMARY_PREFIX):
+                    if working:
+                        steps.append(('note', ts, HELPER_SUMMARY_NOTE))
+                    continue
+                if working:
+                    steps.append(('message', ts, got[0]))
+                    after, structured = [], None
+                elif got[0].startswith(WF_TASK) and WF_TASK_START in got[0]:
+                    task = _dedent(got[0].split(WF_TASK_START, 1)[1])
+                else:
+                    pre.append(got[0])
+                continue
+            if not isinstance(content, list):
+                continue
+            working = True
+            for b in content:
+                if not isinstance(b, dict):
+                    continue
+                if b.get('type') == 'tool_use':
+                    tools += 1
+                    steps.append(('tool', ts, tool_line(b.get('name'), b.get('input'))))
+                    after = []
+                    structured = b.get('input') if b.get('name') == STRUCTURED_OUTPUT else None
+                elif b.get('type') == 'text' and _str(b.get('text')):
+                    steps.append(('text', ts, b['text'].strip()))
+                    after.append(b['text'].strip())
+    if structured is not None:
+        report = json.dumps(structured, ensure_ascii=False, indent=1)
+    else:
+        report = '\n\n'.join(after)
+    return {'task': task if task is not None else '\n\n'.join(pre), 'steps': steps, 'report': report,
+            'start': start, 'end': end, 'tools': tools}
 
 
 # ---------- writing: a session that holds turns of an earlier conversation ----------

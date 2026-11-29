@@ -4,6 +4,7 @@ import os
 import posixpath
 import re
 import shutil
+import subprocess
 import time
 import urllib.request
 
@@ -14,13 +15,14 @@ from konvolut.config import Instance
 from konvolut.state import create_topic
 from konvolut.storage import atomic_write
 
-from conftest import FakeTerminal, Server, clean_env
+from conftest import (FakeTerminal, Server, bash_launch, clean_env, jsonl, monitor_launch, notice, tool_result,
+                      tool_use)
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'session.jsonl')
 STATE_KEYS = {'version', 'default', 'canvas', 'families', 'modes', 'topics', 'links', 'current', 'history_count',
               'open', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui', 'term'}
 TOPIC_KEYS = {'id', 'label', 'name', 'family', 'x', 'y', 'msg_count', 'neighbours', 'open', 'unread', 'card',
-              'working', 'replied', 'replied_at'}
+              'working', 'waiting', 'background', 'replied', 'replied_at'}
 CARD_KEYS = {'ok', 'id', 'label', 'name', 'family', 'about', 'file', 'sig', 'last_visit', 'today', 'conclusions',
              'debts', 'notes', 'sees', 'seen_by'}
 
@@ -332,6 +334,145 @@ def test_the_map_shows_an_agent_at_work(home, inst):
         s.close()
 
 
+def ask_mark(inst, tid, t, tool_use_id, tool_name='AskUserQuestion', offset=0, session=None):
+    """The mark the ask hook leaves, at a chosen time."""
+    atomic_write(context.activity_path(inst, tid, 'ask'), json.dumps(
+        {'time': t, 'tool_use_id': tool_use_id, 'tool_name': tool_name, 'subagent': False, 'offset': offset,
+         'session': session}))
+
+
+def append(path, entries):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'a', encoding='utf-8') as f:
+        f.write(jsonl(entries))
+
+
+def test_the_map_shows_an_agent_waiting_for_the_owner(home, inst):
+    term = FakeTerminal()
+    term.list = [{'index': 1, 'id': 1, 'topic': 'kitchen', 'active': True},
+                 {'index': 2, 'id': 2, 'topic': 'garden', 'active': False}]
+    s = make(home, term)
+    path = sessions.session_path(inst.session_dir(), '00000000-0000-4000-8000-000000000000')    # garden's session
+
+    def garden():
+        g = topics_of(s)['garden']
+        return g['waiting'], g['working']
+    try:
+        assert not any(t['waiting'] for t in topics_of(s).values())
+        mark(inst, 'garden', 'prompt', T0)
+        append(path, [tool_use(T0 + 5, 'toolu_q1', 'AskUserQuestion')])
+        ask_mark(inst, 'garden', T0 + 5.05, 'toolu_q1')
+        assert garden() == (True, False)                     # it asks: not shown as working meanwhile
+        mark(inst, 'shed', 'prompt', T0)
+        ask_mark(inst, 'shed', T0 + 5, 'toolu_s1')
+        assert topics_of(s)['shed']['waiting'] is False      # its tab is not open
+        # the answer is in the session file: the agent works on
+        append(path, [tool_result(T0 + 60, {'answers': {}}, 'User has answered your questions: ...', tuid='toolu_q1')])
+        assert garden() == (False, True)
+        append(path, [{'type': 'file-history-snapshot', 'snapshot': 'x' * 1000}] * 300)     # 300 KB more work
+        assert garden() == (False, True)
+        # Esc at the question
+        append(path, [tool_use(T0 + 70, 'toolu_q2', 'AskUserQuestion')])
+        ask_mark(inst, 'garden', T0 + 70.05, 'toolu_q2', offset=os.path.getsize(path))
+        assert garden() == (True, False)
+        append(path, [{'type': 'user', 'timestamp': utc(T0 + 80), 'message': {'content': [
+            {'type': 'text', 'text': '[Request interrupted by user for tool use]'}]}}])
+        assert garden() == (False, False)
+        # the owner writes a new message instead of answering; the turn ends
+        ask_mark(inst, 'garden', T0 + 90, 'toolu_q3')
+        assert garden() == (True, False)
+        mark(inst, 'garden', 'prompt', T0 + 95)
+        assert garden() == (False, True)
+        ask_mark(inst, 'garden', T0 + 100, 'toolu_q4', 'ExitPlanMode')
+        assert garden() == (True, False)
+        mark(inst, 'garden', 'stop', T0 + 105)
+        assert garden() == (False, False)
+        # a permission dialog: no id
+        mark(inst, 'garden', 'prompt', T0 + 110)
+        append(path, [tool_use(T0 + 120, 'toolu_b1', 'Bash', command='rm -rf build')])
+        ask_mark(inst, 'garden', T0 + 120.05, None, 'Bash', os.path.getsize(path))
+        assert garden() == (True, False)
+        append(path, [tool_result(T0 + 130, {'stdout': ''}, '', tuid='toolu_b1')])
+        assert garden() == (False, True)
+        # the tab is closed while it asks
+        ask_mark(inst, 'garden', T0 + 140, 'toolu_q5')
+        assert garden() == (True, False)
+        term.list.pop()
+        assert garden() == (False, False)
+        # the current topic reports its question too (the page does not mark it there), and is not working
+        mark(inst, 'kitchen', 'prompt', T0)
+        ask_mark(inst, 'kitchen', T0 + 5, 'toolu_k1')
+        k = topics_of(s)['kitchen']
+        assert (k['waiting'], k['working'], s.get('/api/state')[1]['current']) == (True, False, 'kitchen')
+    finally:
+        s.close()
+
+
+def test_after_clear_the_marks_name_the_new_session_file(home, inst):
+    # /clear goes on in a new session file under a new id; the topic keeps its own id, the marks name the new one
+    term = FakeTerminal()
+    term.list = [{'index': 1, 'id': 1, 'topic': 'garden', 'active': True}]
+    s = make(home, term)
+    old = sessions.session_path(inst.session_dir(), '00000000-0000-4000-8000-000000000000')    # garden's session
+    sid = '11111111-2222-4333-8444-555555555555'
+    new = sessions.session_path(inst.session_dir(), sid)
+
+    def garden():
+        g = topics_of(s)['garden']
+        return g['waiting'], g['working'], g['background']
+    try:
+        append(new, [{'type': 'system', 'timestamp': utc(T0)}])
+        offset = os.path.getsize(new)
+        append(old, [{'type': 'file-history-snapshot', 'snapshot': 'x' * 1000}] * 5 +
+               [bash_launch(T0 + 1, 'bold00001')])          # read from `offset` on, the old file would count this
+        atomic_write(context.activity_path(inst, 'garden', 'start'),
+                     json.dumps({'time': T0, 'offset': offset, 'session': sid}))
+        append(new, [bash_launch(T0 + 1, 'bash00001'), bash_launch(T0 + 2, 'bash00002')])
+        assert garden() == (False, False, 2)
+        mark(inst, 'garden', 'prompt', T0 + 3)
+        append(new, [tool_use(T0 + 5, 'toolu_q1', 'AskUserQuestion')])
+        ask_mark(inst, 'garden', T0 + 5.05, 'toolu_q1', offset=os.path.getsize(new), session=sid)
+        assert garden() == (True, False, 2)
+        append(new, [tool_result(T0 + 60, {'answers': {}}, 'User has answered your questions: ...', tuid='toolu_q1')])
+        assert garden() == (False, True, 2)
+        # a mark without a session (an older hook) reads the topic's own file
+        ask_mark(inst, 'garden', T0 + 70, 'toolu_q1')
+        assert garden()[0] is True
+    finally:
+        s.close()
+
+
+def test_the_map_counts_background_tasks(home, inst):
+    term = FakeTerminal()
+    term.list = [{'index': 1, 'id': 1, 'topic': 'garden', 'active': True}]
+    s = make(home, term)
+    path = sessions.session_path(inst.session_dir(), '00000000-0000-4000-8000-000000000000')    # garden's session
+
+    def background():
+        return topics_of(s)['garden']['background']
+    try:
+        append(path, [bash_launch(T0 - 100, 'bold00001')])
+        offset = os.path.getsize(path)
+        append(path, [bash_launch(T0 + 1, 'bash00001')])
+        assert background() == 0                             # no mark of the process start: an older session
+        atomic_write(context.activity_path(inst, 'garden', 'start'), json.dumps({'time': T0, 'offset': offset}))
+        assert background() == 1
+        append(path, [monitor_launch(T0 + 2, 'bmon00001')])
+        g = topics_of(s)['garden']
+        assert (g['background'], g['working'], g['waiting']) == (2, False, False)   # the page draws the rings for these
+        append(path, [notice(T0 + 3, ['bash00001'])])
+        assert background() == 1
+        atomic_write(context.activity_path(inst, 'garden', 'start'), json.dumps({'time': T0 + 10, 'offset': 0}))
+        assert background() == 0                             # a new process: the Monitor died with the old one
+        append(path, [bash_launch(T0 + 11, 'bash00002')])
+        assert background() == 1
+        term.list = []
+        assert background() == 0                             # the tab was closed
+        assert topics_of(s)['shed']['background'] == 0
+    finally:
+        s.close()
+
+
 def test_the_map_shows_an_answer_not_read_yet(home, inst, monkeypatch):
     monkeypatch.setattr(launcher, 'VISIT_MIN', 0.0)
     s = make(home, FakeTerminal(reachable=False))
@@ -426,10 +567,17 @@ def test_static_files(server, inst):
     assert server.get('/' + os.path.relpath(os.path.join(inst.home, 'state.json'), inst.web_dir))[0] == 404
 
 
+# a relative module import or re-export, also minified (import{a as b}from"./x.js") and over several lines
+MODULE_IMPORT = re.compile(r'''(?:^|[\s;}])(?:import|export)\s*(?:[\w$*{},\s]*?\bfrom\s*)?['"](\.{1,2}/[^'"]+)['"]''', re.M)
+
+
 def test_page_files_resolve(server):
-    """Every script and style the page refers to, and every module those scripts import, is served."""
-    todo = ['/' + p for p in re.findall(r'(?:src|href)="([^":]+\.(?:js|css))"', server.raw('/')[2].decode())]
-    seen = set()
+    """Every script and style the page refers to, and every module those scripts import, is served; the
+    page loads nothing from elsewhere, and only js/lib.js imports the vendored libraries."""
+    page = server.raw('/')[2].decode()
+    assert not re.search(r'<script(?![^>]*\bsrc=)[^>]*>', page), 'inline script'
+    todo = ['/' + p for p in re.findall(r'(?:src|href)="([^":]+\.(?:js|css))"', page)]
+    seen, imports = set(), {}
     while todo:
         path = todo.pop()
         if path in seen:
@@ -440,14 +588,18 @@ def test_page_files_resolve(server):
         if path.endswith('.js'):
             assert ctype.startswith('text/javascript'), path
             base = posixpath.dirname(path)
-            todo += [posixpath.normpath(posixpath.join(base, m))
-                     for m in re.findall(r"^import (?:[^'\n]+ from )?'(\./[^']+)'", body.decode(), re.M)]
+            imports[path] = [posixpath.normpath(posixpath.join(base, m)) for m in MODULE_IMPORT.findall(body.decode())]
+            todo += imports[path]
         else:
             assert ctype.startswith('text/css'), path
-    assert {'/style.css', '/js/main.js', '/js/keys.js'} <= seen
+    assert {'/style.css', '/js/main.js', '/js/keys.js', '/js/lib.js', '/vendor/preact.js',
+            '/vendor/preact-hooks.js', '/vendor/htm.js'} <= seen
+    assert {p for p, ms in imports.items() if p.startswith('/js/') and any(m.startswith('/vendor/') for m in ms)} \
+        == {'/js/lib.js'}, 'only js/lib.js imports the vendored libraries'
     web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'konvolut', 'web')
     on_disk = {'/' + os.path.relpath(os.path.join(r, f), web) for r, _, fs in os.walk(web) for f in fs}
-    assert on_disk - seen == {'/index.html'}, 'files of the web folder nothing uses'
+    docs = {p for p in on_disk if p.startswith('/vendor/') and re.match(r'(README\.md|LICENSE-.+)$', posixpath.basename(p))}
+    assert on_disk - docs - seen == {'/index.html'}, 'files of the web folder nothing uses'
 
 
 def test_session_files_and_hooks_in_settings(server, terminal, inst):
@@ -455,17 +607,38 @@ def test_session_files_and_hooks_in_settings(server, terminal, inst):
     assert wait_for(lambda: terminal.opened)
     settings = json.load(open(os.path.join(inst.settings_dir, 'garden.json')))
     start = settings['hooks']['SessionStart'][0]['hooks'][0]
-    assert start['command'].endswith("%s --home %s hook-start garden" % (inst.executable, inst.home))
+    assert start['command'].endswith("%s --home %s hook-start garden || true" % (inst.executable, inst.home))
     prompt = settings['hooks']['UserPromptSubmit'][0]['hooks'][0]
-    assert prompt['command'].endswith("%s --home %s hook-prompt garden mark" % (inst.executable, inst.home))
+    assert prompt['command'].endswith("%s --home %s hook-prompt garden mark || true" % (inst.executable, inst.home))
     assert prompt['timeout'] == 5
     for event in ('Stop', 'StopFailure'):
         h = settings['hooks'][event][0]['hooks'][0]
-        assert h['command'].endswith("%s --home %s hook-stop garden" % (inst.executable, inst.home))
+        assert h['command'].endswith("%s --home %s hook-stop garden || true" % (inst.executable, inst.home))
         assert (h['type'], h['timeout']) == ('command', 5)
+    # the agent asks the owner: a question or a plan (with the call's id), a permission dialog of any tool
+    pre, perm = settings['hooks']['PreToolUse'], settings['hooks']['PermissionRequest']
+    assert pre[0]['matcher'] == 'AskUserQuestion|ExitPlanMode' and 'matcher' not in perm[0]
+    for h in (pre[0]['hooks'][0], perm[0]['hooks'][0]):
+        assert h['command'].endswith("%s --home %s hook-ask garden || true" % (inst.executable, inst.home))
+        assert (h['type'], h['timeout']) == ('command', 5)
+    assert len(pre) == len(perm) == len(pre[0]['hooks']) == len(perm[0]['hooks']) == 1
     allow = settings['permissions']['allow']
     assert 'Bash(%s conclude:*)' % inst.executable in allow and 'Read(/%s/**)' % inst.cards_dir in allow
     assert open(os.path.join(inst.startup_dir, 'garden.md')).read().startswith('# This session is about one topic')
+
+
+def test_a_hook_exits_0_when_its_program_is_gone(inst, tmp_path):
+    # the checkout was moved while tabs still have the old settings: Python exits 2 ("can't open file"), and exit
+    # code 2 would refuse the question (PreToolUse), drop the owner's message or keep the agent working (Stop)
+    from konvolut.claude import hook_command
+    inst.executable = str(tmp_path / 'moved' / 'konvolut')
+    for kind in ('hook-start', 'hook-prompt', 'hook-stop', 'hook-ask'):
+        cmd = hook_command(inst, kind, 'garden')
+        p = subprocess.run(['bash', '-c', cmd], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        assert (p.returncode, p.stdout) == (0, '')
+    p = subprocess.run(['bash', '-c', cmd[:-len(' || true')]], capture_output=True, stdin=subprocess.DEVNULL,
+                       timeout=30)
+    assert p.returncode == 2                                 # what the command guards against
 
 
 def test_an_existing_session_is_resumed(inst):
