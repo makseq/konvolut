@@ -11,7 +11,11 @@ What a session has already been told is kept in run/delivered/<topic id>.json.
 
 The hooks also leave two time marks for the map (run/activity/<topic id>.prompt and .stop, epoch
 seconds): when the owner last sent the session a message (UserPromptSubmit) and when the agent last
-finished answering (Stop, or StopFailure when the turn ended on an API error).
+finished answering (Stop, or StopFailure when the turn ended on an API error). The message mark is left
+only when the hook is called with MARK_ARG, which only settings that also have the Stop hooks pass: a
+session started by an older version reads its hooks once, at its start, and would never clear it. A
+session that starts or is resumed drops its message mark (SessionStart), so one closed in the middle
+of an answer, or resumed after Esc, does not show as working.
 """
 import datetime
 import json
@@ -360,15 +364,41 @@ def startup_text(inst, t):
 
 # ---------- time marks for the map ----------
 
+MARK_ARG = 'mark'                       # hook-prompt TOPIC_ID mark: leave the message mark
+FRESH_SOURCES = ('startup', 'resume', 'clear')   # not 'compact': an automatic one comes in the middle of a turn
+
+
 def activity_path(inst, tid, kind):
     return os.path.join(inst.activity_dir, '%s.%s' % (tid, kind))
 
 
+def _topic_id(tid):
+    """The id becomes a file name, so anything that is not a topic id touches no file."""
+    return bool(re.fullmatch(r'[a-z0-9_]+', tid or ''))
+
+
 def record_activity(inst, tid, kind):
-    """kind 'prompt': the owner has sent a message; 'stop': the agent has finished its answer. The id becomes
-    a file name, so anything that is not a topic id writes nothing."""
-    if re.fullmatch(r'[a-z0-9_]+', tid or ''):
+    """kind 'prompt': the owner has sent a message; 'stop': the agent has finished its answer."""
+    if _topic_id(tid):
         atomic_write(activity_path(inst, tid, kind), repr(time.time()))
+
+
+def clear_activity(inst, tid, kind):
+    if _topic_id(tid):
+        try:
+            os.remove(activity_path(inst, tid, kind))
+        except FileNotFoundError:
+            pass
+
+
+def start_source():
+    """How the session starts, from the SessionStart hook's input on stdin: 'startup', 'resume', 'clear',
+    'compact', or None when it cannot be read."""
+    try:
+        v = json.loads(sys.stdin.buffer.read().decode('utf-8') or 'null')
+    except (OSError, ValueError):
+        return None
+    return v.get('source') if isinstance(v, dict) else None
 
 
 def activity_time(inst, tid, kind):
@@ -392,18 +422,27 @@ def _log_hook_error(inst, kind, tid, e):
         pass
 
 
-def run_hook(make_instance, kind, tid):
+def _marks(inst, kind, tid, mark):
+    """The map's time marks of this hook call."""
+    if kind == 'hook-start':
+        if start_source() in FRESH_SOURCES:      # nothing is being answered yet
+            clear_activity(inst, tid, 'prompt')
+    elif kind == 'hook-stop' or mark:
+        record_activity(inst, tid, 'prompt' if kind == 'hook-prompt' else 'stop')
+
+
+def run_hook(make_instance, kind, tid, mark=False):
     """Never fails the session: any problem means no output and exit code 0. hook-stop prints nothing at
-    all: output or exit code 2 of a Stop hook would keep the agent working."""
+    all: output or exit code 2 of a Stop hook would keep the agent working. mark: hook-prompt leaves the
+    message mark (MARK_ARG was given)."""
     inst = None
     try:
         inst = make_instance()
-        if kind in ('hook-prompt', 'hook-stop'):
-            # first and on its own: the map's mark and the session's text must not take each other down
-            try:
-                record_activity(inst, tid, 'prompt' if kind == 'hook-prompt' else 'stop')
-            except Exception as e:   # noqa: BLE001
-                _log_hook_error(inst, kind, tid, e)
+        # first and on its own: the map's marks and the session's text must not take each other down
+        try:
+            _marks(inst, kind, tid, mark)
+        except Exception as e:   # noqa: BLE001
+            _log_hook_error(inst, kind, tid, e)
         if kind == 'hook-start':
             text, now = session_start_text(inst, tid)
         elif kind == 'hook-prompt':

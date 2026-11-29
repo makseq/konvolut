@@ -93,11 +93,12 @@ click on an empty spot, the 0 key or "Reset view" brings back the automatic view
 Two marks show what the agents are doing. While a topic's agent is working on your message, its dot
 slowly grows and shrinks (if your system asks for reduced motion, the dot gets a dashed rim instead);
 it stops when the agent has finished its answer, when the answer ended on an error, or when you stopped
-the agent with Esc. When an agent has answered and you have not looked at its topic since, a red dot
-sits at the lower left of the topic's circle; it goes when you open the topic (a stay of less than two
-seconds does not count, as for the "new" marks on the card), and hovering the topic's dot shows the
-time of the answer. Sessions opened before this version get the hooks behind these marks when their
-tab is opened again.
+the agent with Esc, and a session that is started or resumed (for example after its tab was closed in
+the middle of an answer) does not pulse until you write to it. When an agent has answered and you have
+not looked at its topic since, a red dot sits at the lower left of the topic's circle; it goes when you
+open the topic (a stay of less than two seconds does not count, as for the "new" marks on the card),
+and hovering the topic's dot shows the time of the answer. Sessions opened before this version show
+neither mark: they get the hooks behind these marks when their tab is opened again.
 
 New sessions start one at a time, in the order you open their topics, and a session starts only
 for a topic you stay on: walking past topics with the arrow keys starts nothing.

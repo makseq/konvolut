@@ -102,6 +102,12 @@ def test_interrupted_at(tmp_path):
     assert sessions.interrupted_at(write_session(p, [ask, interrupt(esc['timestamp'], isSidechain=True)])) is None
     assert sessions.interrupted_at(write_session(p, [ask, answer])) is None
     assert sessions.interrupted_at(str(tmp_path / 'none.jsonl')) is None
+    # /compact after Esc: its summary is not the owner's message, the agent is still stopped
+    summary = {'type': 'user', 'isCompactSummary': True, 'timestamp': '2026-03-01T11:40:00.000Z',
+               'message': {'content': sessions.SUMMARY_PREFIX + ' that ran out of context.'}}
+    boundary = {'type': 'system', 'subtype': 'compact_boundary', 'content': 'Conversation compacted'}
+    command = dict(meta, isMeta=False, message={'content': '<command-name>/compact</command-name>'})
+    assert sessions.interrupted_at(write_session(p, [ask, esc, command, boundary, summary])) == epoch(esc['timestamp'])
     # the last interrupt counts
     esc2 = interrupt('2026-03-01T11:45:00.000Z')
     assert sessions.interrupted_at(write_session(p, [ask, esc, after, answer, esc2])) == epoch(esc2['timestamp'])

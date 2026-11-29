@@ -4,7 +4,7 @@
   konvolut [--home PATH] start | stop | status
   konvolut [--home PATH] move left|right|up|down | focus TOPIC_ID | new-form
   konvolut [--home PATH] serve | session-file PATH [TOPIC_ID] | print-command TOPIC_ID
-  konvolut [--home PATH] hook-start TOPIC_ID | hook-prompt TOPIC_ID | hook-stop TOPIC_ID
+  konvolut [--home PATH] hook-start TOPIC_ID | hook-prompt TOPIC_ID [mark] | hook-stop TOPIC_ID
   konvolut [--home PATH] conclude|debt|done|drop|defer|reopen|note|new ...   (for a topic session)
   konvolut [--home PATH] migrate extract|check|apply|install-skill ...       (bring an old session in)
 """
@@ -63,9 +63,9 @@ def main(argv=None):
     args = argv[1:]
 
     if cmd in ('hook-start', 'hook-prompt', 'hook-stop'):
-        from .context import run_hook
+        from .context import MARK_ARG, run_hook
         tid = args[0] if args else os.environ.get('TOPIC_ID', '')
-        run_hook(lambda: Instance(resolve_home(home_arg)), cmd, tid)    # never returns
+        run_hook(lambda: Instance(resolve_home(home_arg)), cmd, tid, MARK_ARG in args[1:])    # never returns
 
     try:
         inst = Instance(resolve_home(home_arg))

@@ -35,8 +35,9 @@ The shapes this relies on (as of Claude Code 2.1):
   user entry (not a side chain, no "origin", stamped with the moment of the interrupt) whose content
   is one text block starting with "[Request interrupted by user": "[Request interrupted by user]" or
   "[Request interrupted by user for tool use]". The map takes it for "the agent has stopped" until an
-  owner message or an assistant entry follows it (interrupted_at). From a real file: such an entry at
-  11:39:14.053Z, the owner's next message at 11:39:14.205Z.
+  owner message or an assistant entry follows it (interrupted_at); the summary a later /compact writes
+  is not an owner message there. From a real file: such an entry at 11:39:14.053Z, the owner's next
+  message at 11:39:14.205Z.
 
 Writing (`konvolut migrate apply` seeds a topic's session with its imported conversation): Claude
 Code resumes a file written by hand (tested with 2.1.332): one user record and one assistant record
@@ -292,9 +293,10 @@ def _is_interrupt(e):
 
 
 def interrupted_at(path, tail_bytes=262144):
-    """Epoch seconds of the owner's last interrupt (Esc) of the agent, when neither an owner message nor an
-    assistant entry came after it; None otherwise and for a missing file. Reads only the end of the file and
-    parses only the lines that can be an interrupt, and those after the last one."""
+    """Epoch seconds of the owner's last interrupt (Esc) of the agent, when neither an owner message (a
+    compaction's summary is none) nor an assistant entry came after it; None otherwise and for a missing file.
+    Reads only the end of the file and parses only the lines that can be an interrupt, and those after the
+    last one."""
     try:
         lines = _tail_lines(path, tail_bytes)
     except OSError:
@@ -307,7 +309,8 @@ def interrupted_at(path, tail_bytes=262144):
             continue
         for line in lines[i + 1:]:
             n = _entry(line)
-            if n and (n.get('type') == 'assistant' or n.get('type') == 'user' and _owner_entry(n)):
+            o = _owner_entry(n) if n and n.get('type') == 'user' else None
+            if n and n.get('type') == 'assistant' or o and not o[2]:
                 return None
         try:
             return datetime.datetime.fromisoformat(e['timestamp'].replace('Z', '+00:00')).timestamp()

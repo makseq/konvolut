@@ -447,7 +447,9 @@ def test_session_files_and_hooks_in_settings(server, terminal, inst):
     settings = json.load(open(os.path.join(inst.settings_dir, 'garden.json')))
     start = settings['hooks']['SessionStart'][0]['hooks'][0]
     assert start['command'].endswith("%s --home %s hook-start garden" % (inst.executable, inst.home))
-    assert settings['hooks']['UserPromptSubmit'][0]['hooks'][0]['timeout'] == 5
+    prompt = settings['hooks']['UserPromptSubmit'][0]['hooks'][0]
+    assert prompt['command'].endswith("%s --home %s hook-prompt garden mark" % (inst.executable, inst.home))
+    assert prompt['timeout'] == 5
     for event in ('Stop', 'StopFailure'):
         h = settings['hooks'][event][0]['hooks'][0]
         assert h['command'].endswith("%s --home %s hook-stop garden" % (inst.executable, inst.home))

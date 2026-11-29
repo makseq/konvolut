@@ -64,9 +64,9 @@ def topic_command(inst, t, with_prompt=True):
     return ['bash', '-c', PAUSE_ON_ERROR, 'topic'] + real, env
 
 
-def hook_command(inst, kind, tid):
+def hook_command(inst, kind, tid, *extra):
     return ' '.join(shlex.quote(p) for p in (sys.executable or 'python3', inst.executable, '--home', inst.home,
-                                             kind, tid))
+                                             kind, tid) + extra)
 
 
 def settings_obj(inst, tid):
@@ -76,8 +76,9 @@ def settings_obj(inst, tid):
         'hooks': {
             'SessionStart': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-start', tid),
                                          'timeout': 10}]}],
-            'UserPromptSubmit': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-prompt', tid),
-                                             'timeout': 5}]}],
+            # MARK_ARG: the message leaves its mark for the map, as these settings also have the Stop hooks
+            'UserPromptSubmit': [{'hooks': [{'type': 'command', 'timeout': 5,
+                                             'command': hook_command(inst, 'hook-prompt', tid, context.MARK_ARG)}]}],
             # the end of the agent's answer, for the map; StopFailure: the turn ended on an API error
             'Stop': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-stop', tid), 'timeout': 5}]}],
             'StopFailure': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-stop', tid),
