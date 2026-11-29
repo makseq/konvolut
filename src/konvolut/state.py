@@ -166,23 +166,42 @@ def create_topic(inst, name, thought='', mode='conclusions_only', near_id=None):
     thought = (thought or '').strip()
 
     def fn(st):
-        topics = st['topics']
         by_id = topics_by_id(st)
         near = by_id.get(near_id) if near_id else None
         if near_id and not near:
             raise KonvolutError('No such topic: %s' % near_id)
         t = new_topic(make_id(name, set(by_id), inst.cards_dir), name, near['family'] if near else 'other', thought)
-        canvas = st['canvas']
-        point = (near['x'], near['y']) if near else (canvas['width'] / 2, canvas['height'] / 2)
-        x, y, w, h = layout.find_spot(topics, canvas, point, t)
-        t['x'], t['y'] = x, y
-        canvas['width'], canvas['height'] = w, h
-        topics.append(t)
+        place_topic(st, t, near)
         if near and mode:
             st['links'].append({'from': t['id'], 'to': near['id'], 'mode': mode})
         atomic_write(inst.card_path(t['id']), cards.new_card_text(name, thought))
         return t
     return MapState(inst).update(fn)
+
+
+def place_topic(st, t, near=None):
+    """Puts the topic t on a free spot next to the topic `near` (the middle of the canvas without one)
+    and adds it to the state dict st."""
+    canvas = st['canvas']
+    point = (near['x'], near['y']) if near else (canvas['width'] / 2, canvas['height'] / 2)
+    x, y, w, h = layout.find_spot(st['topics'], canvas, point, t)
+    t['x'], t['y'] = x, y
+    canvas['width'], canvas['height'] = w, h
+    st['topics'].append(t)
+    return t
+
+
+def add_named_topic(inst, st, tid, label, name, family, about=''):
+    """For a caller that holds the write lock and changes the state dict st: adds a topic with exactly
+    this id, label and family (no links), next to the last topic of its family, and its card unless the
+    card file is there already. The caller has checked the id."""
+    near = next((o for o in reversed(st['topics']) if o['family'] == family), None)
+    t = new_topic(tid, name, family)
+    t['label'] = label
+    place_topic(st, t, near)
+    if not os.path.exists(inst.card_path(tid)):
+        atomic_write(inst.card_path(tid), cards.new_card_text(name, about))
+    return t
 
 
 # ---------- a new home ----------

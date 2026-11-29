@@ -8,7 +8,9 @@ It holds:
   cards/        one card per topic: <topic id>.md
   history/      optional: the earlier conversation of a topic as one readable file, <topic id>.md
   data/         visits.json (what the owner has already seen of each topic) and, optionally,
-                past_messages.json (imported earlier messages for the reading panel)
+                past_messages.json (imported earlier messages for the reading panel) and
+                migrations.json (what each import of an old session did)
+  migrate/      work folders of `konvolut migrate` (see migrate.py)
   run/          logs, pid files, the kitty socket, the browser profile, start-up texts and
                 settings of topic sessions, what each session has already been told
 

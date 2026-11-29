@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 
 from . import context, sessions
@@ -15,6 +16,17 @@ SESSION_COMMANDS = ('conclude', 'debt', 'done', 'drop', 'defer', 'note', 'new')
 PAUSE_ON_ERROR = ('"$@"; s=$?; if [ "$s" -ne 0 ]; then '
                   'printf "\\nThe command exited with code %s. Press Enter to close the tab.\\n" "$s"; '
                   'read -r _; fi')
+
+
+def installed_version(program):
+    """The version of the claude program ("2.1.332"), or None when it cannot be read."""
+    try:
+        r = subprocess.run([program, '--version'], capture_output=True, text=True, timeout=15,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.match(r'\s*(\d+\.\d+\.\d+)', r.stdout or '')
+    return m.group(1) if m and r.returncode == 0 else None
 
 
 def first_prompt_arg(text):

@@ -37,10 +37,12 @@ output: long lists show their latest items and point to the card file.
 - optional: the i3 window manager (terminal and canvas then open side by side on a free workspace)
 
 **Honest warning.** To show what you wrote in a topic's own session on the canvas, and to decide
-whether a session is resumed or started, Konvolut reads Claude Code's own session files. Their
+whether a session is resumed or started, Konvolut reads Claude Code's own session files, and
+`konvolut migrate apply` writes such files for topics that have no session yet. Their
 format is not documented and may change with any Claude Code update; when it does, the
-"conversation" panel may show nothing until `src/konvolut/sessions.py` is adapted (all knowledge
-of that format is in this one file). The rest uses documented features only: command line
+"conversation" panel and `konvolut migrate extract` may miss messages, and a seeded session may fail
+to open (see "Seeded sessions"), until
+`src/konvolut/sessions.py` is adapted (all knowledge of that format is in this one file). The rest uses documented features only: command line
 options, hooks and settings.
 
 ## Quick start
@@ -83,9 +85,85 @@ konvolut new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
 Keys: on the canvas the arrow keys move between topics, N opens the new-topic form; in the
 terminal Ctrl+Alt+arrows and Ctrl+Alt+N do the same. Shortcuts follow the physical keys, so they
 also work in a non-Latin keyboard layout.
+On the canvas the mouse wheel zooms, and pressing on an empty spot and dragging moves the map; with
+Space held, dragging moves the map from anywhere, also from a dot (which then stays in place). A double
+click on an empty spot, the 0 key or "Reset view" brings back the automatic view.
 
 New sessions start one at a time, in the order you open their topics, and a session starts only
 for a topic you stay on: walking past topics with the arrow keys starts nothing.
+
+## Migrating an old session
+
+A long Claude Code conversation you had before Konvolut can be brought into a map: split into
+topics, with cards, links and the old messages in each topic's conversation panel and history
+file. Claude does the reading and the sorting, guided by the skill in
+`.claude/skills/konvolut-migrate/`; three commands do the mechanical part:
+
+```
+konvolut [--home PATH] migrate extract SESSION [--out DIR]   turns and readable chunks of a session (file or id)
+konvolut [--home PATH] migrate check DIR                     validate DIR/plan.json, show what would change
+konvolut [--home PATH] migrate apply DIR [--workdir PATH] [--no-sessions] [--session-chars N]
+                                                             write the plan into the map
+konvolut migrate install-skill                               copy the skill to ~/.claude/skills
+```
+
+In a Claude Code session started inside this repository the skill is available at once; after
+`konvolut migrate install-skill` it is available in any folder. Then ask, for example, "migrate
+my session <id> into a new Konvolut map" or "bring this conversation into my map". The skill:
+
+1. finds the session file and asks whether to make a new map or to add to an existing one;
+2. runs `extract`: one record per owner turn (`turns.jsonl`) and chunks of about 60 000 characters
+   (`chunks/`), in a work folder (default `<home>/migrate/<session id>`);
+3. reads the chunks one at a time, keeping running notes (`notes.md`); long sessions are read by
+   subagents one after another, never in parallel, to keep memory use low;
+4. writes `plan.json`: 5 to 20 topics (new ones with explicit ids, labels and families, or existing
+   ones), their dated conclusions and debts, links, and the topic of every turn;
+5. runs `check` and shows you the summary and the turns it was unsure about, and **waits for your
+   approval**;
+6. runs `apply`, which creates the new topics, appends to existing cards (never rewrites them),
+   adds the missing links, adds the messages to `data/past_messages.json` and writes the history
+   files, keeping any history file it did not make (its own part is clearly delimited; once you edit
+   that part by hand, a later apply leaves the file as it is and says so), and seeds the sessions of
+   topics that have none yet (below). A history file saved while apply runs is not written: apply
+   lists it as "changed during apply"; run apply again.
+
+What is a turn: a message of yours (also one that holds only images) with the agent's final answer,
+the text after its last tool call. Messages you typed while the agent was working are added to the
+turn they arrived in, marked `[sent while the agent was working, HH:MM]`; when the agent reported
+again later, after background work finished, that report follows under `[later HH:MM]`.
+
+Running it again later for a session that has grown imports only what is new: the earlier turns
+must still be the same (otherwise it stops and says so), the answer of the last imported turn is
+refreshed, and conclusions, debts and links an earlier import added are never added again, even
+after you edited, closed or removed them. `data/migrations.json` records what each import did.
+Topic sessions that were already open learn about their imported conversation when they start
+again. The work folder and the archive hold the whole old conversation: keep them private.
+
+**Seeded sessions.** A topic that gets imported messages and has no Claude Code session of its own
+yet gets one that already holds them: opening the topic resumes it, so the terminal shows the
+imported conversation and Claude remembers it. The session starts with one note from Konvolut (this is
+the earlier conversation "spring talk", tool calls are not included, the whole conversation is in the
+topic's history file), then come your messages and the final answers with their own text, and a
+closing marker says that the imported part ends there and what follows is new. Only compaction
+summaries keep a short mark that they are not your words. A topic gets at most 400 000 characters of
+this text (`--session-chars N`): when it has more, the newest messages that fit go in, never cut in the
+middle, and the opening note says how many earlier ones are left out. The session is named after the
+topic, so Claude Code's own session list (`claude --resume`) shows the topic's name rather than the
+opening note. `--no-sessions` skips seeding. The written replies name no model, so a seeded topic opens
+on your default model.
+- A topic that already has a session keeps it untouched: its imported messages are in the panel and
+  the history file, and the session learns where they are when it starts again.
+- A later apply writes a seeded session again with the new messages as long as you have not continued
+  it (the file is still exactly as the import wrote it); a session you have continued is left alone and
+  the new messages are in the panel and the history file only.
+- The conversation panel shows the imported messages once: their copies in the topic's own session
+  are not repeated as new work (the import marks the lines it writes with a field Claude Code ignores;
+  sessions seeded by older versions, with a note in front of every message, are recognised too).
+- This relies on Claude Code resuming a session file it did not write (tested with Claude Code
+  2.1.332; the format is undocumented). If a later version refuses such a file, the topic's tab shows
+  Claude Code's error; delete the seeded file (its path is in `data/migrations.json`) and the topic
+  starts an empty session, as without seeding. The panel and the history file still hold the imported
+  conversation either way.
 
 ## Card file
 
@@ -142,6 +220,7 @@ src/konvolut/
   sessions.py           Claude Code's session files (the undocumented part)
   history.py            what the conversation panel shows
   context.py            texts for sessions: start-up, session start, per-prompt changes
+  migrate.py            konvolut migrate: extract, check, apply, install-skill
   claude.py             claude command line, hooks and permissions of a topic session
   commands.py           the session commands
   visits.py             what is "new" since your last visit of a topic
@@ -161,13 +240,15 @@ src/konvolut/
     js/new-topic.js     the new-topic form
     js/keys.js          keyboard (shortcuts follow the physical keys)
     js/header.js, dom.js, dates.js, store.js, constants.js   small shared parts
+.claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
 tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, browser or network)
 ```
 
 The home folder holds `config.json`, `state.json` (topics, places, links, session ids),
 `cards/`, optional `history/` (an earlier conversation of a topic as one file the session may
 search), `data/visits.json`, optional `data/past_messages.json` (imported earlier messages for the
-conversation panel) and `run/` (logs, pid files, socket, browser profile, session settings).
+conversation panel), optional `data/migrations.json` (what each import did) and `migrate/` (work
+folders of imports), and `run/` (logs, pid files, socket, browser profile, session settings).
 
 ## License
 

@@ -10,6 +10,7 @@ import pytest
 from konvolut import cards, launcher
 from konvolut.config import Instance
 from konvolut.state import create_topic
+from konvolut.storage import atomic_write
 
 from conftest import FakeTerminal, Server, clean_env
 
@@ -79,6 +80,25 @@ def test_history(home, inst):
         assert s.get('/api/history?id=pond')[0] == 404
         s.post('/api/focus', {'id': 'garden'})
         assert s.get('/api/state')[1]['history_count'] == 6
+    finally:
+        s.close()
+
+
+def test_imported_archive_is_reloaded_when_it_changes(home, inst):
+    """An import while the server runs: the panel shows the new archive without a restart."""
+    s = make(home)
+    try:
+        assert s.get('/api/history?id=garden')[1]['messages'] == []
+        msg = {'msg': 'imp1', 'session': 'imp', 'num': 1, 'ts': '2026-03-01T10:00:00', 'gist': 'Beds', 'unsure': False,
+               'own': True, 'other': '', 'user': 'Q', 'asst': 'A', 'summary': False}
+        atomic_write(inst.past_messages_path, json.dumps({'topics': {'garden': [msg]},
+                                                          'sessions': {'imp': {'short': 'spring #{n}'}}}))
+        h = s.get('/api/history?id=garden')[1]
+        assert h['messages'] == [msg] and h['session_labels'] == {'imp': {'short': 'spring #{n}'}} and h['seeded']
+        atomic_write(inst.past_messages_path, json.dumps({'topics': {'garden': [msg, dict(msg, msg='imp2', num=2)]}}))
+        assert [m['num'] for m in s.get('/api/history?id=garden')[1]['messages']] == [1, 2]
+        os.remove(inst.past_messages_path)
+        assert s.get('/api/history?id=garden')[1]['messages'] == []
     finally:
         s.close()
 

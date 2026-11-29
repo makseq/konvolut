@@ -11,9 +11,11 @@ sessions the messages came from ({n} is replaced with the message number).
 """
 import json
 import sys
+import threading
 import time
 
 from . import sessions
+from .storage import file_sig
 
 SUMMARY_GIST = 'Automatic summary of the earlier part of the conversation'
 GIST_MAX = 140
@@ -43,9 +45,10 @@ def load_past_messages(path):
 
 
 def own_session_messages(turns):
-    """The turns of the topic's own session as panel messages ("new 1", "new 2", ...)."""
+    """The turns of the topic's own session as panel messages ("new 1", "new 2", ...). Turns an import wrote
+    into the session are left out: the panel shows them among the imported messages already."""
     out = []
-    for i, r in enumerate(turns, 1):
+    for i, r in enumerate([r for r in turns if not r.get('imported')], 1):
         first = next((s.strip() for s in r['user'].split('\n') if s.strip()), '')
         if r['summary']:
             gist = SUMMARY_GIST
@@ -58,12 +61,32 @@ def own_session_messages(turns):
 
 
 class TopicHistory:
-    """Past messages of an instance (read once) and the own sessions of its topics (re-read on change)."""
+    """Past messages of an instance and the own sessions of its topics, both re-read when their file changed
+    (an import may add past messages while the server runs)."""
 
     def __init__(self, inst):
         self.inst = inst
-        self.past, self.session_labels = load_past_messages(inst.past_messages_path)
+        self._lock = threading.Lock()
+        self._past_sig = None
+        self._past = ({}, {})
         self._cache = {}
+
+    def archive(self):
+        """({topic id: [messages]}, {session key: labels}) of one and the same reading of the file."""
+        sig = file_sig(self.inst.past_messages_path)
+        with self._lock:
+            if sig != self._past_sig:
+                self._past = load_past_messages(self.inst.past_messages_path) if sig else ({}, {})
+                self._past_sig = sig
+            return self._past
+
+    @property
+    def past(self):
+        return self.archive()[0]
+
+    @property
+    def session_labels(self):
+        return self.archive()[1]
 
     def own(self, topic):
         path = sessions.session_path(self.inst.session_dir(), topic['session'])

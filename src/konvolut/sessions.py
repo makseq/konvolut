@@ -8,19 +8,60 @@ lives in this module, so a change has to be followed here only.
 
 What is read: what the owner typed in each turn and the agent's final text reply of that turn.
 Tool calls, tool results, meta entries, reminders, command echoes and side chains are skipped;
-an automatic summary of an earlier part of the conversation is marked as such.
+an automatic summary of an earlier part of the conversation is marked as such. The same parser
+serves the conversation panel and `konvolut migrate extract`.
+
+The shapes this relies on (as of Claude Code 2.1):
+
+- an owner message is an entry {"type": "user", "uuid", "timestamp", "message": {"content"}}
+  whose "origin" is missing or {"kind": "human"}; content is a string or a list of blocks
+  ("text", "image"; a list with a "tool_result" block is a tool result, not the owner). A message
+  of images only is a turn too.
+- a message the owner typed while the agent was working, and which the agent got in the middle
+  of its work, is not a user entry but {"type": "attachment", "attachment": {"type":
+  "queued_command", "commandMode": "prompt", "origin": {"kind": "human"} (or missing), "prompt":
+  string or blocks, "timestamp"}}. It is added to the turn it arrived in, with its time. (A
+  queued message delivered after the agent stopped is an ordinary user entry.)
+- the end of each stretch of the agent's work is an entry {"type": "system", "subtype":
+  "turn_duration"}. When the agent works again before the owner's next message (woken by
+  background work that finished: a user entry of origin {"kind": "task-notification"}, or by a
+  message of another session: origin {"kind": "peer"}), what it writes then is a later report of
+  the same turn and is appended to the reply under "[later HH:MM]". Files of versions without
+  turn_duration: a task notification (or a user entry whose text starts with
+  "<task-notification>") after the agent has written something starts the later report.
+- an automatic summary after a compaction may begin with a few lines of its own and carry
+  <system-reminder> blocks; both are left out.
+
+Writing (`konvolut migrate apply` seeds a topic's session with its imported conversation): Claude
+Code resumes a file written by hand (tested with 2.1.332): one user record and one assistant record
+per turn, each pointing to the one before by "parentUuid", timestamps strictly increasing. Every
+record the import writes carries the extra field IMPORT_FIELD (Claude Code ignores it and only
+appends to the file, so it stays), which tells the reader those turns from what the owner wrote later
+in the same session; files of older imports, without the field, are recognised by OLD_IMPORT_NOTE at
+the start of each imported message. The session's name is a record {"type": "custom-title",
+"customTitle", "sessionId"} with one {"type": "agent-name", "agentName", "sessionId"} next to it, as
+`claude -n NAME` writes them. A probe with 2.1.332: a seeded file with these two records only at its
+start resumed and answered from its imported turns, Claude Code appended both records again with the
+same name, and its session picker (claude --resume) listed a 290 KB seeded file under that name.
 """
 import datetime
 import json
 import os
 import re
+import uuid
 
 from .storage import file_sig
 
 SUMMARY_PREFIX = 'This session is being continued from a previous conversation'
+TASK_NOTIFICATION = '<task-notification>'
 SKIP_PREFIXES = ('<command-name>', '<command-message>', '<command-args>', '<local-command-', '<system-reminder>',
-                 '<bash-input>', '<bash-stdout>', '<bash-stderr>', '<task-notification>', '[Request interrupted',
+                 '<bash-input>', '<bash-stdout>', '<bash-stderr>', TASK_NOTIFICATION, '[Request interrupted',
                  'Caveat:')
+QUEUED_MARK = '[sent while the agent was working%s]'     # %s: ", HH:MM" or nothing
+LATER_MARK = '[later%s]'                                  # %s: " HH:MM" or nothing
+IMPORT_FIELD = 'konvolutImport'                           # the field on every record an import writes
+OLD_IMPORT_NOTE = '[Imported by Konvolut'                 # the start of every message older imports wrote
+FALLBACK_VERSION = '2.1.332'                              # "version" of written records if the installed one is unknown
 
 
 def project_dir(projects_root, workdir):
@@ -45,62 +86,163 @@ def local_ts(ts):
         return ts or ''
 
 
-def _user_text(e):
-    """The text the owner typed in a user entry, or None if the entry is not one."""
-    if e.get('isMeta'):
-        return None
-    origin = e.get('origin')
-    if isinstance(origin, dict) and origin.get('kind') not in (None, 'human'):
-        return None
-    content = (e.get('message') or {}).get('content')
+def hhmm(ts):
+    """HH:MM of a local time as local_ts gives it ('' if there is none)."""
+    return ts[11:16] if len(ts) >= 16 and ts[10] == 'T' else ''
+
+
+def _at(ts, sep):
+    h = hhmm(ts)
+    return sep + h if h else ''
+
+
+def images_note(n):
+    return '[image]' if n == 1 else '[%d images]' % n
+
+
+def _blocks_text(content):
+    """(text, number of images) of a string or a list of content blocks; None for a tool result."""
     if isinstance(content, str):
-        text = content
-    elif isinstance(content, list):
-        if any(isinstance(b, dict) and b.get('type') == 'tool_result' for b in content):
-            return None
-        text = '\n'.join(b.get('text') or '' for b in content if isinstance(b, dict) and b.get('type') == 'text')
-    else:
+        return content.strip(), 0
+    if not isinstance(content, list):
         return None
-    return (text or '').strip() or None
+    blocks = [b for b in content if isinstance(b, dict)]
+    if any(b.get('type') == 'tool_result' for b in blocks):
+        return None
+    text = '\n'.join(b.get('text') or '' for b in blocks if b.get('type') == 'text')
+    return text.strip(), sum(1 for b in blocks if b.get('type') == 'image')
+
+
+def _kind(origin):
+    return origin.get('kind') if isinstance(origin, dict) else None
+
+
+def _owner_entry(e):
+    """(text, images, is a summary) of a user entry that starts a turn, or None.
+    A message of images only gets a placeholder text."""
+    if e.get('isMeta') or _kind(e.get('origin')) not in (None, 'human'):
+        return None
+    got = _blocks_text((e.get('message') or {}).get('content'))
+    if got is None:
+        return None
+    text, images = got
+    if not text and not images:
+        return None
+    summary = bool(e.get('isCompactSummary')) or text.startswith(SUMMARY_PREFIX)
+    if summary:
+        text = _clean_summary(text)
+    elif text.startswith(SKIP_PREFIXES):
+        return None
+    return (text or images_note(images)), images, summary
+
+
+def _clean_summary(text):
+    i = text.find(SUMMARY_PREFIX)
+    text = text[i:] if i > 0 else text
+    return re.sub(r'<system-reminder>.*?</system-reminder>\s*', '', text, flags=re.S).strip()
+
+
+def _is_wake(e):
+    """A user entry that wakes the agent after background work finished."""
+    if _kind(e.get('origin')) == 'task-notification':
+        return True
+    got = _blocks_text((e.get('message') or {}).get('content'))
+    return bool(got) and not e.get('isMeta') and got[0].startswith(TASK_NOTIFICATION)
+
+
+def _queued_owner_message(a):
+    """(text, images) of a queued_command attachment the owner typed while the agent worked, or None."""
+    if not isinstance(a, dict) or a.get('type') != 'queued_command':
+        return None
+    if a.get('commandMode') not in (None, 'prompt') or _kind(a.get('origin')) not in (None, 'human'):
+        return None
+    got = _blocks_text(a.get('prompt'))
+    if not got or not (got[0] or got[1]) or got[0].startswith(SKIP_PREFIXES):
+        return None
+    return got[0] or images_note(got[1]), got[1]
+
+
+def _finish(t):
+    user = t['user']
+    for ts, text in t['queued']:
+        user += '\n\n' + QUEUED_MARK % _at(ts, ', ') + ' ' + text
+    out = []
+    for i, (wake, parts) in enumerate(t['segs']):
+        if not parts:
+            continue
+        text = '\n\n'.join(parts)
+        out.append(text if i == 0 else LATER_MARK % _at(wake, ' ') + '\n\n' + text)
+    return {'uuid': t['uuid'], 'ts': t['ts'], 'user': user, 'reply': '\n\n'.join(out), 'summary': t['summary'],
+            'images': t['images'], 'queued': len(t['queued']), 'base': t['user'],
+            'imported': t['imported'] or t['user'].startswith(OLD_IMPORT_NOTE)}
+
+
+def iter_turns(lines):
+    """The owner's turns of a session file (an iterable of its lines), one at a time, in file order:
+    {uuid, ts, user, reply, summary, images, queued, base, imported}. "user" includes the messages queued
+    during the turn, "base" is the message that started it, "imported": an import wrote the turn (see
+    seeded_session). Reads one line at a time."""
+    cur = None
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or e.get('isSidechain'):
+            continue
+        typ = e.get('type')
+        if typ == 'user':
+            got = _owner_entry(e)
+            if got:
+                if cur is not None:
+                    yield _finish(cur)
+                cur = {'uuid': e.get('uuid') or '', 'ts': local_ts(e.get('timestamp')), 'user': got[0],
+                       'images': got[1], 'summary': got[2], 'queued': [], 'segs': [], 'wake': None,
+                       'stopped': False, 'imported': IMPORT_FIELD in e}
+            elif cur is not None and cur['segs'] and not cur['wake'] and (cur['stopped'] or _is_wake(e)):
+                cur['wake'] = local_ts(e.get('timestamp')) or '-'
+        elif typ == 'system':
+            if cur is not None and cur['segs'] and e.get('subtype') == 'turn_duration':
+                cur['stopped'] = True
+        elif typ == 'attachment':
+            q = _queued_owner_message(e.get('attachment'))
+            if q is None:
+                continue
+            ts = local_ts((e.get('attachment') or {}).get('timestamp') or e.get('timestamp'))
+            if cur is None:
+                cur = {'uuid': e.get('uuid') or '', 'ts': ts, 'user': q[0], 'images': q[1], 'summary': False,
+                       'queued': [], 'segs': [], 'wake': None, 'stopped': False, 'imported': False}
+            else:
+                cur['queued'].append((ts, q[0]))
+                cur['images'] += q[1]
+        elif typ == 'assistant' and cur is not None:
+            content = (e.get('message') or {}).get('content')
+            if not isinstance(content, list):
+                continue
+            if not cur['segs'] or cur['wake'] or cur['stopped']:
+                # the agent works again after it stopped or was woken: a later report starts
+                cur['segs'].append((cur['wake'] or local_ts(e.get('timestamp')) or '-', []))
+                cur['wake'], cur['stopped'] = None, False
+            parts = cur['segs'][-1][1]
+            for b in content:
+                if not isinstance(b, dict):
+                    continue
+                if b.get('type') == 'tool_use':
+                    del parts[:]          # only the text after the last tool call is the reply
+                elif b.get('type') == 'text' and (b.get('text') or '').strip():
+                    parts.append(b['text'].strip())
+    if cur is not None:
+        yield _finish(cur)
 
 
 def _read_turns(path):
-    turns, cur = [], None
     with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(e, dict) or e.get('isSidechain'):
-                continue
-            typ = e.get('type')
-            if typ == 'user':
-                text = _user_text(e)
-                if not text:
-                    continue
-                summary = bool(e.get('isCompactSummary')) or text.startswith(SUMMARY_PREFIX)
-                if not summary and text.startswith(SKIP_PREFIXES):
-                    continue
-                cur = {'ts': local_ts(e.get('timestamp')), 'user': text, 'parts': [], 'summary': summary}
-                turns.append(cur)
-            elif typ == 'assistant' and cur is not None:
-                content = (e.get('message') or {}).get('content')
-                if not isinstance(content, list):
-                    continue
-                for b in content:
-                    if not isinstance(b, dict):
-                        continue
-                    if b.get('type') == 'tool_use':
-                        cur['parts'] = []          # only the text after the last tool call is the reply
-                    elif b.get('type') == 'text' and (b.get('text') or '').strip():
-                        cur['parts'].append(b['text'].strip())
-    return [{'ts': r['ts'], 'user': r['user'], 'reply': '\n\n'.join(r['parts']), 'summary': r['summary']}
-            for r in turns]
+        return list(iter_turns(f))
 
 
 def read_turns(path, cache=None):
-    """[{ts, user, reply, summary}] of one session file in time order; [] if there is none.
+    """[{uuid, ts, user, reply, summary, images, queued, base, imported}] of one session file in time order; []
+    if there is none.
     With a cache dict the file is parsed again only after it changed."""
     sig = file_sig(path)
     if not sig:
@@ -116,3 +258,44 @@ def read_turns(path, cache=None):
     if cache is not None:
         cache[path] = (sig, turns)
     return turns
+
+
+# ---------- writing: a session that holds turns of an earlier conversation ----------
+
+def seeded_session(session_id, cwd, version, pairs, title=None, now=None):
+    """The text of a session file that Claude Code resumes as a conversation of `pairs`, [(owner text, reply,
+    mark)] in time order; `mark`, a non-empty dict, goes into IMPORT_FIELD of both records of its pair. Every
+    reply must hold some text. Only text is written: no tool calls, no images. With a `title` the file starts
+    with the records that name the session, as `claude -n TITLE` would.
+
+    The replies carry no "model". Claude Code 2.1.332 restores the model of a resumed session from its newest
+    assistant record that names one (it skips records without a model and those of the "<synthetic>" model),
+    unless a model was chosen at the start (--model, ANTHROPIC_MODEL): a probe resumed, without --model, a file
+    whose first reply named claude-haiku-4-5-20251001 and whose last reply named no model; the answer came from
+    claude-haiku-4-5-20251001 only (modelUsage of --output-format json) and knew both turns. A reply naming a
+    model would therefore force that model on every topic opened later; without one, a seeded topic opens on
+    the owner's own default model (and from then on Claude Code restores the model the owner used in it)."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    start = now - datetime.timedelta(milliseconds=2 * len(pairs) + 1)
+    lines, parent = [], None
+    if title:
+        lines.append(json.dumps({'type': 'custom-title', 'customTitle': title, 'sessionId': session_id},
+                                ensure_ascii=False))
+        lines.append(json.dumps({'type': 'agent-name', 'agentName': title, 'sessionId': session_id},
+                                ensure_ascii=False))
+    for i, (user, reply, mark) in enumerate(pairs):
+        for k, (role, text) in enumerate((('user', user), ('assistant', reply))):
+            ts = start + datetime.timedelta(milliseconds=2 * i + k)
+            rid = str(uuid.uuid4())
+            e = {'parentUuid': parent, 'isSidechain': False, 'type': role, 'uuid': rid,
+                 'timestamp': ts.isoformat(timespec='milliseconds').replace('+00:00', 'Z'), 'userType': 'external',
+                 'cwd': cwd, 'sessionId': session_id, 'version': version, IMPORT_FIELD: dict(mark)}
+            if role == 'user':
+                e['message'] = {'role': 'user', 'content': text.strip()}
+            else:
+                e['message'] = {'id': 'msg_konvolut_' + uuid.uuid4().hex[:24], 'type': 'message', 'role': 'assistant',
+                                'content': [{'type': 'text', 'text': text.strip()}], 'stop_reason': 'end_turn',
+                                'stop_sequence': None, 'usage': {'input_tokens': 0, 'output_tokens': 0}}
+            lines.append(json.dumps(e, ensure_ascii=False))
+            parent = rid
+    return '\n'.join(lines) + '\n' if lines else ''

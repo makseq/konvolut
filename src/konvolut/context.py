@@ -129,14 +129,22 @@ def session_start_text(inst, tid):
     notes = [n for n in (card.items('inbox') if card else []) if n['status'] == 'new']
     links = out_links(st, tid, by_id)
     lcards = {l['to']: load_card(inst, l['to']) for l in links}
+    own_hist = history_file(inst, tid)
     sections = []
 
     def build(cap):
         del sections[:]
         L = ['# Konvolut: fresh card of topic "%s" (id %s) as of %s' % (t['label'], tid, now.strftime('%Y-%m-%d %H:%M')),
              'Card file: %s. This is the current state; changes will arrive together with the owner\'s messages.'
-             % path,
-             '', '## Conclusions of this topic']
+             % path]
+        if own_hist:
+            # here too, not only in the start-up text: Claude Code (2.1.332) records the start-up text with the first
+            # request of a session and sends that record again on every resume, so a session that began before an
+            # import made this file would never hear of it
+            L.append('Earlier conversation of this topic: %s (about %d KB, not loaded into the session apart from '
+                     'the messages an import put at its start; search in it or read it in parts).'
+                     % (own_hist, _size_kb(own_hist)))
+        L += ['', '## Conclusions of this topic']
         L += _list(concl, _concl, path, cap['own']) if concl else ['- (none yet)']
         L += ['', '## Open debts of this topic (the number in brackets is for the done, drop and defer commands)']
         L += _list(debts, _debt, path, cap['debts']) if debts else ['- (none)']
@@ -291,9 +299,11 @@ def startup_text(inst, t):
     h = history_file(inst, t['id'])
     if h:
         hist = ('The earlier conversation of this topic is in the file %s (about %d KB): the owner\'s messages and the '
-                'replies in time order. It is not loaded into the session. If the owner refers to an earlier '
-                'discussion or details beyond the conclusions are needed, find the place with search (Grep) or read '
-                'the file in parts, not as a whole.' % (h, _size_kb(h)))
+                'replies in time order. It is not loaded into the session, apart from the messages an import copied '
+                'from it to the start of this session (between Konvolut\'s opening note and its marker where the '
+                'imported messages end). If the owner refers to an earlier discussion or details beyond the '
+                'conclusions are needed, find the place with search (Grep) or read the file in parts, not as a '
+                'whole.' % (h, _size_kb(h)))
     else:
         hist = 'This topic has no earlier conversation: it is a new topic.'
     return '\n'.join([

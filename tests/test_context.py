@@ -60,6 +60,14 @@ def test_session_start_shows_the_three_link_modes(inst):
     assert text.index('"Garden" (garden)') < text.index('"Attic" (attic)') < text.index('"Shed" (shed)')
 
 
+def test_session_start_names_the_topics_own_conversation_file(inst):
+    # Claude Code reuses the start-up text of a session's first request on every resume: a session that began
+    # before an import wrote the topic's conversation file learns of the file from this text only
+    lines = start(inst, 'garden').split('\n')
+    assert lines[2].startswith('Earlier conversation of this topic: %s (about ' % os.path.join(inst.history_dir, 'garden.md'))
+    assert 'Earlier conversation of this topic' not in start(inst, 'kitchen')
+
+
 def test_closed_and_deferred_debts_are_only_counted(inst):
     text = start(inst, 'garden')
     assert '- [1] Buy seeds for carrots.' in text
@@ -153,6 +161,8 @@ def test_startup_text(inst):
     for cmd in ('conclude', 'debt', 'done', 'drop', 'defer', 'note', 'new'):
         assert '%s %s' % (inst.executable, cmd) in text
     assert 'The earlier conversation of this topic is in the file %s' % os.path.join(inst.history_dir, 'garden.md') in text
+    assert ('apart from the messages an import copied from it to the start of this session (between Konvolut\'s '
+            'opening note and its marker where the imported messages end)') in text
     shed = context.startup_text(inst, MapState(inst).topics()['shed'])
     assert 'This topic has no earlier conversation: it is a new topic.' in shed
 

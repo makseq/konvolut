@@ -89,6 +89,34 @@ def atomic_write(path, text, expect_sig=None):
     return True
 
 
+def create_new(path, text):
+    """Writes a file that must not exist yet: the whole text appears at once (a temporary file linked to the
+    name, which fails if the name exists), and nothing is written if someone has created the file meanwhile
+    (False then). On a file system without hard links the file is created exclusively and written in place."""
+    d = os.path.dirname(path)
+    os.makedirs(d, exist_ok=True)
+    tmp = os.path.join(d, '.%s.%d.%d.tmp' % (os.path.basename(path), os.getpid(), threading.get_ident()))
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        os.link(tmp, path)
+    except FileExistsError:
+        return False
+    except OSError:                       # no hard links here
+        try:
+            with open(path, 'x', encoding='utf-8') as f:
+                f.write(text)
+                f.flush()
+                os.fsync(f.fileno())
+        except FileExistsError:
+            return False
+    finally:
+        os.remove(tmp)
+    return True
+
+
 def read_text(path):
     try:
         with open(path, encoding='utf-8', errors='replace') as f:

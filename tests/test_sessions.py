@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 import shutil
 
@@ -55,3 +56,22 @@ def test_project_folder_and_session_path():
     assert sessions.session_path('/r/p', 'abc') == '/r/p/abc.jsonl'
     assert sessions.session_exists(os.path.dirname(FIXTURE), 'session')
     assert not sessions.session_exists(os.path.dirname(FIXTURE), 'nope')
+
+
+def test_an_image_only_message_is_a_turn_in_the_conversation_panel(tmp_path):
+    p = str(tmp_path / 's.jsonl')
+    img = {'type': 'image', 'source': {}}
+    entries = [
+        {'type': 'user', 'uuid': 'a', 'message': {'content': 'Look at the beds'}},
+        {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': 'Fine beds.'}]}},
+        {'type': 'user', 'uuid': 'b', 'origin': {'kind': 'human'}, 'message': {'content': [img, img]}},
+        {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': 'Two photos of weeds.'}]}},
+    ]
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(json.dumps(e) for e in entries) + '\n')
+    turns = sessions.read_turns(p)
+    assert [(t['uuid'], t['images']) for t in turns] == [('a', 0), ('b', 2)]
+    msgs = history.own_session_messages(turns)
+    # the reply to the photos is not given to the message before them
+    assert [(m['gist'], m['asst']) for m in msgs] == [('Look at the beds', 'Fine beds.'),
+                                                       ('[2 images]', 'Two photos of weeds.')]

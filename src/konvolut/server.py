@@ -161,9 +161,9 @@ class App:
                     'ui': {'n': L.ui['n'], 'action': L.ui['action'], 'age': time.time() - L.ui['at']}}
 
     def history_view(self, tid):
-        return {'ok': True, 'id': tid, 'messages': self.history.past.get(tid, []),
-                'new_work': self.history.own(self.map.topics()[tid]), 'seeded': bool(self.history.past),
-                'session_labels': self.history.session_labels}
+        past, labels = self.history.archive()
+        return {'ok': True, 'id': tid, 'messages': past.get(tid, []),
+                'new_work': self.history.own(self.map.topics()[tid]), 'seeded': bool(past), 'session_labels': labels}
 
     # ---------- changes made on the canvas ----------
 

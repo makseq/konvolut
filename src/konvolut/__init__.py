@@ -13,6 +13,7 @@ Modules, from the bottom up:
   context    the texts a topic session receives: start-up text, session start, per-prompt changes
   claude     how a topic session is started: command line, hooks and permission settings
   commands   the commands a topic session calls (conclude, debt, done, ...)
+  migrate    bringing an old Claude Code session into a map: extract, check, apply
   visits     what is "new" for the owner since the last visit of a topic
   terminal   where topic sessions run: an interface and its kitty implementation
   launcher   switching topics and the start queue

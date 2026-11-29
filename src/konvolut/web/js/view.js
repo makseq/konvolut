@@ -1,9 +1,9 @@
 // Which part of the canvas is shown.
 //
 // Automatic view: everything if it fits at MIN_SCALE, otherwise a window around the current topic.
-// Once the owner zooms (wheel) or moves the map (Space + drag) the view is manual: it stays where it
-// was put and only moves as little as needed to show a new current topic, until "Reset view", a
-// double click on an empty spot or the 0 key.
+// Once the owner zooms (wheel) or moves the map (a press on an empty spot dragged, or Space + drag, which
+// also starts on a point) the view is manual: it stays where it was put and only moves as little as needed
+// to show a new current topic, until "Reset view", a double click on an empty spot or the 0 key.
 import { store } from './store.js';
 import { MIN_SCALE, MAX_SCALE } from './constants.js';
 
@@ -107,10 +107,11 @@ export function layoutView(animate, follow) {   // follow: the current topic has
 new ResizeObserver(function () { layoutView(!!viewAnim); }).observe(svg);
 resetBtn.addEventListener('click', resetView);
 
-/* ---------- wheel: zoom around the cursor; Space + drag: move the map (a point under the cursor is not dragged) ---------- */
+/* ---------- wheel: zoom around the cursor; drag from an empty spot, or Space + drag from anywhere: move the map ---------- */
 const stage = document.getElementById('stage');
 let overMap = false, panning = null, panned = false;
 let downOnTopic = [false, false];          // were the last two presses on a point or an arrow key cap
+const HOLD_PX = 4;                         // a press on an empty spot moves the map only after this many px: a click stays a click
 
 // Space belongs to the map: the pointer is over it, or a move of the map is going on
 export function spaceForMap() {
@@ -149,16 +150,27 @@ stage.addEventListener('wheel', function (e) {
 
 svg.addEventListener('pointerdown', function (e) {
   panned = false;
-  downOnTopic = [downOnTopic[1], !!e.target.closest('.node, .hint')];
-  if (!store.spaceDown || e.button !== 0 || !view || store.dragging || store.newOpen || store.histOpen) return;
-  e.preventDefault();
-  e.stopPropagation();                       // capture phase: the point under the cursor never sees it
-  panning = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  const onTopic = !!e.target.closest('.node, .hint');
+  downOnTopic = [downOnTopic[1], onTopic];
+  if (e.button !== 0 || !view || store.dragging || store.newOpen || store.histOpen) return;
+  if (onTopic && !store.spaceDown) return;   // a point keeps its press: dragged, or opened by a click
+  if (store.spaceDown) {
+    e.preventDefault();
+    e.stopPropagation();                     // capture phase: the point under the cursor never sees it
+  }
+  // without Space the map waits for a real move, so a click and a double click on an empty spot stay what they
+  // are (and the click still takes the focus out of a card field, so the keys work on the map again)
+  panning = { id: e.pointerId, x: e.clientX, y: e.clientY, wait: !store.spaceDown };
   svg.setPointerCapture(e.pointerId);
-  svg.classList.add('is-pan');
+  if (!panning.wait) svg.classList.add('is-pan');
 }, true);
 svg.addEventListener('pointermove', function (e) {
   if (!panning || e.pointerId !== panning.id) return;
+  if (panning.wait) {
+    if (Math.hypot(e.clientX - panning.x, e.clientY - panning.y) < HOLD_PX) return;
+    panning.wait = false;                    // from now on the map follows the cursor from where it was pressed
+    svg.classList.add('is-pan');
+  }
   const ddx = e.clientX - panning.x, ddy = e.clientY - panning.y;
   if (!ddx && !ddy) return;
   panning.x = e.clientX; panning.y = e.clientY;

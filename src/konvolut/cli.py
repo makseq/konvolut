@@ -6,6 +6,7 @@
   konvolut [--home PATH] serve | session-file PATH [TOPIC_ID] | print-command TOPIC_ID
   konvolut [--home PATH] hook-start TOPIC_ID | hook-prompt TOPIC_ID
   konvolut [--home PATH] conclude|debt|done|drop|defer|reopen|note|new ...   (for a topic session)
+  konvolut [--home PATH] migrate extract|check|apply|install-skill ...       (bring an old session in)
 """
 import os
 import re
@@ -23,6 +24,11 @@ USAGE = '''Usage: konvolut [--home PATH] COMMAND
   focus TOPIC_ID                 make a topic current, for example: konvolut focus garden
   new-form                       open the new-topic form on the canvas
   print-command TOPIC_ID         the claude command a tab of this topic runs
+Bringing an old Claude Code session into the map (the konvolut-migrate skill runs these):
+  migrate extract SESSION [--out DIR]   turns and readable chunks of a session file or session id
+  migrate check DIR                     validate DIR/plan.json against the turns and the map, show the changes
+  migrate apply DIR [--workdir PATH]    write the plan into the map
+  migrate install-skill                 copy the skill into your Claude Code skills folder
 For a topic session (the topic comes from $TOPIC_ID):
   conclude "text" | debt "text" | done N | drop N | defer N YYYY-MM-DD | reopen N
   note TOPIC_ID "text" | new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
@@ -115,6 +121,9 @@ def dispatch(inst, cmd, args):
             print('The map server does not answer at %s: %s' % (inst.url, e))
             return 1
         return 0
+    if cmd == 'migrate':
+        from .migrate import run
+        return run(inst, args, lambda home: Instance(resolve_home(home)))
     if cmd == 'serve':
         from .server import serve
         serve(inst)
