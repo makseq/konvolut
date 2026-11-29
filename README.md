@@ -48,7 +48,7 @@ options, hooks and settings.
 ## Quick start
 
 ```
-git clone <this repository> konvolut && cd konvolut
+git clone https://github.com/makseq/konvolut.git && cd konvolut
 cd /path/to/your/project          # topic sessions run here
 /path/to/konvolut/bin/konvolut start
 ```
@@ -252,6 +252,4 @@ folders of imports), and `run/` (logs, pid files, socket, browser profile, sessi
 
 ## License
 
-To be announced. Until then: all rights reserved. You may read the code; any other use, such as
-copying, modifying, redistributing or building on it, needs the author's written permission.
-To ask, open an issue in this repository.
+Konvolut is released under the [Apache License 2.0](LICENSE). Copyright 2026 makseq.
