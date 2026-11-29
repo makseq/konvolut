@@ -1,14 +1,26 @@
-// Talking to the server: polling the map state and applying it to the page, and sending changes.
-import { store } from './store.js';
-import { toast } from './dom.js';
-import { build, render } from './canvas.js';
-import { layoutView, restoreSavedView } from './view.js';
-import { loadCard, renderCard, cardOutdated } from './card.js';
-import { handleUi } from './new-topic.js';
-import { renderStatus, showServerDown } from './header.js';
+// Talking to the server: polling the map state and applying it to the store, and sending changes.
+//
+// Ordering rules (the page depends on them):
+//  - moves and focus changes (post) go one at a time, in order; while any is pending, poll answers are
+//    not applied, unless the poll was forced (poll(true) after creating a topic)
+//  - poll answers are not applied while a point is being dragged
+//  - focus is optimistic: a clicked point is current at once, the server's answer may correct it
+//  - the drawn topics are rebuilt only when the map version changes; otherwise only their live numbers change
+//  - a card or history answer is applied only for the current topic and only if no newer request was sent;
+//    the card is reloaded when the current topic changes, the map is rebuilt, the topic's card file changed,
+//    after every move or focus answer and after link changes
+//  - a request of the terminal (Ctrl+Alt+N) is handled once per number
+import { store, setState } from './store.js';
+import { R_K, MIN_MSGS } from './constants.js';
+import { askView } from './view.js';
+import { toast } from './components/Toast.js';
+import { rememberFocus } from './components/Card.js';
+import { openNew } from './components/NewTopicDialog.js';
 
 const NO_SERVER = 'The map server is not responding';
 let queue = Promise.resolve();
+let cardReq = 0, histReq = 0;
+let uiSeen = null;         // number of the last request of the terminal that was handled
 
 function postJson(path, body) {
   return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -16,65 +28,144 @@ function postJson(path, body) {
 }
 
 // moves and focus changes: one at a time, in order; while any is pending, polls are not applied
-export function post(path, body) {
+function post(path, body) {
   store.pending++;
   queue = queue.then(function () {
     return postJson(path, body)
       .then(function (res) {
         if (!res.ok && res.message) toast(res.message);
-        if (res.current && res.current !== store.cur) { store.cur = res.current; layoutView(true, true); }
-        render();
+        if (res.current && res.current !== store.cur) { setState({ cur: res.current }); askView(true, true); }
         loadCard();
       })
       .catch(function () { toast(NO_SERVER); });
   }).then(function () { store.pending--; });
 }
 
-// changes of a card or of the map: sent at once; the answer's card is drawn when it is the current one
+// changes of a card or of the map: sent at once; the answer's card is shown when it is the current one
 export function call(path, body) {
   return postJson(path, body)
     .then(function (res) {
       if (!res.ok && res.message) toast(res.message);
-      if (res.card && res.card.id === store.cur) renderCard(res.card);
+      if (res.card && res.card.id === store.cur) showCard(res.card);
       return res;
     })
     .catch(function () { toast(NO_SERVER); return { ok: false }; });
 }
 
+export function createTopic(body) {
+  return postJson('/api/topic/create', body);
+}
+
+function setCur(id) {                     // shown at once, the server confirms
+  setState({ cur: id });
+  askView(true, true);
+  loadCard();
+}
+
 export function focusTopic(id) {
-  if (id !== store.cur && store.byId[id]) { store.cur = id; render(); layoutView(true, true); loadCard(); }   // show it at once, the server confirms
+  if (id !== store.cur && store.byId[id]) setCur(id);
   post('/api/focus', { id: id, source: 'canvas' });
+}
+
+// an arrow key: the neighbour is current at once, the server makes the same move
+export function moveTo(next, dir) {
+  setCur(next);
+  post('/api/move', { dir: dir, source: 'canvas' });
+}
+
+/* ---------- the card ---------- */
+
+function showCard(c) {
+  rememberFocus();                        // a focused control whose row moves to another list gets the focus back
+  setState({ card: c, cardMsg: null });
+}
+
+// the card shown is not the current version of the current topic's card
+function cardOutdated(t) {
+  const c = store.card;
+  return t.card !== (c ? c.sig : null) || (c ? c.id : null) !== store.cur;
+}
+
+export function loadCard() {
+  const id = store.cur;
+  if (store.oldServer || !id) {
+    setState({ cardMsg: store.oldServer ? 'The card appears once the map is restarted.' : '' });
+    return;
+  }
+  const req = ++cardReq;
+  fetch('/api/card?id=' + encodeURIComponent(id), { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (c) {
+      if (req !== cardReq || id !== store.cur) return;
+      if (!c.ok) throw new Error(c.message || 'error');
+      showCard(c);
+    })
+    .catch(function (e) {
+      if (id !== store.cur) return;
+      setState({ cardMsg: 'Could not load the card: ' + e.message });
+    });
+}
+
+/* ---------- the conversation panel ---------- */
+
+// the topic the panel shows or is loading, null while it is closed
+export function historyShown() {
+  return store.hist ? store.hist.id : null;
+}
+
+export function loadHistory() {
+  const id = store.cur, req = ++histReq;
+  setState({ hist: { id: id, req: req } });
+  fetch('/api/history?id=' + encodeURIComponent(id), { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (res) {
+      if (!res.ok) throw new Error(res.message || 'error');
+      if (store.histOpen && store.cur === id && req === histReq) setState({ hist: { id: id, req: req, res: res } });
+    })
+    .catch(function (e) {
+      if (historyShown() === id) setState({ hist: Object.assign({}, store.hist, { error: e.message }) });
+    });
+}
+
+/* ---------- the map state ---------- */
+
+// a request from the terminal (Ctrl+Alt+N) comes with the state
+function handleUi(ui) {
+  if (!ui) return;
+  if (uiSeen === null) { uiSeen = ui.n; return; }      // a request made before this page loaded is not replayed
+  if (ui.n !== uiSeen) {
+    uiSeen = ui.n;
+    if (ui.action === 'new_topic' && ui.age < 15) openNew();
+  }
 }
 
 function apply(st) {
   if (store.dragging) return;
-  store.oldServer = st.version === undefined;
-  let rebuilt = false;
-  if (!store.state || st.version !== store.version || store.oldServer && !store.state) {
-    store.state = st; store.version = st.version; build(); rebuilt = true;
+  const oldServer = st.version === undefined;
+  const rebuilt = !store.live || st.version !== store.version;
+  let byId = store.byId, topics;
+  if (rebuilt) {                            // new topic, moved point, links: the drawn topics are built anew
+    byId = {};
+    topics = st.topics.map(function (t) {
+      t.r = R_K * Math.sqrt(Math.max(MIN_MSGS, t.msg_count || 0));
+      byId[t.id] = t;
+      return t;
+    });
   } else {
-    store.state = st;
-    st.topics.forEach(function (t) {           // live numbers onto the built nodes
-      const n = store.byId[t.id];
+    st.topics.forEach(function (t) {        // live numbers onto the drawn topics
+      const n = byId[t.id];
       if (n) {
         n.open = t.open; n.unread = t.unread; n.card = t.card; n.neighbours = t.neighbours;
         n.working = t.working; n.replied = t.replied; n.replied_at = t.replied_at;
       }
     });
-    store.state.topics = store.state.topics.map(function (t) { return store.byId[t.id] || t; });
+    topics = st.topics.map(function (t) { return byId[t.id]; }).filter(Boolean);
   }
-  if (rebuilt) store.state.topics = store.state.topics.map(function (t) { return store.byId[t.id]; });
-  renderStatus(st);
   const curChanged = st.current !== store.cur;
-  store.cur = st.current;
-  store.live = st;
-  const sig = [store.cur, (st.open || []).join(), st.launching || '', (st.queue || []).join(), st.notice || '', st.history_count,
-    st.topics.map(function (t) { return [t.open, t.unread, t.working ? 1 : 0, t.replied ? t.replied_at : ''].join('/'); }).join()].join('|');
-  if (rebuilt || sig !== store.lastSig) { store.lastSig = sig; render(); }
-  if (rebuilt) restoreSavedView();             // the view the owner left before reloading the page
-  if (rebuilt || curChanged) layoutView(!rebuilt, curChanged);
-  const t = store.byId[store.cur];
-  if (t && (store.oldServer ? rebuilt : (rebuilt || curChanged || cardOutdated(t)))) loadCard();
+  setState({ live: st, version: st.version, topics: topics, byId: byId, cur: st.current, oldServer: oldServer, serverDown: false });
+  if (rebuilt || curChanged) askView(!rebuilt, curChanged, rebuilt);
+  const t = byId[st.current];
+  if (t && (oldServer ? rebuilt : (rebuilt || curChanged || cardOutdated(t)))) loadCard();
   handleUi(st.ui);
 }
 
@@ -83,5 +174,5 @@ export function poll(force) {
   fetch('/api/state', { cache: 'no-store' })
     .then(function (r) { return r.json(); })
     .then(function (st) { if (!store.pending || force) apply(st); })
-    .catch(showServerDown);
+    .catch(function () { setState({ serverDown: true }); });
 }

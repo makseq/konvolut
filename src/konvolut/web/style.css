@@ -97,9 +97,11 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 }
 .toast.is-on { opacity: 1; transform: none; }
 
-body > .bar { grid-row: 1; }
-body > .notice { grid-row: 2; }
-body > .main { grid-row: 3; }
+/* the components are drawn into #app, which takes no box of its own: its children sit in the body's grid */
+#app { display: contents; }
+#app > .bar { grid-row: 1; }
+#app > .notice { grid-row: 2; }
+#app > .main { grid-row: 3; }
 
 /* map on top, card of the current topic below */
 .main { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(140px, 46fr) minmax(0, 54fr); }
