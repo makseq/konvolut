@@ -26,6 +26,16 @@ export function visitTime(ts) {
   return dm ? dm + ' at ' + m[4] : null;
 }
 
+// when an agent answered, for a sentence: 'at 14:05' today, 'on 27 Nov at 14:05' on another day
+// (the server runs on this machine, so its local times and this page's "today" agree)
+export function answerTime(ts) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(ts || '');
+  if (!m) return '';
+  const now = new Date(), dm = dayMonth(m[1], m[2], m[3]);
+  const today = now.getFullYear() === Number(m[1]) && now.getMonth() + 1 === Number(m[2]) && now.getDate() === Number(m[3]);
+  return today || !dm ? 'at ' + m[4] : 'on ' + dm + ' at ' + m[4];
+}
+
 export function addDays(iso, n) {
   const d = new Date(iso + 'T12:00:00');
   d.setDate(d.getDate() + n);

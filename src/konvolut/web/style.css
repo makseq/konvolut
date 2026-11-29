@@ -12,6 +12,7 @@
   --c-accent-wash: #f7e4e7;
   --c-new: #a4500f;
   --c-new-wash: #fbecd9;
+  --c-reply: #e0262c;
   --fam-0: #3a74d4;
   --fam-1: #ce761b;
   --fam-2: #2ea584;
@@ -34,6 +35,7 @@
     --c-accent-wash: #3a1d25;
     --c-new: #f0a35e;
     --c-new-wash: #3a2a17;
+    --c-reply: #ff5c57;
     --fam-0: #4f99f9;
     --fam-1: #d38416;
     --fam-2: #33a987;
@@ -153,6 +155,19 @@ body:not(.is-embedded) .only-embedded, body.is-embedded .only-kitty { display: n
 .node.is-cur .halo, .node.is-cur .sel-ring { opacity: 1; }
 .node .live { fill: var(--c-ink); stroke: var(--c-panel); stroke-width: 2; opacity: 0; }
 .node.is-live .live { opacity: 1; }
+.node .reply { fill: var(--c-reply); stroke: var(--c-panel); stroke-width: 2; opacity: 0; }
+.node.has-reply .reply { opacity: 1; }
+/* the agent is working: a ring in the family colour comes out from under the dot, grows (to --pulse-scale,
+   set per topic) and fades; the dot itself keeps its size. Weaker on a dimmed topic, but still there */
+.node .pulse, .lg .workpulse {
+  fill: none; stroke-width: 3; opacity: 0; pointer-events: none;
+  transform-box: fill-box; transform-origin: center; --pulse-from: 0.75;
+}
+.node.is-dim .pulse { --pulse-from: 0.45; }
+/* it grows fast and slows down, but fades evenly, so it is still seen when it is out of the circle */
+.node.is-working .pulse, .lg .workpulse { animation: pulse-grow 1.6s ease-out infinite, pulse-fade 1.6s linear infinite; }
+@keyframes pulse-grow { from { transform: scale(1); } to { transform: scale(var(--pulse-scale)); } }
+@keyframes pulse-fade { from { opacity: var(--pulse-from); } to { opacity: 0; } }
 .node .label {
   font: 500 13px var(--font-body); fill: var(--c-ink); text-anchor: middle;
   paint-order: stroke; stroke: var(--c-panel); stroke-width: 4px; stroke-linejoin: round;
@@ -164,6 +179,8 @@ body:not(.is-embedded) .only-embedded, body.is-embedded .only-kitty { display: n
 }
 .node .mail { fill: var(--c-new); stroke: var(--c-panel); stroke-width: 1.6; opacity: 0; }
 .node.has-mail .mail { opacity: 1; }
+/* the arrow-key caps show only while Shift is held (keys.js) */
+#map:not(.show-hints) #hints { display: none; }
 .hint { cursor: pointer; }
 .hint .cap { fill: var(--c-panel); stroke: var(--c-ink); stroke-width: 1.3; }
 .hint .cap-shadow { fill: var(--c-ink); }
@@ -175,10 +192,15 @@ body:not(.is-embedded) .only-embedded, body.is-embedded .only-kitty { display: n
 .badge.is-zero circle { fill: var(--c-panel); stroke: var(--c-ink-2); }
 .badge.is-zero text { fill: var(--c-ink-2); }
 .fam-0 .dot { fill: var(--fam-0); }
+.fam-0 .pulse { stroke: var(--fam-0); }
 .fam-1 .dot { fill: var(--fam-1); }
+.fam-1 .pulse { stroke: var(--fam-1); }
 .fam-2 .dot { fill: var(--fam-2); }
+.fam-2 .pulse { stroke: var(--fam-2); }
 .fam-3 .dot { fill: var(--fam-3); }
+.fam-3 .pulse { stroke: var(--fam-3); }
 .fam-4 .dot { fill: var(--fam-4); }
+.fam-4 .pulse { stroke: var(--fam-4); }
 .swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; }
 .swatch.fam-0 { background: var(--fam-0); }
 .swatch.fam-1 { background: var(--fam-1); }
@@ -210,6 +232,9 @@ body:not(.is-embedded) .only-embedded, body.is-embedded .only-kitty { display: n
 .lg .in { stroke: var(--c-looker); stroke-width: 3; }
 .lg .ring { fill: none; stroke: var(--c-accent); stroke-width: 2.5; }
 .lg .livedot { fill: var(--c-ink); }
+.lg .replydot { fill: var(--c-reply); }
+.lg .workdot { fill: var(--c-ink-2); }
+.lg .workpulse { stroke: var(--c-ink-2); stroke-width: 2; }
 .lg .bd { fill: var(--c-ink); }
 .lg .bdt { fill: var(--c-panel); font: 700 9px var(--font-body); text-anchor: middle; dominant-baseline: central; }
 .lg .ml { fill: var(--c-new); }
@@ -328,4 +353,9 @@ details.sub > ul { margin-top: 3px; }
 .dlg-btns .act { padding: 4px 14px; font-size: 0.86rem; }
 .dlg-err { margin: 8px 0 0; color: var(--c-accent); font-size: 0.84rem; font-weight: 600; }
 .dlg-err:empty { display: none; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+  /* no ripple: a dashed rim marks the working agent instead */
+  .node.is-working .pulse, .lg .workpulse { animation: none; display: none; }
+  .node.is-working .dot, .lg .workdot { stroke: var(--c-ink); stroke-width: 2; stroke-dasharray: 3 2; }
+}

@@ -12,3 +12,6 @@ dist/
 /cards/
 /history/
 /data/
+# local tool folders
+/.claude/worktrees/
+/.playwright-mcp/

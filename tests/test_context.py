@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 from konvolut import cards, context
 from konvolut.state import MapState
@@ -10,9 +11,9 @@ from konvolut.state import MapState
 from conftest import EXE, clean_env
 
 
-def hook(home, kind, tid):
-    p = subprocess.run([sys.executable, EXE, '--home', home, kind, tid], capture_output=True, text=True,
-                       env=clean_env(home), timeout=30)
+def hook(home, kind, tid, *extra, stdin=''):
+    p = subprocess.run([sys.executable, EXE, '--home', home, kind, tid, *extra], capture_output=True, text=True,
+                       input=stdin, env=clean_env(home), timeout=30)
     return p.returncode, p.stdout, p.stderr
 
 
@@ -176,6 +177,70 @@ def test_hooks_through_the_command_line(home, inst):
     code, out, _ = hook(home, 'hook-prompt', 'kitchen')
     assert code == 0 and 'Plant beans' in out
     assert hook(home, 'hook-prompt', 'kitchen') == (0, '', '')
+
+
+def test_the_prompt_hook_marks_the_owners_message(home, inst):
+    before = time.time()
+    assert hook(home, 'hook-start', 'kitchen')[0] == 0
+    assert context.activity_time(inst, 'kitchen', 'prompt') is None       # a session start is not a message
+    # a session started by an older version has no Stop hook to end the mark: it leaves none
+    cards.add_conclusion(inst, 'garden', 'Plant beans')
+    code, out, err = hook(home, 'hook-prompt', 'kitchen')
+    assert code == 0 and out.startswith('# Konvolut: new since the previous message\n') and 'Plant beans' in out
+    assert context.activity_time(inst, 'kitchen', 'prompt') is None
+    cards.add_conclusion(inst, 'garden', 'Plant leeks')
+    code, out, err = hook(home, 'hook-prompt', 'kitchen', context.MARK_ARG)
+    assert code == 0 and out.startswith('# Konvolut: new since the previous message\n') and 'Plant leeks' in out
+    assert 'Plant beans' not in out and err == ''
+    assert before <= context.activity_time(inst, 'kitchen', 'prompt') <= time.time()
+    assert context.activity_time(inst, 'kitchen', 'stop') is None
+    # the mark and the text do not depend on each other
+    os.remove(context.activity_path(inst, 'kitchen', 'prompt'))
+    os.rmdir(inst.activity_dir)
+    open(inst.activity_dir, 'w').close()                  # the mark cannot be written now
+    cards.add_conclusion(inst, 'garden', 'Plant peas')
+    code, out, _ = hook(home, 'hook-prompt', 'kitchen', context.MARK_ARG)
+    assert code == 0 and 'Plant peas' in out
+    assert open(inst.hook_log).read().count(' hook-prompt kitchen: ') == 1
+    os.remove(inst.activity_dir)
+    with open(inst.state_path, 'w') as f:
+        f.write('{"topics": [')                           # the text cannot be made now
+    assert hook(home, 'hook-prompt', 'kitchen', context.MARK_ARG) == (0, '', '')
+    assert context.activity_time(inst, 'kitchen', 'prompt') is not None
+
+
+def test_a_session_that_starts_or_resumes_is_not_working(home, inst):
+    # closed in the middle of an answer, or resumed after Esc: no Stop came, the message mark must go
+    def start_with(source, tid='kitchen'):
+        assert hook(home, 'hook-prompt', 'kitchen', context.MARK_ARG)[0] == 0
+        code, out, err = hook(home, 'hook-start', tid, stdin=json.dumps({'hook_event_name': 'SessionStart',
+                                                                         'source': source}))
+        assert code == 0 and out.startswith('# Konvolut: fresh card of topic') == (tid == 'kitchen') and err == ''
+        return context.activity_time(inst, 'kitchen', 'prompt')
+    for source in ('startup', 'resume', 'clear'):
+        assert start_with(source) is None
+    assert start_with('compact') is not None             # an automatic compaction comes in the middle of a turn
+    assert start_with(None) is not None                  # the source cannot be told: the mark stays
+    assert start_with('resume', '../activity/kitchen') is not None     # not a topic id: no file is touched
+    assert hook(home, 'hook-start', 'kitchen', stdin='{not json')[0] == 0
+    assert context.activity_time(inst, 'kitchen', 'prompt') is not None
+    assert ' hook-start kitchen: ' not in open(inst.hook_log).read()        # an unreadable input is no error
+
+
+def test_the_stop_hook_marks_the_end_of_an_answer_and_says_nothing(home, inst):
+    # a Stop hook that prints a decision or exits with code 2 would keep the agent working
+    before = time.time()
+    assert hook(home, 'hook-stop', 'garden') == (0, '', '')
+    assert before <= context.activity_time(inst, 'garden', 'stop') <= time.time()
+    assert context.activity_time(inst, 'garden', 'prompt') is None
+    assert not os.path.exists(context.delivered_path(inst, 'garden'))
+    # the id becomes a file name: anything else writes nothing
+    for bad in ('../garden', 'Garden', 'a b', ''):
+        assert hook(home, 'hook-stop', bad) == (0, '', '')
+    assert os.listdir(inst.activity_dir) == ['garden.stop']
+    with open(os.path.join(home, 'config.json'), 'w') as f:
+        f.write('[')
+    assert hook(home, 'hook-stop', 'garden') == (0, '', '')
 
 
 def test_hooks_never_fail(home, inst):

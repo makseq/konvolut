@@ -2,6 +2,14 @@
 // the shapes drawn with these sizes do not overlap.
 export const R_K = 6, MIN_MSGS = 3, BADGE_R = 8.5, NOTE_R = 6, LINE_H = 14;
 export const HINT_H = 18, HINT_W1 = 18, HINT_WN = 12, HINT_MIN_R = 18;
+// The "agent answered, not read yet" dot covers the "tab open" dot, its centre REPLY_OUT beyond the circle's
+// edge at the lower left. With its 2 px outline it reaches r + REPLY_OUT + REPLY_R + 1 = r + 10 from the
+// centre, inside the halo of the current topic (r + 13), so layout.py needs no change for it. At the
+// smallest circle (r 10.4) its lowest point, outline included, is 16.6 below the centre: above the top of
+// the label as layout.py counts it (17.0) and clear of the letters.
+export const REPLY_R = 6.5, REPLY_OUT = 2.5;
+// "the agent is working": a ring grows from the circle's edge to this far beyond it (drawn only, no room kept)
+export const PULSE_GROW = 14;
 
 // The automatic view keeps the scale in this range: below MIN_SCALE the map pans instead of shrinking.
 export const MIN_SCALE = 0.8, MAX_SCALE = 1.15;

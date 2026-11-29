@@ -45,19 +45,20 @@ output: long lists show their latest items and point to the card file.
   control), and optionally the i3 window manager (terminal and canvas then open side by side on a
   free workspace)
 
-**Honest warning.** To show what you wrote in a topic's own session on the canvas, and to decide
-whether a session is resumed or started, Konvolut reads Claude Code's own session files, and
+**Honest warning.** To show what you wrote in a topic's own session on the canvas, to notice that you
+stopped an agent with Esc (Claude Code runs no hook for that), and to decide whether a session is
+resumed or started, Konvolut reads Claude Code's own session files, and
 `konvolut migrate apply` writes such files for topics that have no session yet. Their
 format is not documented and may change with any Claude Code update; when it does, the
-"conversation" panel and `konvolut migrate extract` may miss messages, and a seeded session may fail
-to open (see "Seeded sessions"), until
+"conversation" panel and `konvolut migrate extract` may miss messages, a seeded session may fail
+to open (see "Seeded sessions"), and a dot may go on pulsing after you stopped its agent with Esc, until
 `src/konvolut/sessions.py` is adapted (all knowledge of that format is in this one file). The rest uses documented features only: command line
-options, hooks and settings.
+options, hooks (SessionStart, UserPromptSubmit, Stop and StopFailure) and settings.
 
 ## Quick start
 
 ```
-git clone <this repository> konvolut && cd konvolut
+git clone https://github.com/makseq/konvolut.git && cd konvolut
 cd /path/to/your/project          # topic sessions run here
 /path/to/konvolut/bin/konvolut start
 ```
@@ -95,11 +96,23 @@ konvolut new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
 
 Keys: on the canvas the arrow keys move between topics, N opens the new-topic form; in the
 terminal Ctrl+Alt+arrows and Ctrl+Alt+N do the same. Shortcuts follow the physical keys, so they
-also work in a non-Latin keyboard layout. With the terminal in the map window, Ctrl+Alt+Space moves
+also work in a non-Latin keyboard layout. Holding Shift on the canvas shows, next to each neighbouring
+topic, the arrow key that leads to it; the arrow keys still move while Shift is held. With the terminal in the map window, Ctrl+Alt+Space moves
 the keyboard between the terminal and the map (both ways), and M hides or shows the map side.
 On the canvas the mouse wheel zooms, and pressing on an empty spot and dragging moves the map; with
 Space held, dragging moves the map from anywhere, also from a dot (which then stays in place). A double
 click on an empty spot, the 0 key or "Reset view" brings back the automatic view.
+
+Two marks show what the agents are doing. While a topic's agent is working on your message, rings in
+the topic's colour keep spreading out from its dot (if your system asks for reduced motion, the dot gets
+a dashed rim instead); they stop when the agent has finished its answer, when the answer ended on an
+error, or when you stopped the agent with Esc, and a session that is started or resumed (for example
+after its tab was closed in the middle of an answer) does not pulse until you write to it. When an agent
+has answered and you have not looked at its topic since, a red dot sits at the lower left of the topic's
+circle; it goes when you open the topic (a stay of less than two seconds does not count, as for the "new"
+marks on the card), and hovering the topic's dot shows the time of the answer (with its date if it was
+not today). Sessions opened before this version show
+neither mark: they get the hooks behind these marks when their tab is opened again.
 
 New sessions start one at a time, in the order you open their topics, and a session starts only
 for a topic you stay on: walking past topics with the arrow keys starts nothing.
@@ -335,10 +348,9 @@ The home folder holds `config.json`, `state.json` (topics, places, links, sessio
 search), `data/visits.json`, optional `data/past_messages.json` (imported earlier messages for the
 conversation panel), optional `data/migrations.json` (what each import did) and `migrate/` (work
 folders of imports), and `run/` (logs, pid files, sockets, the tmux configuration, the terminal's
-access token, browser profile, session settings).
+access token, browser profile, session settings, and `activity/`: when each session last got a message
+from you and when its agent last finished answering).
 
 ## License
 
-To be announced. Until then: all rights reserved. You may read the code; any other use, such as
-copying, modifying, redistributing or building on it, needs the author's written permission.
-To ask, open an issue in this repository.
+Konvolut is released under the [Apache License 2.0](LICENSE). Copyright 2026 makseq.

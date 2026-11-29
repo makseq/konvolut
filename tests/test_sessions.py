@@ -58,6 +58,65 @@ def test_project_folder_and_session_path():
     assert not sessions.session_exists(os.path.dirname(FIXTURE), 'nope')
 
 
+def write_session(p, entries, pad=0):
+    with open(p, 'w', encoding='utf-8') as f:
+        for e in entries:
+            f.write(json.dumps(e) + '\n')
+        for _ in range(pad):
+            f.write(json.dumps({'type': 'file-history-snapshot', 'snapshot': 'x' * 1000}) + '\n')
+    return p
+
+
+def epoch(ts):
+    return datetime.datetime.fromisoformat(ts.replace('Z', '+00:00')).timestamp()
+
+
+def interrupt(ts, text='[Request interrupted by user]', **extra):
+    return dict({'type': 'user', 'timestamp': ts, 'message': {'role': 'user', 'content': [{'type': 'text', 'text': text}]}},
+                **extra)
+
+
+def test_interrupted_at(tmp_path):
+    p = str(tmp_path / 's.jsonl')
+    ask = {'type': 'user', 'timestamp': '2026-03-01T11:38:00.000Z', 'origin': {'kind': 'human'},
+           'message': {'content': 'Measure the beds'}}
+    answer = {'type': 'assistant', 'timestamp': '2026-03-01T11:39:30.000Z',
+              'message': {'content': [{'type': 'text', 'text': 'Done.'}]}}
+    tool_result = {'type': 'user', 'timestamp': '2026-03-01T11:39:14.050Z',
+                   'message': {'content': [{'type': 'tool_result', 'tool_use_id': 't1', 'is_error': True,
+                                            'content': '[Request interrupted by user for tool use]'}]}}
+    snapshot = {'type': 'file-history-snapshot', 'snapshot': {}}
+    meta = {'type': 'user', 'isMeta': True, 'timestamp': '2026-03-01T11:39:15.000Z',
+            'message': {'content': '<local-command-caveat>Caveat: ...</local-command-caveat>'}}
+    esc = interrupt('2026-03-01T11:39:14.053Z')
+    assert sessions.interrupted_at(write_session(p, [ask, esc, snapshot, meta])) == epoch(esc['timestamp'])
+    tool_esc = interrupt('2026-03-01T11:39:14.053Z', '[Request interrupted by user for tool use]')
+    assert sessions.interrupted_at(write_session(p, [ask, tool_result, tool_esc])) == epoch(esc['timestamp'])
+    # the owner's next message (as in a real file: 152 ms later) or a reply: the agent works again
+    after = dict(ask, timestamp='2026-03-01T11:39:14.205Z', message={'content': 'Go on'})
+    assert sessions.interrupted_at(write_session(p, [ask, esc, snapshot, after])) is None
+    assert sessions.interrupted_at(write_session(p, [ask, esc, answer])) is None
+    # no interrupt: a tool result that quotes the words is not one, nor is one of a side chain
+    assert sessions.interrupted_at(write_session(p, [ask, tool_result, answer])) is None
+    assert sessions.interrupted_at(write_session(p, [ask, tool_result])) is None
+    assert sessions.interrupted_at(write_session(p, [ask, interrupt(esc['timestamp'], isSidechain=True)])) is None
+    assert sessions.interrupted_at(write_session(p, [ask, answer])) is None
+    assert sessions.interrupted_at(str(tmp_path / 'none.jsonl')) is None
+    # /compact after Esc: its summary is not the owner's message, the agent is still stopped
+    summary = {'type': 'user', 'isCompactSummary': True, 'timestamp': '2026-03-01T11:40:00.000Z',
+               'message': {'content': sessions.SUMMARY_PREFIX + ' that ran out of context.'}}
+    boundary = {'type': 'system', 'subtype': 'compact_boundary', 'content': 'Conversation compacted'}
+    command = dict(meta, isMeta=False, message={'content': '<command-name>/compact</command-name>'})
+    assert sessions.interrupted_at(write_session(p, [ask, esc, command, boundary, summary])) == epoch(esc['timestamp'])
+    # the last interrupt counts
+    esc2 = interrupt('2026-03-01T11:45:00.000Z')
+    assert sessions.interrupted_at(write_session(p, [ask, esc, after, answer, esc2])) == epoch(esc2['timestamp'])
+    # only the end of the file is read
+    write_session(p, [ask, esc], pad=300)
+    assert sessions.interrupted_at(p) is None
+    assert sessions.interrupted_at(p, tail_bytes=10 ** 6) == epoch(esc['timestamp'])
+
+
 def test_an_image_only_message_is_a_turn_in_the_conversation_panel(tmp_path):
     p = str(tmp_path / 's.jsonl')
     img = {'type': 'image', 'source': {}}

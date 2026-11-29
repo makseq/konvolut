@@ -56,7 +56,10 @@ function apply(st) {
     store.state = st;
     st.topics.forEach(function (t) {           // live numbers onto the built nodes
       const n = store.byId[t.id];
-      if (n) { n.open = t.open; n.unread = t.unread; n.card = t.card; n.neighbours = t.neighbours; }
+      if (n) {
+        n.open = t.open; n.unread = t.unread; n.card = t.card; n.neighbours = t.neighbours;
+        n.working = t.working; n.replied = t.replied; n.replied_at = t.replied_at;
+      }
     });
     store.state.topics = store.state.topics.map(function (t) { return store.byId[t.id] || t; });
   }
@@ -66,7 +69,7 @@ function apply(st) {
   store.cur = st.current;
   store.live = st;
   const sig = [store.cur, (st.open || []).join(), st.launching || '', (st.queue || []).join(), st.notice || '', st.history_count,
-    st.terminal, st.term && st.term.token, st.topics.map(function (t) { return t.open + '/' + t.unread; }).join()].join('|');
+    st.terminal, st.term && st.term.token, st.topics.map(function (t) { return [t.open, t.unread, t.working ? 1 : 0, t.replied ? t.replied_at : ''].join('/'); }).join()].join('|');
   if (rebuilt || sig !== store.lastSig) { store.lastSig = sig; render(); }
   if (rebuilt) restoreSavedView();             // the view the owner left before reloading the page
   if (rebuilt || curChanged) layoutView(!rebuilt, curChanged);
