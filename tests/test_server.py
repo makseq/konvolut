@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import posixpath
@@ -7,7 +8,7 @@ import time
 
 import pytest
 
-from konvolut import cards, launcher
+from konvolut import cards, context, launcher, sessions
 from konvolut.config import Instance
 from konvolut.state import create_topic
 from konvolut.storage import atomic_write
@@ -17,7 +18,8 @@ from conftest import FakeTerminal, Server, clean_env
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'session.jsonl')
 STATE_KEYS = {'version', 'default', 'canvas', 'families', 'modes', 'topics', 'links', 'current', 'history_count',
               'open', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui'}
-TOPIC_KEYS = {'id', 'label', 'name', 'family', 'x', 'y', 'msg_count', 'neighbours', 'open', 'unread', 'card'}
+TOPIC_KEYS = {'id', 'label', 'name', 'family', 'x', 'y', 'msg_count', 'neighbours', 'open', 'unread', 'card',
+              'working', 'replied', 'replied_at'}
 CARD_KEYS = {'ok', 'id', 'label', 'name', 'family', 'about', 'file', 'sig', 'last_visit', 'today', 'conclusions',
              'debts', 'notes', 'sees', 'seen_by'}
 
@@ -281,6 +283,90 @@ def test_new_marks_and_visits(server, monkeypatch, inst):
     assert visits['garden']['at'] == c['last_visit']
 
 
+T0 = 1780000000.0       # some moment in 2026
+
+
+def mark(inst, tid, kind, t):
+    """A time mark as the hooks leave it, at a chosen time."""
+    atomic_write(context.activity_path(inst, tid, kind), repr(t))
+
+
+def utc(t):
+    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isoformat(timespec='milliseconds').replace(
+        '+00:00', 'Z')
+
+
+def topics_of(s):
+    return {t['id']: t for t in s.get('/api/state')[1]['topics']}
+
+
+def test_the_map_shows_an_agent_at_work(home, inst):
+    term = FakeTerminal()
+    term.list = [{'index': 1, 'id': 1, 'topic': 'kitchen', 'active': True},
+                 {'index': 2, 'id': 2, 'topic': 'garden', 'active': False}]
+    s = make(home, term)
+    path = sessions.session_path(inst.session_dir(), '00000000-0000-4000-8000-000000000000')    # garden's session
+    try:
+        assert not any(t['working'] for t in topics_of(s).values())
+        mark(inst, 'garden', 'prompt', T0)
+        assert topics_of(s)['garden']['working'] is True             # the owner's message, no answer yet
+        mark(inst, 'garden', 'stop', T0 + 5)
+        assert topics_of(s)['garden']['working'] is False            # answered
+        mark(inst, 'garden', 'prompt', T0 + 10)
+        assert topics_of(s)['garden']['working'] is True
+        mark(inst, 'shed', 'prompt', T0 + 10)
+        assert topics_of(s)['shed']['working'] is False              # its tab is not open
+        term.list.pop()
+        assert topics_of(s)['garden']['working'] is False            # the tab was closed
+        term.list.append({'index': 2, 'id': 2, 'topic': 'garden', 'active': False})
+        # Esc: no Stop hook, only the session file tells
+        os.makedirs(inst.session_dir(), exist_ok=True)
+        atomic_write(path, json.dumps({'type': 'user', 'timestamp': utc(T0 + 12),
+                                       'message': {'content': [{'type': 'text',
+                                                                'text': '[Request interrupted by user]'}]}}) + '\n')
+        assert topics_of(s)['garden']['working'] is False
+        mark(inst, 'garden', 'prompt', T0 + 20)                       # a new message after the interrupt
+        assert topics_of(s)['garden']['working'] is True
+    finally:
+        s.close()
+
+
+def test_the_map_shows_an_answer_not_read_yet(home, inst, monkeypatch):
+    monkeypatch.setattr(launcher, 'VISIT_MIN', 0.0)
+    s = make(home, FakeTerminal(reachable=False))
+    try:
+        assert not any(t['replied'] or t['replied_at'] for t in topics_of(s).values())
+        mark(inst, 'garden', 'stop', T0)
+        mark(inst, 'kitchen', 'stop', T0)
+        by = topics_of(s)
+        assert by['garden']['replied'] is True and by['garden']['working'] is False
+        assert by['garden']['replied_at'] == datetime.datetime.fromtimestamp(T0).strftime('%Y-%m-%dT%H:%M:%S')
+        assert by['kitchen']['replied'] is False                     # the current topic: the owner sees it
+        s.post('/api/focus', {'id': 'garden'})
+        assert topics_of(s)['garden']['replied'] is False
+        s.post('/api/focus', {'id': 'kitchen'})                       # the visit of garden ends: the answer is seen
+        assert topics_of(s)['garden']['replied'] is False
+        assert json.load(open(inst.visits_path))['garden']['reply'] == T0
+        s.post('/api/debt/add', {'id': 'garden', 'text': 'Water the beds'})
+        assert json.load(open(inst.visits_path))['garden']['reply'] == T0     # an owner's change keeps it
+        mark(inst, 'garden', 'stop', T0 + 60)
+        assert topics_of(s)['garden']['replied'] is True              # a newer answer
+    finally:
+        s.close()
+
+
+def test_visits_of_older_versions_have_no_reply_time(home, inst):
+    atomic_write(inst.visits_path, json.dumps({tid: {'at': None, 'seen': []}
+                                               for tid in ('garden', 'kitchen', 'attic', 'shed')}))
+    s = make(home, FakeTerminal(reachable=False))
+    try:
+        assert topics_of(s)['garden']['replied'] is False
+        mark(inst, 'garden', 'stop', T0)
+        assert topics_of(s)['garden']['replied'] is True              # never seen: new
+    finally:
+        s.close()
+
+
 def test_ui_request(server):
     assert server.post('/api/ui', {'action': 'new_topic'})[1] == {'ok': True, 'current': 'kitchen'}
     ui = server.get('/api/state')[1]['ui']
@@ -362,6 +448,10 @@ def test_session_files_and_hooks_in_settings(server, terminal, inst):
     start = settings['hooks']['SessionStart'][0]['hooks'][0]
     assert start['command'].endswith("%s --home %s hook-start garden" % (inst.executable, inst.home))
     assert settings['hooks']['UserPromptSubmit'][0]['hooks'][0]['timeout'] == 5
+    for event in ('Stop', 'StopFailure'):
+        h = settings['hooks'][event][0]['hooks'][0]
+        assert h['command'].endswith("%s --home %s hook-stop garden" % (inst.executable, inst.home))
+        assert (h['type'], h['timeout']) == ('command', 5)
     allow = settings['permissions']['allow']
     assert 'Bash(%s conclude:*)' % inst.executable in allow and 'Read(/%s/**)' % inst.cards_dir in allow
     assert open(os.path.join(inst.startup_dir, 'garden.md')).read().startswith('# This session is about one topic')

@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 from konvolut import cards, context
 from konvolut.state import MapState
@@ -176,6 +177,47 @@ def test_hooks_through_the_command_line(home, inst):
     code, out, _ = hook(home, 'hook-prompt', 'kitchen')
     assert code == 0 and 'Plant beans' in out
     assert hook(home, 'hook-prompt', 'kitchen') == (0, '', '')
+
+
+def test_the_prompt_hook_marks_the_owners_message(home, inst):
+    before = time.time()
+    assert hook(home, 'hook-start', 'kitchen')[0] == 0
+    assert context.activity_time(inst, 'kitchen', 'prompt') is None       # a session start is not a message
+    cards.add_conclusion(inst, 'garden', 'Plant beans')
+    code, out, err = hook(home, 'hook-prompt', 'kitchen')
+    assert code == 0 and out.startswith('# Konvolut: new since the previous message\n') and 'Plant beans' in out
+    assert err == ''
+    assert before <= context.activity_time(inst, 'kitchen', 'prompt') <= time.time()
+    assert context.activity_time(inst, 'kitchen', 'stop') is None
+    # the mark and the text do not depend on each other
+    os.remove(context.activity_path(inst, 'kitchen', 'prompt'))
+    os.rmdir(inst.activity_dir)
+    open(inst.activity_dir, 'w').close()                  # the mark cannot be written now
+    cards.add_conclusion(inst, 'garden', 'Plant peas')
+    code, out, _ = hook(home, 'hook-prompt', 'kitchen')
+    assert code == 0 and 'Plant peas' in out
+    assert open(inst.hook_log).read().count(' hook-prompt kitchen: ') == 1
+    os.remove(inst.activity_dir)
+    with open(inst.state_path, 'w') as f:
+        f.write('{"topics": [')                           # the text cannot be made now
+    assert hook(home, 'hook-prompt', 'kitchen') == (0, '', '')
+    assert context.activity_time(inst, 'kitchen', 'prompt') is not None
+
+
+def test_the_stop_hook_marks_the_end_of_an_answer_and_says_nothing(home, inst):
+    # a Stop hook that prints a decision or exits with code 2 would keep the agent working
+    before = time.time()
+    assert hook(home, 'hook-stop', 'garden') == (0, '', '')
+    assert before <= context.activity_time(inst, 'garden', 'stop') <= time.time()
+    assert context.activity_time(inst, 'garden', 'prompt') is None
+    assert not os.path.exists(context.delivered_path(inst, 'garden'))
+    # the id becomes a file name: anything else writes nothing
+    for bad in ('../garden', 'Garden', 'a b', ''):
+        assert hook(home, 'hook-stop', bad) == (0, '', '')
+    assert os.listdir(inst.activity_dir) == ['garden.stop']
+    with open(os.path.join(home, 'config.json'), 'w') as f:
+        f.write('[')
+    assert hook(home, 'hook-stop', 'garden') == (0, '', '')
 
 
 def test_hooks_never_fail(home, inst):

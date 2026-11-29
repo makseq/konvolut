@@ -31,6 +31,12 @@ The shapes this relies on (as of Claude Code 2.1):
   "<task-notification>") after the agent has written something starts the later report.
 - an automatic summary after a compaction may begin with a few lines of its own and carry
   <system-reminder> blocks; both are left out.
+- when the owner stops the agent with Esc, Claude Code runs no hook (Stop does not fire) but writes a
+  user entry (not a side chain, no "origin", stamped with the moment of the interrupt) whose content
+  is one text block starting with "[Request interrupted by user": "[Request interrupted by user]" or
+  "[Request interrupted by user for tool use]". The map takes it for "the agent has stopped" until an
+  owner message or an assistant entry follows it (interrupted_at). From a real file: such an entry at
+  11:39:14.053Z, the owner's next message at 11:39:14.205Z.
 
 Writing (`konvolut migrate apply` seeds a topic's session with its imported conversation): Claude
 Code resumes a file written by hand (tested with 2.1.332): one user record and one assistant record
@@ -57,6 +63,7 @@ TASK_NOTIFICATION = '<task-notification>'
 SKIP_PREFIXES = ('<command-name>', '<command-message>', '<command-args>', '<local-command-', '<system-reminder>',
                  '<bash-input>', '<bash-stdout>', '<bash-stderr>', TASK_NOTIFICATION, '[Request interrupted',
                  'Caveat:')
+INTERRUPT_PREFIX = '[Request interrupted by user'
 QUEUED_MARK = '[sent while the agent was working%s]'     # %s: ", HH:MM" or nothing
 LATER_MARK = '[later%s]'                                  # %s: " HH:MM" or nothing
 IMPORT_FIELD = 'konvolutImport'                           # the field on every record an import writes
@@ -258,6 +265,55 @@ def read_turns(path, cache=None):
     if cache is not None:
         cache[path] = (sig, turns)
     return turns
+
+
+# ---------- reading: has the owner just interrupted the agent ----------
+
+def _tail_lines(path, tail_bytes):
+    """The whole lines of the last tail_bytes of a file."""
+    with open(path, 'rb') as f:
+        size = f.seek(0, os.SEEK_END)
+        f.seek(max(0, size - tail_bytes))
+        lines = f.read().decode('utf-8', errors='replace').split('\n')
+    return lines[1:] if size > tail_bytes else lines     # the first line of a tail is cut
+
+
+def _entry(line):
+    try:
+        e = json.loads(line)
+    except ValueError:
+        return None
+    return e if isinstance(e, dict) and not e.get('isSidechain') else None
+
+
+def _is_interrupt(e):
+    got = _blocks_text((e.get('message') or {}).get('content')) if e.get('type') == 'user' else None
+    return bool(got) and got[0].startswith(INTERRUPT_PREFIX)
+
+
+def interrupted_at(path, tail_bytes=262144):
+    """Epoch seconds of the owner's last interrupt (Esc) of the agent, when neither an owner message nor an
+    assistant entry came after it; None otherwise and for a missing file. Reads only the end of the file and
+    parses only the lines that can be an interrupt, and those after the last one."""
+    try:
+        lines = _tail_lines(path, tail_bytes)
+    except OSError:
+        return None
+    for i in range(len(lines) - 1, -1, -1):
+        if INTERRUPT_PREFIX not in lines[i]:
+            continue
+        e = _entry(lines[i])
+        if not e or not _is_interrupt(e):
+            continue
+        for line in lines[i + 1:]:
+            n = _entry(line)
+            if n and (n.get('type') == 'assistant' or n.get('type') == 'user' and _owner_entry(n)):
+                return None
+        try:
+            return datetime.datetime.fromisoformat(e['timestamp'].replace('Z', '+00:00')).timestamp()
+        except (KeyError, ValueError, AttributeError):
+            return None
+    return None
 
 
 # ---------- writing: a session that holds turns of an earlier conversation ----------

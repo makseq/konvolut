@@ -2,6 +2,9 @@
 // the shapes drawn with these sizes do not overlap.
 export const R_K = 6, MIN_MSGS = 3, BADGE_R = 8.5, NOTE_R = 6, LINE_H = 14;
 export const HINT_H = 18, HINT_W1 = 18, HINT_WN = 12, HINT_MIN_R = 18;
+// the "agent answered, not read yet" dot sits where the "tab open" dot is and covers it; it is drawn
+// inside the halo of the current topic, so layout.py needs no change for it
+export const REPLY_R = 5.5;
 
 // The automatic view keeps the scale in this range: below MIN_SCALE the map pans instead of shrinking.
 export const MIN_SCALE = 0.8, MAX_SCALE = 1.15;

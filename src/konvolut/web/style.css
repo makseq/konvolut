@@ -12,6 +12,7 @@
   --c-accent-wash: #f7e4e7;
   --c-new: #a4500f;
   --c-new-wash: #fbecd9;
+  --c-reply: #e0262c;
   --fam-0: #3a74d4;
   --fam-1: #ce761b;
   --fam-2: #2ea584;
@@ -34,6 +35,7 @@
     --c-accent-wash: #3a1d25;
     --c-new: #f0a35e;
     --c-new-wash: #3a2a17;
+    --c-reply: #ff5c57;
     --fam-0: #4f99f9;
     --fam-1: #d38416;
     --fam-2: #33a987;
@@ -124,6 +126,14 @@ body > .main { grid-row: 3; }
 .node.is-cur .halo, .node.is-cur .sel-ring { opacity: 1; }
 .node .live { fill: var(--c-ink); stroke: var(--c-panel); stroke-width: 2; opacity: 0; }
 .node.is-live .live { opacity: 1; }
+.node .reply { fill: var(--c-reply); stroke: var(--c-panel); stroke-width: 2; opacity: 0; }
+.node.has-reply .reply { opacity: 1; }
+/* the agent is working: the dot breathes. Only its size changes, so the dimmed look (opacity) stays */
+.node.is-working .dot, .lg .workdot {
+  transform-box: fill-box; transform-origin: center;
+  animation: working 1.4s ease-in-out infinite alternate;
+}
+@keyframes working { from { transform: scale(1); } to { transform: scale(1.12); } }
 .node .label {
   font: 500 13px var(--font-body); fill: var(--c-ink); text-anchor: middle;
   paint-order: stroke; stroke: var(--c-panel); stroke-width: 4px; stroke-linejoin: round;
@@ -181,6 +191,8 @@ body > .main { grid-row: 3; }
 .lg .in { stroke: var(--c-looker); stroke-width: 3; }
 .lg .ring { fill: none; stroke: var(--c-accent); stroke-width: 2.5; }
 .lg .livedot { fill: var(--c-ink); }
+.lg .replydot { fill: var(--c-reply); }
+.lg .workdot { fill: var(--c-ink-2); }
 .lg .bd { fill: var(--c-ink); }
 .lg .bdt { fill: var(--c-panel); font: 700 9px var(--font-body); text-anchor: middle; dominant-baseline: central; }
 .lg .ml { fill: var(--c-new); }
@@ -299,4 +311,8 @@ details.sub > ul { margin-top: 3px; }
 .dlg-btns .act { padding: 4px 14px; font-size: 0.86rem; }
 .dlg-err { margin: 8px 0 0; color: var(--c-accent); font-size: 0.84rem; font-weight: 600; }
 .dlg-err:empty { display: none; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+  /* no breathing: a dashed rim marks the working agent instead */
+  .node.is-working .dot, .lg .workdot { animation: none; stroke: var(--c-ink); stroke-width: 2; stroke-dasharray: 3 2; }
+}

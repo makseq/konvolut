@@ -36,14 +36,15 @@ output: long lists show their latest items and point to the card file.
 - [Claude Code](https://docs.claude.com/en/docs/claude-code) (the `claude` command)
 - optional: the i3 window manager (terminal and canvas then open side by side on a free workspace)
 
-**Honest warning.** To show what you wrote in a topic's own session on the canvas, and to decide
-whether a session is resumed or started, Konvolut reads Claude Code's own session files, and
+**Honest warning.** To show what you wrote in a topic's own session on the canvas, to notice that you
+stopped an agent with Esc (Claude Code runs no hook for that), and to decide whether a session is
+resumed or started, Konvolut reads Claude Code's own session files, and
 `konvolut migrate apply` writes such files for topics that have no session yet. Their
 format is not documented and may change with any Claude Code update; when it does, the
-"conversation" panel and `konvolut migrate extract` may miss messages, and a seeded session may fail
-to open (see "Seeded sessions"), until
+"conversation" panel and `konvolut migrate extract` may miss messages, a seeded session may fail
+to open (see "Seeded sessions"), and a dot may go on pulsing after you stopped its agent with Esc, until
 `src/konvolut/sessions.py` is adapted (all knowledge of that format is in this one file). The rest uses documented features only: command line
-options, hooks and settings.
+options, hooks (SessionStart, UserPromptSubmit, Stop and StopFailure) and settings.
 
 ## Quick start
 
@@ -88,6 +89,15 @@ also work in a non-Latin keyboard layout.
 On the canvas the mouse wheel zooms, and pressing on an empty spot and dragging moves the map; with
 Space held, dragging moves the map from anywhere, also from a dot (which then stays in place). A double
 click on an empty spot, the 0 key or "Reset view" brings back the automatic view.
+
+Two marks show what the agents are doing. While a topic's agent is working on your message, its dot
+slowly grows and shrinks (if your system asks for reduced motion, the dot gets a dashed rim instead);
+it stops when the agent has finished its answer, when the answer ended on an error, or when you stopped
+the agent with Esc. When an agent has answered and you have not looked at its topic since, a red dot
+sits at the lower left of the topic's circle; it goes when you open the topic (a stay of less than two
+seconds does not count, as for the "new" marks on the card), and hovering the topic's dot shows the
+time of the answer. Sessions opened before this version get the hooks behind these marks when their
+tab is opened again.
 
 New sessions start one at a time, in the order you open their topics, and a session starts only
 for a topic you stay on: walking past topics with the arrow keys starts nothing.
@@ -248,7 +258,8 @@ The home folder holds `config.json`, `state.json` (topics, places, links, sessio
 `cards/`, optional `history/` (an earlier conversation of a topic as one file the session may
 search), `data/visits.json`, optional `data/past_messages.json` (imported earlier messages for the
 conversation panel), optional `data/migrations.json` (what each import did) and `migrate/` (work
-folders of imports), and `run/` (logs, pid files, socket, browser profile, session settings).
+folders of imports), and `run/` (logs, pid files, socket, browser profile, session settings, and
+`activity/`: when each session last got a message from you and when its agent last finished answering).
 
 ## License
 

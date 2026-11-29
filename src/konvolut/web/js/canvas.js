@@ -1,6 +1,6 @@
 // The map: topic points, the links of the current topic, arrow-key caps, dragging a point.
 import { store } from './store.js';
-import { R_K, MIN_MSGS, BADGE_R, NOTE_R, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_MIN_R, MODE_CLS, MODE_LONG, ARROWS } from './constants.js';
+import { R_K, MIN_MSGS, BADGE_R, NOTE_R, REPLY_R, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_MIN_R, MODE_CLS, MODE_LONG, ARROWS } from './constants.js';
 import { el, toast } from './dom.js';
 import { fillLinkTargets, renderCardHead } from './card.js';
 import { renderNotice } from './header.js';
@@ -41,8 +41,9 @@ export function build() {
     el('circle', { 'class': 'sel-ring', r: (t.r + 6).toFixed(1) }, g);
     el('circle', { 'class': 'back', r: t.r.toFixed(1) }, g);
     el('circle', { 'class': 'dot', r: t.r.toFixed(1) }, g);
-    const a = Math.PI * 0.75;
-    el('circle', { 'class': 'live', r: '4.5', cx: (Math.cos(a) * (t.r + 1)).toFixed(1), cy: (Math.sin(a) * (t.r + 1)).toFixed(1) }, g);
+    const a = Math.PI * 0.75, lx = (Math.cos(a) * (t.r + 1)).toFixed(1), ly = (Math.sin(a) * (t.r + 1)).toFixed(1);
+    el('circle', { 'class': 'live', r: '4.5', cx: lx, cy: ly }, g);
+    el('circle', { 'class': 'reply', r: String(REPLY_R), cx: lx, cy: ly }, g);   // after "live", so it covers it
     const mx = t.r * 0.72, my = t.r * 0.72;
     el('rect', { 'class': 'mail', x: (mx - NOTE_R * 0.7).toFixed(1), y: (my - NOTE_R * 0.7).toFixed(1), width: (NOTE_R * 1.4).toFixed(1), height: (NOTE_R * 1.4).toFixed(1),
       transform: 'rotate(45 ' + mx.toFixed(1) + ' ' + my.toFixed(1) + ')' }, g);
@@ -121,8 +122,12 @@ export function render() {
     n.badgeText.textContent = String(openDebts);
     n.badge.classList.toggle('is-zero', !openDebts);
     n.g.classList.toggle('has-mail', !!n.unread);
+    n.g.classList.toggle('has-reply', !!n.replied);
+    n.g.classList.toggle('is-working', !!n.working);
     const mt = n.g.querySelector('title');
-    mt.textContent = n.name + ' (open debts: ' + openDebts + (n.unread ? ', unread notes: ' + n.unread : '') + ')';
+    mt.textContent = n.name + ' (open debts: ' + openDebts + (n.unread ? ', unread notes: ' + n.unread : '') +
+      (n.working ? ', the agent is working' : '') +
+      (n.replied ? ', the agent answered' + (n.replied_at ? ' at ' + n.replied_at.slice(11, 16) : '') + ', not read yet' : '') + ')';
     n.tag.textContent = n.id === live.launching ? 'starting…' : (q.indexOf(n.id) >= 0 ? 'queued' : '');
   });
   renderHints(t);

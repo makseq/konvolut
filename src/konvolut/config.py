@@ -12,7 +12,8 @@ It holds:
                 migrations.json (what each import of an old session did)
   migrate/      work folders of `konvolut migrate` (see migrate.py)
   run/          logs, pid files, the kitty socket, the browser profile, start-up texts and
-                settings of topic sessions, what each session has already been told
+                settings of topic sessions, what each session has already been told, and
+                when each session last got a message from the owner and last finished answering
 
 Environment (overrides config.json):
   KONVOLUT_PORT          port of the map server
@@ -77,6 +78,7 @@ class Instance:
         self.delivered_dir = os.path.join(self.run_dir, 'delivered')
         self.startup_dir = os.path.join(self.run_dir, 'startup')
         self.settings_dir = os.path.join(self.run_dir, 'settings')
+        self.activity_dir = os.path.join(self.run_dir, 'activity')
         self.hook_log = os.path.join(self.run_dir, 'hook-errors.log')
         self.sock = env.get('KONVOLUT_SOCK') or os.path.join(self.run_dir, 'kitty.sock')
         self.web_dir = WEB_DIR

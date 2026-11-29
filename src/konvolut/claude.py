@@ -78,6 +78,10 @@ def settings_obj(inst, tid):
                                          'timeout': 10}]}],
             'UserPromptSubmit': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-prompt', tid),
                                              'timeout': 5}]}],
+            # the end of the agent's answer, for the map; StopFailure: the turn ended on an API error
+            'Stop': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-stop', tid), 'timeout': 5}]}],
+            'StopFailure': [{'hooks': [{'type': 'command', 'command': hook_command(inst, 'hook-stop', tid),
+                                        'timeout': 5}]}],
         },
         'permissions': {'allow': allow},
     }

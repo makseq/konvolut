@@ -5,7 +5,8 @@ disk, so a card changed by a session command or by hand shows up on the canvas w
 It listens on 127.0.0.1 only and accepts POST bodies only as application/json, so a plain
 cross-site form cannot switch tabs or change the cards.
 
-GET  /api/state           the map, live numbers per topic and the launcher state
+GET  /api/state           the map, live numbers per topic (also: is its agent working, has it answered
+                          since the owner last looked) and the launcher state
 GET  /api/card?id=        the card of one topic, with "new" marks
 GET  /api/history?id=     imported past messages and the topic's own session
 POST /api/focus           {id, source}            make a topic current (start its session if needed)
@@ -22,6 +23,7 @@ POST /api/note/debt       {id, key}
 POST /api/ui              {action: "new_topic"}   ask the page to open the new-topic form
 GET  /, /<file>           the files of the web folder
 """
+import datetime
 import errno
 import json
 import os
@@ -30,7 +32,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import cards, claude
+from . import cards, claude, context, sessions
 from .errors import KonvolutError
 from .history import TopicHistory
 from .launcher import Launcher
@@ -67,7 +69,9 @@ class App:
         self.terminal = terminal if terminal is not None else KittyTerminal(inst.kitten, inst.sock)
         self.history = TopicHistory(inst)
         self._cards = {}
-        self.visits = Visits(inst.visits_path, self.fingerprints, lambda tid: self.map.topics().get(tid))
+        self._interrupts = {}
+        self.visits = Visits(inst.visits_path, self.fingerprints, lambda tid: self.map.topics().get(tid),
+                             lambda tid: context.activity_time(inst, tid, 'stop'))
         self.launcher = Launcher(inst, self.map, self.terminal, lambda t: claude.topic_command(inst, t),
                                  self.visits.commit)
 
@@ -130,6 +134,31 @@ class App:
 
     # ---------- the whole map ----------
 
+    def interrupted_at(self, t):
+        """When the owner last stopped the topic's agent with Esc (no hook tells), re-read when its session
+        file changed."""
+        path = sessions.session_path(self.inst.session_dir(), t['session'])
+        sig = file_sig(path)
+        c = self._interrupts.get(path)
+        if not c or c[0] != sig:
+            c = self._interrupts[path] = (sig, sessions.interrupted_at(path) if sig else None)
+        return c[1]
+
+    def agent(self, t, is_open, current):
+        """The topic's agent as the map shows it: working on the owner's message, and an answer the owner
+        has not looked at yet (one that came after he last left the topic)."""
+        prompt = context.activity_time(self.inst, t['id'], 'prompt')
+        stop = context.activity_time(self.inst, t['id'], 'stop')
+        working = is_open and prompt is not None and (stop is None or prompt > stop)
+        if working:
+            esc = self.interrupted_at(t)
+            working = esc is None or esc <= prompt
+        seen = self.visits.reply_seen(t['id'])
+        return {'working': working,
+                'replied': t['id'] != current and stop is not None and (seen is None or stop > seen),
+                'replied_at': (datetime.datetime.fromtimestamp(stop).strftime('%Y-%m-%dT%H:%M:%S')
+                               if stop is not None else None)}
+
     def history_count(self, tid):
         t = self.map.topics().get(tid)
         return self.history.count(t) if t else 0
@@ -152,7 +181,7 @@ class App:
                 tlist.append({'id': t['id'], 'label': t['label'], 'name': t['name'], 'family': t['family'],
                               'x': t['x'], 'y': t['y'], 'msg_count': t.get('msg_count') or 0,
                               'neighbours': nb.get(t['id'], {}), 'open': s['open'], 'unread': s['unread'],
-                              'card': sig})
+                              'card': sig, **self.agent(t, t['id'] in open_ids, L.current)})
             return {'version': version, 'default': st['default'], 'canvas': st['canvas'],
                     'families': st['families'], 'modes': MODES, 'topics': tlist, 'links': st['links'],
                     'current': L.current, 'history_count': self.history_count(L.current), 'open': open_ids,

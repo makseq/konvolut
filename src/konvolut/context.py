@@ -8,10 +8,15 @@
                       nothing at all when nothing changed
 
 What a session has already been told is kept in run/delivered/<topic id>.json.
+
+The hooks also leave two time marks for the map (run/activity/<topic id>.prompt and .stop, epoch
+seconds): when the owner last sent the session a message (UserPromptSubmit) and when the agent last
+finished answering (Stop, or StopFailure when the turn ended on an API error).
 """
 import datetime
 import json
 import os
+import re
 import sys
 import time
 
@@ -353,28 +358,63 @@ def startup_text(inst, t):
     ])
 
 
+# ---------- time marks for the map ----------
+
+def activity_path(inst, tid, kind):
+    return os.path.join(inst.activity_dir, '%s.%s' % (tid, kind))
+
+
+def record_activity(inst, tid, kind):
+    """kind 'prompt': the owner has sent a message; 'stop': the agent has finished its answer. The id becomes
+    a file name, so anything that is not a topic id writes nothing."""
+    if re.fullmatch(r'[a-z0-9_]+', tid or ''):
+        atomic_write(activity_path(inst, tid, kind), repr(time.time()))
+
+
+def activity_time(inst, tid, kind):
+    """Epoch seconds of the last such mark, or None."""
+    try:
+        with open(activity_path(inst, tid, kind), encoding='utf-8') as f:
+            return float(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
 # ---------- hooks ----------
 
+def _log_hook_error(inst, kind, tid, e):
+    try:
+        if inst is not None:
+            os.makedirs(inst.run_dir, exist_ok=True)
+            with open(inst.hook_log, 'a', encoding='utf-8') as f:
+                f.write('%s %s %s: %r\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), kind, tid, e))
+    except BaseException:   # noqa: BLE001
+        pass
+
+
 def run_hook(make_instance, kind, tid):
-    """Never fails the session: any problem means no output and exit code 0."""
+    """Never fails the session: any problem means no output and exit code 0. hook-stop prints nothing at
+    all: output or exit code 2 of a Stop hook would keep the agent working."""
     inst = None
     try:
         inst = make_instance()
+        if kind in ('hook-prompt', 'hook-stop'):
+            # first and on its own: the map's mark and the session's text must not take each other down
+            try:
+                record_activity(inst, tid, 'prompt' if kind == 'hook-prompt' else 'stop')
+            except Exception as e:   # noqa: BLE001
+                _log_hook_error(inst, kind, tid, e)
         if kind == 'hook-start':
             text, now = session_start_text(inst, tid)
-        else:
+        elif kind == 'hook-prompt':
             text, now = prompt_delta_text(inst, tid)
+        else:
+            text, now = '', None
         if text:
             sys.stdout.buffer.write(text.encode('utf-8'))
             sys.stdout.flush()
         if now is not None:        # saved after the output, so a failed write is delivered again next time
             save_delivered(inst, tid, now)
     except BaseException as e:   # noqa: BLE001 - a hook must never break the prompt
-        try:
-            if inst is not None:
-                os.makedirs(inst.run_dir, exist_ok=True)
-                with open(inst.hook_log, 'a', encoding='utf-8') as f:
-                    f.write('%s %s %s: %r\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), kind, tid, e))
-        except BaseException:   # noqa: BLE001
-            pass
+        _log_hook_error(inst, kind, tid, e)
     os._exit(0)
