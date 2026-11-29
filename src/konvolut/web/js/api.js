@@ -4,7 +4,8 @@
 //  - moves and focus changes (post) go one at a time, in order; while any is pending, poll answers are
 //    not applied, unless the poll was forced (poll(true) after creating a topic)
 //  - while a point is being dragged only the live numbers of poll answers are applied; the drawn topics are
-//    rebuilt and the current topic is taken from the server after the drag
+//    rebuilt after the drag, and the current topic is taken from the server after the drag or, while the
+//    press has not moved the point yet, at once
 //  - focus is optimistic: a clicked point is current at once, the server's answer may correct it
 //  - the drawn topics are rebuilt only when the map version changes; otherwise only their live numbers change
 //  - a card or history answer is applied only for the current topic and only if no newer request was sent;
@@ -143,10 +144,17 @@ function handleUi(ui) {
 function apply(st) {
   // While a point is dragged, the live numbers are still applied (work, questions, replies, debts, open
   // sessions, the card's version): a drag whose button release never reached the page would otherwise keep
-  // every mark as it was at the press. The map version and the current topic stay as they were, so the drawn
-  // topics are not rebuilt under the dragged point and the view does not slide away from it; the first poll
-  // after the drag brings both.
-  if (store.dragging) st = Object.assign({}, st, { version: store.version, current: store.cur });
+  // every mark as it was at the press. The map version stays as it was, so the drawn topics are not rebuilt
+  // under the pressed point; the first poll after the drag brings it. Once the point has moved, the current
+  // topic stays too, so the view does not slide away from it, and the conversation count with it (the server
+  // counts its own current topic). Before the point moves the press is still a click to be, and the current
+  // topic follows the server (if it is drawn), so a press whose release was lost does not keep the old one.
+  const d = store.dragging;
+  if (d) {
+    const cur = !d.moved && store.byId[st.current] ? st.current : store.cur;
+    st = Object.assign({}, st, { version: store.version, current: cur,
+      history_count: cur === st.current ? st.history_count : store.live.history_count });
+  }
   const oldServer = st.version === undefined;
   const rebuilt = !store.live || st.version !== store.version;
   let byId = store.byId, topics;
