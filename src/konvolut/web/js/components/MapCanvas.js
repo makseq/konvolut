@@ -220,6 +220,9 @@ export function MapCanvas() {
   function dragMove(e) {
     const d = store.dragging;
     if (!d || e.pointerId !== d.id) return;
+    // no button held: the press ended where the page did not see its release (another window, a menu, a
+    // terminal frame); the drag is cancelled instead of the point sticking to the cursor
+    if (!e.buttons) { endDrag(e); return; }
     if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 5) return;
     d.moved = true;
     const t = d.t, p = svgPoint(e), c = store.live.canvas;
@@ -241,6 +244,8 @@ export function MapCanvas() {
   }
 
   function onPointerMove(e) { panMove(e); dragMove(e); }
+  // a release ends a drag; a cancel, or the browser no longer sending the press to the point (its release was
+  // lost: Chrome notices on the next move over the page), cancels it
   function onPointerEnd(e) { endPan(e); endDrag(e); }
 
   function onClickCapture(e) {                 // no topic switch from a click while Space is held or after a pan
@@ -278,7 +283,7 @@ export function MapCanvas() {
       onPointerOver=${function () { overMap = true; }} onPointerLeave=${function () { overMap = false; }}>
     <svg id="map" role="group" aria-label="Topic map" className=${svgCls || undefined} ref=${svgRef}
         onPointerDownCapture=${onPointerDownCapture} onPointerMove=${onPointerMove} onPointerUp=${onPointerEnd}
-        onPointerCancel=${onPointerEnd} onLostPointerCapture=${endPan} onClickCapture=${onClickCapture} onDblClick=${onDblClick}>
+        onPointerCancel=${onPointerEnd} onLostPointerCapture=${onPointerEnd} onClickCapture=${onClickCapture} onDblClick=${onDblClick}>
       <defs>
         <marker id="arr-out" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path className="arr-out" d="M0,1 L10,5 L0,9 Z" /></marker>
         <marker id="arr-in" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path className="arr-in" d="M0,1 L10,5 L0,9 Z" /></marker>

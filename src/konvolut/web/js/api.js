@@ -3,7 +3,8 @@
 // Ordering rules (the page depends on them):
 //  - moves and focus changes (post) go one at a time, in order; while any is pending, poll answers are
 //    not applied, unless the poll was forced (poll(true) after creating a topic)
-//  - poll answers are not applied while a point is being dragged
+//  - while a point is being dragged only the live numbers of poll answers are applied; the drawn topics are
+//    rebuilt and the current topic is taken from the server after the drag
 //  - focus is optimistic: a clicked point is current at once, the server's answer may correct it
 //  - the drawn topics are rebuilt only when the map version changes; otherwise only their live numbers change
 //  - a card or history answer is applied only for the current topic and only if no newer request was sent;
@@ -140,7 +141,12 @@ function handleUi(ui) {
 }
 
 function apply(st) {
-  if (store.dragging) return;
+  // While a point is dragged, the live numbers are still applied (work, questions, replies, debts, open
+  // sessions, the card's version): a drag whose button release never reached the page would otherwise keep
+  // every mark as it was at the press. The map version and the current topic stay as they were, so the drawn
+  // topics are not rebuilt under the dragged point and the view does not slide away from it; the first poll
+  // after the drag brings both.
+  if (store.dragging) st = Object.assign({}, st, { version: store.version, current: store.cur });
   const oldServer = st.version === undefined;
   const rebuilt = !store.live || st.version !== store.version;
   let byId = store.byId, topics;
