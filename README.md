@@ -5,8 +5,11 @@ into topics: every topic gets its own Claude Code session and its own card, and 
 as dots on a canvas. The name is borrowed from Walter Benjamin's Arcades Project, where notes
 and excerpts are sorted by theme into bundles, each of them a *Konvolut*.
 
-- On the left, a dedicated terminal window: one tab per topic, each running its own session.
+- On the left, the terminal of the current topic, running its own session. Every topic keeps its
+  session; switching topics switches the terminal.
 - On the right, the canvas: the dots of the topics on top, the card of the current topic below.
+- Both sit in one browser window (the terminal is served by ttyd from tmux). A dedicated kitty
+  window with one tab per topic is the alternative (see "Choosing the terminal").
 - A card holds the topic's **conclusions**, its **debts** (what is left open) and an **inbox**
   of notes from other topics. Sessions write to their card with short commands; you can mark
   debts on the canvas or edit the card file by hand.
@@ -29,12 +32,18 @@ output: long lists show their latest items and point to the card file.
 
 ## Requirements
 
-- Linux, Python 3.10 or newer (standard library only, nothing to install)
-- [kitty](https://sw.kovidgoyal.net/kitty/) (the terminal; driven through its remote control)
-- Google Chrome for the canvas window (Firefox is used if Chrome is missing; otherwise open
-  the printed address yourself)
+- Linux, Python 3.10 or newer (standard library only, nothing to install). Not tested on macOS:
+  a few macOS variants are there (where Chrome is, `open`, `lsof`), but nobody has run it there yet.
+- [tmux](https://github.com/tmux/tmux) 3.2 or newer and [ttyd](https://github.com/tsl0922/ttyd) for the
+  terminal in the map window (the default): `sudo apt install tmux ttyd`, or `brew install tmux ttyd`,
+  or a ttyd binary from its [releases page](https://github.com/tsl0922/ttyd/releases).
+  `konvolut start` says what is missing.
+- a browser: Google Chrome (opened as an app window with a profile of its own), else Firefox, else
+  the system's default browser; otherwise open the printed address yourself
 - [Claude Code](https://docs.claude.com/en/docs/claude-code) (the `claude` command)
-- optional: the i3 window manager (terminal and canvas then open side by side on a free workspace)
+- only for the kitty terminal: [kitty](https://sw.kovidgoyal.net/kitty/) (driven through its remote
+  control), and optionally the i3 window manager (terminal and canvas then open side by side on a
+  free workspace)
 
 **Honest warning.** To show what you wrote in a topic's own session on the canvas, to notice that you
 stopped an agent with Esc (Claude Code runs no hook for that), to tell when you have answered an agent's
@@ -60,17 +69,19 @@ cd /path/to/your/project          # topic sessions run here
 
 The first start creates a map with one topic in the home folder (`~/.local/share/konvolut`, or
 `--home PATH`, or `$KONVOLUT_HOME`) and records the current folder as the project folder of the
-sessions. `konvolut stop` closes the terminal window, the canvas window and the server; the
-sessions continue where they were the next time you open a topic.
+sessions. `konvolut stop` closes the window, the terminal and the server and ends the sessions; they
+continue where they were the next time you open a topic. Closing only the browser window keeps the
+sessions running: `konvolut start` opens the window again.
 
 ## Commands
 
 ```
 konvolut [--home PATH] init [--workdir PATH]   create a map (start does it too)
-konvolut start | stop | status                 server, terminal window and canvas window
+konvolut start | stop | status                 server, terminal and the map window
 konvolut move left|right|up|down               go to the neighbouring topic
 konvolut focus TOPIC_ID                        make a topic current
 konvolut new-form                              open the new-topic form on the canvas
+konvolut focus-map                             give the keyboard to the map (terminal in the map window)
 konvolut print-command TOPIC_ID                the claude command a topic tab runs
 ```
 
@@ -111,7 +122,8 @@ and the topics it sees everything in; in your own shell (no `$TOPIC_ID`) every t
 Keys: on the canvas the arrow keys move between topics, N opens the new-topic form; in the
 terminal Ctrl+Alt+arrows and Ctrl+Alt+N do the same. Shortcuts follow the physical keys, so they
 also work in a non-Latin keyboard layout. Holding Shift on the canvas shows, next to each neighbouring
-topic, the arrow key that leads to it; the arrow keys still move while Shift is held.
+topic, the arrow key that leads to it; the arrow keys still move while Shift is held. With the terminal in the map window, Ctrl+Alt+Space moves
+the keyboard between the terminal and the map (both ways), and M hides or shows the map side.
 On the canvas the mouse wheel zooms, and pressing on an empty spot and dragging moves the map; with
 Space held, dragging moves the map from anywhere, also from a dot (which then stays in place). A double
 click on an empty spot, the 0 key or "Reset view" brings back the automatic view.
@@ -121,15 +133,15 @@ Marks on a topic's dot show what its agent is doing.
   dot, two at a time, each fading in at the dot's edge and out again as it grows (if your system asks for
   reduced motion, the dot gets a dashed rim instead). They stop when the agent has finished its answer,
   when the answer ended on an error, when you stopped the agent with Esc, or while it waits for you (next
-  point), and a session that is started or resumed (for example after its tab was closed in the middle of
-  an answer) does not pulse until you write to it.
+  point), and a session that is started or resumed (for example after it was closed in the middle of an
+  answer) does not pulse until you write to it.
 - When the agent asks you something (a question, a plan to approve, or a permission it needs), a red dot
-  with a white "?" sits at the lower left of the circle. It is not shown on the current topic, whose tab
-  shows the question, and comes back if you leave the topic without answering. It goes when you have
-  answered a question or a plan, when you pressed Esc or wrote a new message, when the turn ended, or when
-  the tab was closed. A permission you give leaves no trace of its own in the session's file: its "?" goes
-  only when the allowed command has finished (so it stays while a long command runs), or at once when you
-  refused it. A permission a helper agent (a subagent) asks for is not in the main session's file at all:
+  with a white "?" sits at the lower left of the circle. It is not shown on the current topic, whose
+  terminal shows the question, and comes back if you leave the topic without answering. It goes when you
+  have answered a question or a plan, when you pressed Esc or wrote a new message, when the turn ended, or
+  when the session was closed. A permission you give leaves no trace of its own in the session's file: its
+  "?" goes only when the allowed command has finished (so it stays while a long command runs), or at once
+  when you refused it. A permission a helper agent (a subagent) asks for is not in the main session's file at all:
   that "?" stays until the turn ends or you write again. A helper that runs in the background cannot ask
   you: Claude Code refuses such a call by itself, but the "?" shows all the same, until the turn ends or
   you write again.
@@ -139,14 +151,86 @@ Marks on a topic's dot show what its agent is doing.
   date if it was not today).
 - While background tasks of the session run (commands, monitors, agents, workflows or tool calls it moved
   to the background), their number is written on the dot ("9+" above nine), and the rings spread out too,
-  also when the agent itself has finished its answer. Only tasks started since the session's tab was last
-  opened count: none survives its Claude Code process.
+  also when the agent itself has finished its answer. Only tasks started since the session was last
+  started count: none survives its Claude Code process.
 
-Hovering a dot also says whether its topic's tab is open. Sessions opened before this version show none of
-these marks: they get the hooks behind them when their tab is opened again.
+Hovering a dot also says whether its topic's session is open (its tab, with the kitty terminal). Sessions
+opened before this version show none of these marks: they get the hooks behind them when they are started
+again.
 
 New sessions start one at a time, in the order you open their topics, and a session starts only
 for a topic you stay on: walking past topics with the arrow keys starts nothing.
+
+## Choosing the terminal
+
+`"terminal"` in `config.json` (or `$KONVOLUT_TERMINAL`) says where the topic sessions run:
+
+- `"embedded"` (the default): every topic session is a tmux session on a tmux server of the map's own
+  (a socket in `run/`). One ttyd process serves them to the map window; the window shows the current
+  topic's terminal on the left and the map and card on the right.
+- `"kitty"`: a dedicated kitty window with one tab per topic next to a browser window with the canvas,
+  arranged by i3 when it runs.
+
+Change it while the map is stopped (`konvolut stop`, edit, `konvolut start`): `konvolut start` refuses
+while the terminal of the other kind still runs, as its sessions would otherwise run twice.
+
+**The map window with the terminal.** The terminal takes the full height on the left; header, map,
+card and conversation panel are on the right. Drag the bar between them to change the widths, and
+"Hide map" (or M) gives the terminal the whole window; the bar then shows a button that brings the map
+back. Both are remembered by the browser.
+
+- Clicking a dot or using the arrow keys on the map keeps the keyboard on the map.
+- Ctrl+Alt+arrows in the terminal switch topics and keep the keyboard in the terminal: it goes into
+  the new topic's terminal.
+- Ctrl+Alt+N in the terminal opens the new-topic form with the keyboard in its name field; when the
+  form closes, the keyboard goes back to the terminal.
+- Ctrl+Alt+Space moves the keyboard from the terminal to the map (showing the map if it was hidden)
+  and from the map to the terminal.
+- When the current topic has no session yet, the terminal side says so; click its dot to start it.
+
+Each topic's terminal is loaded once and kept, so switching topics on the map is instant. When the
+keyboard has to go into a terminal that is already loaded (Ctrl+Alt+arrows, Ctrl+Alt+Space, closing the
+form), that terminal is loaded again, which takes a fraction of a second and loses nothing (tmux keeps
+the screen): the browser does not let the map page put the keyboard back into a terminal that lost it.
+Keys typed in the terminal never reach the map page, so the terminal's own keys are tmux key bindings
+that call `konvolut move`, `konvolut new-form` and `konvolut focus-map`; tmux's own prefix key
+(Ctrl+B) is turned off, so it reaches the program in the terminal. A new session waits up to five
+seconds for its terminal to appear in the window before Claude Code starts, so that it starts at the
+right size and draws its first screen once.
+
+The mouse in the terminal belongs to tmux, so that the wheel scrolls a session's history. Text selected
+with the mouse (a drag, a double click for a word, a triple click for a line) is copied to the system
+clipboard when the button is released, and the highlight goes away. tmux hands the text to a clipboard
+program found when the map starts: `pbcopy` on macOS (part of the system), `xclip` or `xsel` on Linux
+with X11, `wl-copy` on Linux with Wayland. On Linux without any of them, hold Shift while selecting: the
+browser then selects by itself and copies what it shows. Ctrl+Shift+V pastes (Cmd+V on a Mac); the right
+button opens the browser's own menu.
+
+**Access protection.** A terminal in a web page means: whoever can talk to ttyd and get a session
+can run commands as you. What protects it:
+
+- ttyd and the map server listen on 127.0.0.1 only: other computers cannot connect.
+- Every terminal address carries a random token that `konvolut start` makes for each run of ttyd and
+  keeps in `run/terminal.token` (readable by you only). ttyd runs `konvolut term-attach TOPIC TOKEN`
+  for each terminal; it refuses unless the token matches and the topic has a session, and then attaches
+  to exactly that topic's tmux session.
+- The map page gets the token only from the map server, which refuses requests addressed to another
+  host name or sent by a page of another site. This is what stops DNS rebinding (a web page of another
+  site that makes its host name point to 127.0.0.1): ttyd's own origin check compares the page's host
+  with the host it was asked for, which match in that attack, so without the token such a page could
+  open a terminal.
+- The map server forbids other pages to show the map in a frame of their own (X-Frame-Options and
+  Content-Security-Policy headers): a page of another site could otherwise hide the map, with its
+  terminal, under its own text and take the keys you type there.
+
+What it does not protect against: other programs and other users on the same computer. They can
+connect to 127.0.0.1 like the browser does, ask the map server for the token and open a terminal (the
+map server itself has never had a password). Browser extensions that can read pages on 127.0.0.1 can
+see the token too. The token is also visible for a moment in the process list while a terminal
+connects, and ttyd's page writes it to the browser console of each frame. A page that reaches ttyd
+through DNS rebinding cannot open a terminal, but ttyd sends it a window title before the token is
+checked, and that title names the computer and the path of the konvolut program. Use the embedded
+terminal on a computer that only you use, or choose kitty.
 
 ## Migrating an old session
 
@@ -257,10 +341,18 @@ it in one step, so your edits and the sessions' edits do not overwrite each othe
 | `claude_session_dir` | derived from `workdir` | this project's session folder, if it cannot be derived |
 | `port` | 8765 | port of the map server (127.0.0.1 only) |
 | `dwell` | 1.2 | seconds you stay on a topic before its session starts |
-| `claude`, `kitty`, `kitten` | found on `PATH` | paths of the programs |
+| `terminal` | `"embedded"` | `"embedded"` (tmux and ttyd, in the map window) or `"kitty"` |
+| `terminal_port` | `port` + 1 | port of ttyd (127.0.0.1 only) |
+| `terminal_options` | see below | options of the terminal in the window, merged over the defaults |
+| `claude`, `tmux`, `ttyd`, `kitty`, `kitten` | found on `PATH` | paths of the programs |
 
-Environment: `KONVOLUT_HOME`, `KONVOLUT_PORT`, `KONVOLUT_DWELL`, `KONVOLUT_SOCK` (kitty socket),
-`KONVOLUT_KEEP_WORKSPACE=1` (i3: stay on the current workspace).
+`terminal_options` are ttyd's client options (xterm.js options and a few of ttyd's own); the defaults
+are `{"fontSize": 15, "fontFamily": "JetBrains Mono, DejaVu Sans Mono, Menlo, Consolas, monospace",
+"disableLeaveAlert": true, "scrollback": 20000}`.
+
+Environment: `KONVOLUT_HOME`, `KONVOLUT_PORT`, `KONVOLUT_DWELL`, `KONVOLUT_TERMINAL`,
+`KONVOLUT_TERMINAL_PORT`, `KONVOLUT_SOCK` (kitty socket), `KONVOLUT_KEEP_WORKSPACE=1` (i3: stay on
+the current workspace).
 Test mode: `KONVOLUT_CMD='printf "%s\n" "$@"; sleep 100000' konvolut start` runs this shell
 command in the topic tabs instead of Claude (the would-be claude command line comes as `"$@"`).
 
@@ -281,33 +373,38 @@ src/konvolut/
   commands.py           the session commands
   reader.py             konvolut read: a topic's own conversation and its helpers, page by page
   visits.py             what is "new" since your last visit of a topic
-  terminal.py           terminal interface and its kitty implementation
+  terminal.py           terminal interface: tmux sessions (the terminal in the map window) and kitty;
+                        the access check of `konvolut term-attach`
   launcher.py           switching topics, start queue
   server.py             HTTP API and static files
   desktop.py, cli.py    start / stop / status, the command line
-  web/                  the canvas page: plain HTML, CSS and JavaScript modules, no build step,
+  web/                  the canvas page: Preact function components written with htm (no build step),
                         nothing loaded from the internet
     index.html, style.css
-    js/main.js          entry point: loads the modules, polls the server
+    vendor/             Preact and htm as published (see its README.md); only js/lib.js imports them
+    js/main.js          entry point: draws the page, polls the server
+    js/lib.js           the libraries for the components
+    js/store.js         the state the components are drawn from
     js/api.js           polling the map state and applying it; sending changes
     js/view.js          zoom, pan and the automatic view
-    js/canvas.js        topic points, links, arrow-key caps, dragging a point
-    js/card.js          the card of the current topic
-    js/history.js       the conversation panel
-    js/new-topic.js     the new-topic form
     js/keys.js          keyboard (shortcuts follow the physical keys)
-    js/header.js, dom.js, dates.js, store.js, constants.js   small shared parts
+    js/dates.js, constants.js   small shared parts
+    js/components/      App, Header (with the message bar), MapCanvas (+ Legend), Card, HistoryPanel,
+                        NewTopicDialog, Toast, and TerminalPane: the terminal in the map window (a frame
+                        per topic, the divider, hiding the map)
 .claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
-tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, browser or network)
+tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, ttyd, browser or network;
+                        the tests that need tmux skip themselves without it)
 ```
 
 The home folder holds `config.json`, `state.json` (topics, places, links, session ids),
 `cards/`, optional `history/` (an earlier conversation of a topic as one file the session may
 search), `data/visits.json`, optional `data/past_messages.json` (imported earlier messages for the
 conversation panel), optional `data/migrations.json` (what each import did) and `migrate/` (work
-folders of imports), and `run/` (logs, pid files, socket, browser profile, session settings, and
-`activity/`: when each session last got a message from you, when its agent last finished answering, when it
-last asked you something, and when its Claude Code process started).
+folders of imports), and `run/` (logs, pid files, sockets, the tmux configuration, the terminal's
+access token, browser profile, session settings, and `activity/`: when each session last got a message
+from you, when its agent last finished answering, when it last asked you something, and when its Claude
+Code process started).
 
 ## License
 

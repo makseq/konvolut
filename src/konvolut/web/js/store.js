@@ -10,6 +10,8 @@ export const store = {
   byId: {},          // topic id -> drawn topic
   cur: null,         // current topic id
   oldServer: false,  // the server is older than this page (its state has no version)
+  embedded: false,   // the terminal is in the map window (the state's "term" says so): the terminal pane shows
+  mapHidden: false,  // with the terminal in the window: the map side is hidden, the terminal takes the window
   serverDown: false, // the last poll got no answer
   card: null,        // the card on screen: the last /api/card answer or card-change answer applied
   cardMsg: null,     // a message line above the card (null: none; '' shows an empty line, as before)

@@ -11,13 +11,14 @@
 //  - a card or history answer is applied only for the current topic and only if no newer request was sent;
 //    the card is reloaded when the current topic changes, the map is rebuilt, the topic's card file changed,
 //    after every move or focus answer and after link changes
-//  - a request of the terminal (Ctrl+Alt+N) is handled once per number
+//  - a request of the terminal (Ctrl+Alt+N, Ctrl+Alt+Space) is handled once per number
 import { store, setState } from './store.js';
 import { R_K, MIN_MSGS } from './constants.js';
 import { askView } from './view.js';
 import { toast } from './components/Toast.js';
 import { rememberFocus } from './components/Card.js';
 import { openNew } from './components/NewTopicDialog.js';
+import { focusMap } from './components/TerminalPane.js';
 
 const NO_SERVER = 'The map server is not responding';
 let queue = Promise.resolve();
@@ -73,6 +74,11 @@ export function focusTopic(id) {
 export function moveTo(next, dir) {
   setCur(next);
   post('/api/move', { dir: dir, source: 'canvas' });
+}
+
+// Ctrl+Alt+arrow on the terminal side while the topic has no frame: the move the terminal's own key makes
+export function moveFromTerminal(dir) {
+  post('/api/move', { dir: dir, source: 'terminal' });
 }
 
 /* ---------- the card ---------- */
@@ -131,13 +137,14 @@ export function loadHistory() {
 
 /* ---------- the map state ---------- */
 
-// a request from the terminal (Ctrl+Alt+N) comes with the state
+// a request from the terminal (Ctrl+Alt+N, Ctrl+Alt+Space) comes with the state
 function handleUi(ui) {
   if (!ui) return;
   if (uiSeen === null) { uiSeen = ui.n; return; }      // a request made before this page loaded is not replayed
   if (ui.n !== uiSeen) {
     uiSeen = ui.n;
     if (ui.action === 'new_topic' && ui.age < 15) openNew();
+    else if (ui.action === 'focus_map' && ui.age < 15 && !store.newOpen) focusMap();   // not under the open dialog
   }
 }
 
@@ -177,7 +184,8 @@ function apply(st) {
     topics = st.topics.map(function (t) { return byId[t.id]; }).filter(Boolean);
   }
   const curChanged = st.current !== store.cur;
-  setState({ live: st, version: st.version, topics: topics, byId: byId, cur: st.current, oldServer: oldServer, serverDown: false });
+  setState({ live: st, version: st.version, topics: topics, byId: byId, cur: st.current, oldServer: oldServer, serverDown: false,
+    embedded: !!st.term && st.term.kind === 'embedded' });
   if (rebuilt || curChanged) askView(!rebuilt, curChanged, rebuilt);
   const t = byId[st.current];
   if (t && (oldServer ? rebuilt : (rebuilt || curChanged || cardOutdated(t)))) loadCard();

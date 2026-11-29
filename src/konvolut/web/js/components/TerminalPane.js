@@ -1,0 +1,318 @@
+// The terminal in the map window: the current topic's session on the left of the map, in a frame
+// served by ttyd (another port, so another origin: the page never sees the keys typed inside it;
+// the terminal's own keys go through tmux and the server). One frame per topic, made when the topic is
+// current and has a session; frames stay loaded, hidden under the current one, so switching is instant.
+// With a kitty terminal nothing of this is drawn and the page is the map alone.
+//
+// The keyboard: the page can focus a frame but not the terminal inside it, and the browser takes the
+// focus away from that terminal whenever the keyboard leaves its frame. A terminal page takes the
+// keyboard by itself when it connects, so a frame the keyboard has to go into is loaded again (tmux keeps
+// the screen, nothing is lost). One rule decides whether a frame that took the keyboard may keep it:
+// `outside` is the element of the page that has the keyboard (null while the terminal side has it), and
+// a frame whose page is loading or has just loaded gives the keyboard back to `outside` when there is
+// one. What the page cannot see is a press of the mouse inside a frame: a frame that takes the keyboard
+// when it is not connecting was pressed into, and keeps it.
+//
+// The frames and the re-renders: a frame that is moved in the page, made anew or given its address again
+// reloads (its terminal connects again and the keyboard is lost), and the page re-renders on every poll.
+// So Preact draws only the fixed parts (the pane, its line of text, an empty box for the frames, the
+// divider) and never a frame: sync() makes, shows, hides and removes the frames inside that box, which
+// Preact draws without children and so never looks into. sync() runs after every render and changes
+// nothing while what it reads stays the same: the current topic, the open sessions, the token, where the
+// keyboard is, and the wait for a new topic's frame.
+import { html, useEffect, useLayoutEffect } from '../lib.js';
+import { store, setState } from '../store.js';
+
+const SPLIT_KEY = 'konvolut.split', HIDDEN_KEY = 'konvolut.mapHidden';
+const paneRef = { current: null }, msgRef = { current: null }, boxRef = { current: null };
+const frames = new Map();   // topic id -> its frame (a Map: a topic may be called "constructor")
+let token = null;           // the access token the frames were made with
+let restored = false;       // the saved width and hidden map were applied (with the first embedded state)
+const loads = new Map();    // frame -> {at, loaded}: its page started loading at `at` and told it had loaded at
+                            // `loaded` (0: not yet); its terminal takes the keyboard by itself when it connects
+const LOAD_MAX = 10000;     // a page that has not loaded after this long is not waited for any more
+const LOAD_GRACE = 1500;    // a terminal connects well within this after its page has loaded
+let outside = null;         // the element of the page (outside the pane) that has the keyboard; null: the terminal
+                            // side has it, or nothing was pressed since the page loaded (the first frame keeps it)
+let wait = null;            // {from}: a topic was created from the terminal and `from` is still current; the
+                            // keyboard waits on the pane's text and no frame shows (the old topic's frame,
+                            // loaded again to take the keyboard, would keep it while hidden)
+
+function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function save(key, value) {
+  try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch (e) {}
+}
+
+function stage() { return document.getElementById('stage'); }
+
+export function embedded() { return store.embedded; }
+
+// the keyboard is on the terminal side: in a frame, or on the text shown while the topic has no frame
+export function keyboardInTerminal() {
+  const a = document.activeElement, pane = paneRef.current;
+  return store.embedded && !!pane && !!a && (a === msgRef.current || (a.tagName === 'IFRAME' && pane.contains(a)));
+}
+
+function frameUrl(id) {    // the same host name as the page (127.0.0.1 or localhost), the port of ttyd
+  return location.protocol + '//' + location.hostname + ':' + store.live.term.port +
+    '/?arg=' + encodeURIComponent(id) + '&arg=' + encodeURIComponent(token);
+}
+
+function loading(f) { loads.set(f, { at: Date.now(), loaded: 0 }); }
+
+// the frame's terminal has not connected yet, or only just: it is about to take the keyboard by itself
+function connecting(f) {
+  const l = loads.get(f), now = Date.now();
+  if (l && (l.loaded ? now - l.loaded < LOAD_GRACE : now - l.at < LOAD_MAX)) return true;
+  loads.delete(f);
+  return false;
+}
+
+function enterFrame(f) {
+  outside = null;             // the keyboard goes into the terminal on purpose
+  loading(f);
+  f.src = frameUrl(f.dataset.topic);
+  f.focus();
+}
+
+function paneText(id) {
+  const live = store.live, t = store.byId[id], label = '“' + (t ? t.label : id) + '”';
+  if (!live.terminal || !live.term.token) return 'The terminal is not running. Start it: konvolut start';
+  // a topic chosen on the page, before the server has answered, is starting too: making it current starts it
+  if (id !== live.current || id === live.launching || (live.queue || []).indexOf(id) >= 0) return 'Starting the session of ' + label + '…';
+  return 'Topic ' + label + ' has no open session. Click its dot to start it.';
+}
+
+// the current topic's frame shows (none during a wait), the others stay loaded under it; without a frame
+// the pane's text says why. Returns the frame that shows, or null.
+function showFrames() {
+  const msg = msgRef.current, f = wait ? null : frames.get(store.cur) || null;
+  frames.forEach(function (fr) { fr.classList.toggle('is-hidden', fr !== f); });
+  if (msg.hidden !== !!f) msg.hidden = !!f;
+  if (!f) {
+    const text = wait ? 'Starting the session of the new topic…' : paneText(store.cur);
+    if (msg.textContent !== text) msg.textContent = text;
+  }
+  return f;
+}
+
+export function focusTerminal() {
+  if (!store.embedded || !msgRef.current) return;
+  outside = null;             // the keyboard goes to the terminal side on purpose (also onto its text)
+  wait = null;
+  const f = showFrames();
+  if (f) enterFrame(f); else msgRef.current.focus({ preventScroll: true });
+}
+
+// after topic `id` was created from the terminal: the keyboard waits on the pane's text until the current
+// topic changes (to the new one); then it follows the current topic as usual, into its frame once it is there
+export function awaitTerminal(id) {
+  if (!store.embedded || !msgRef.current) return;
+  if (id === store.cur) { focusTerminal(); return; }    // the server's answer making it current came first
+  outside = null;
+  wait = { from: store.cur };
+  showFrames();
+  msgRef.current.focus({ preventScroll: true });
+}
+
+export function focusMap() {
+  if (!store.embedded || !msgRef.current) return;
+  wait = null;
+  showFrames();
+  if (store.mapHidden) setMapHidden(false);
+  const s = stage();
+  if (s) { outside = s; s.focus({ preventScroll: true }); }
+}
+
+// the body's classes follow the store (the stylesheet lays out the pane, the divider and the map side by them)
+function bodyClasses() {
+  const b = document.body.classList;
+  b.toggle('is-embedded', store.embedded);
+  b.toggle('is-map-hidden', store.embedded && store.mapHidden);
+}
+
+function setMapHidden(hide) {
+  save(HIDDEN_KEY, hide ? '1' : null);
+  setState({ mapHidden: hide });
+  bodyClasses();                           // now, not after the render: the focus below needs the new layout
+  if (hide) focusTerminal();               // the keys must not act on a map nobody sees
+}
+
+export function toggleMap() { if (store.embedded) setMapHidden(!store.mapHidden); }
+
+// a press on the map gives it the keyboard: a dot or the map being dragged cancels the browser's own
+// focus change, and the keyboard would stay in the terminal frame
+export function pressOnMap() {
+  if (!keyboardInTerminal()) return;
+  const s = stage();
+  if (s) s.focus({ preventScroll: true });
+}
+
+function setWidth(frac) {
+  document.body.style.setProperty('--term-w', (Math.min(0.85, Math.max(0.15, frac)) * 100).toFixed(2) + '%');
+}
+
+function makeFrame(id) {
+  const f = document.createElement('iframe');
+  const t = store.byId[id];
+  f.className = 'term-frame';
+  f.dataset.topic = id;
+  f.title = 'Terminal of the topic ' + (t ? t.label : id);
+  f.allow = 'clipboard-read; clipboard-write';
+  f.addEventListener('load', function () { const l = loads.get(f); if (l) l.loaded = Date.now(); });
+  loading(f);
+  f.src = frameUrl(id);
+  boxRef.current.appendChild(f);
+  return f;
+}
+
+function drop(id) {
+  loads.delete(frames.get(id));
+  frames.get(id).remove();
+  frames.delete(id);
+}
+
+// after every render: the frame of the current topic, or a line saying why there is none
+function sync() {
+  const live = store.live, msg = msgRef.current;
+  if (!store.embedded || !msg || !boxRef.current) return;
+  // the pane is not drawn while the state does not say embedded; drawn again, it has none of its old frames
+  Array.from(frames.keys()).forEach(function (id) { if (!frames.get(id).isConnected) drop(id); });
+  // a render can come between a frame taking the keyboard and onBlur's check: the keyboard in a hidden
+  // frame would look like the terminal side and be moved into the current frame
+  giveBack();
+  if (!restored) {
+    restored = true;
+    const w = parseFloat(load(SPLIT_KEY));
+    if (isFinite(w)) setWidth(w);
+    if (load(HIDDEN_KEY) === '1') setMapHidden(true);
+  }
+  const inTerm = keyboardInTerminal();     // before the frame that has the keyboard is hidden or removed
+  // the wait ends when the current topic changes, or when the keyboard has left the terminal side
+  if (wait && (store.cur !== wait.from || !inTerm)) wait = null;
+  if (live.term.token !== token) {         // a new run of ttyd: the old frames' addresses are refused
+    Array.from(frames.keys()).forEach(drop);
+    token = live.term.token;
+  }
+  const open = live.terminal ? (live.open || []) : [];
+  Array.from(frames.keys()).forEach(function (id) { if (open.indexOf(id) < 0) drop(id); });
+  const cur = store.cur;
+  let made = false;
+  if (!frames.has(cur) && token && open.indexOf(cur) >= 0) {
+    frames.set(cur, makeFrame(cur));
+    made = true;
+  }
+  const f = showFrames();
+  if (inTerm && document.activeElement !== (f || msg)) {
+    outside = null;                        // on the terminal side the keyboard follows the current topic
+    if (!f) msg.focus({ preventScroll: true });
+    else if (made) f.focus();              // it takes the keyboard itself once connected
+    else enterFrame(f);
+  }
+}
+
+// the keyboard went to element t of the page, outside the pane
+function movedOut(t) {
+  const pane = paneRef.current;
+  if (!t || !t.closest || (pane && pane.contains(t))) return;
+  outside = t;
+}
+
+function onFocusIn(e) { movedOut(e.target); }
+
+// a key or a press on the page side: the page has the keyboard, in the element that has the focus, or on the
+// map when none has (nothing was focused since the page loaded, or Esc left a field: no event tells of that)
+function onPageInput(e) {
+  const pane = paneRef.current, t = e.target;
+  if (keyboardInTerminal() || (pane && t && t.nodeType === 1 && pane.contains(t))) return;
+  const a = document.activeElement;
+  outside = a && a !== document.body ? a : stage();
+}
+
+// the page has the keyboard again after a frame had it: a press on something that takes no focus (plain text
+// of the card) leaves it on the body, and no element is told
+function onWindowFocus() {
+  const a = document.activeElement;
+  movedOut(a && a !== document.body ? a : stage());
+}
+
+// the keyboard to the first of these elements that takes it (a hidden or disabled one does not)
+function focusFirst(els) {
+  for (let i = 0; i < els.length; i++) {
+    const el = els[i];
+    if (!el || el === document.body || !document.contains(el)) continue;
+    el.focus({ preventScroll: true });
+    if (document.activeElement === el) return;
+  }
+}
+
+// A frame has the keyboard: may it keep it? Not while the new-topic dialog is open (the dialog is modal: a
+// frame made or loaded again just before it opened connects under it and would take what is typed into it).
+// Not when it took the keyboard by itself, on connecting, while an element of the page had it: it goes back
+// there. A frame that is not connecting was pressed into by the owner and keeps it.
+function giveBack() {
+  const a = document.activeElement, pane = paneRef.current;
+  if (!a || a.tagName !== 'IFRAME' || !pane || !pane.contains(a)) return;
+  if (store.newOpen) {
+    focusFirst([outside && outside.closest('#nd') ? outside : null, document.getElementById('nd-name')]);
+    return;
+  }
+  if (!connecting(a)) { outside = null; return; }
+  if (!outside) return;       // the terminal side has the keyboard; sync() moves it into the current topic's frame
+  loads.delete(a);            // it has connected
+  focusFirst([outside, stage()]);
+  if (document.activeElement === a) outside = null;   // nothing on the page took it (the map is hidden)
+}
+
+function onBlur() {        // the keyboard went into a frame (or out of the window)
+  setTimeout(giveBack, 0);
+}
+
+/* ---------- the divider: dragged, it sets the width of the terminal ---------- */
+function resizing() { return document.body.classList.contains('is-resizing'); }
+
+function splitDown(e) {
+  if (e.button !== 0 || store.mapHidden || e.target !== e.currentTarget) return;
+  e.preventDefault();
+  e.currentTarget.setPointerCapture(e.pointerId);
+  document.body.classList.add('is-resizing');
+}
+
+function splitMove(e) {
+  if (resizing()) setWidth(e.clientX / window.innerWidth);
+}
+
+function endResize() {
+  if (!resizing()) return;
+  document.body.classList.remove('is-resizing');
+  if (paneRef.current) save(SPLIT_KEY, String(paneRef.current.getBoundingClientRect().width / window.innerWidth));
+}
+
+export function TerminalPane() {
+  useEffect(function () {
+    document.addEventListener('keydown', onPageInput, true);
+    document.addEventListener('pointerdown', onPageInput, true);
+    document.addEventListener('focusin', onFocusIn, true);
+    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('blur', onBlur);
+    return function () {
+      document.removeEventListener('keydown', onPageInput, true);
+      document.removeEventListener('pointerdown', onPageInput, true);
+      document.removeEventListener('focusin', onFocusIn, true);
+      window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+  useLayoutEffect(function () { bodyClasses(); sync(); });
+  if (!store.embedded) return null;
+  return html`<div className="term" id="term" ref=${paneRef}>
+      <p className="term-msg" id="term-msg" tabIndex="-1" ref=${msgRef}></p>
+      <div className="term-frames" ref=${boxRef}></div>
+    </div>
+    <div className="split" id="split" role="separator" aria-orientation="vertical" aria-controls="term"
+        title="Drag to change the width of the terminal" onPointerDown=${splitDown} onPointerMove=${splitMove}
+        onPointerUp=${endResize} onPointerCancel=${endResize} onLostPointerCapture=${endResize}>
+      <button type="button" className="split-show" id="map-show" title="Show the map (Ctrl+Alt+Space in the terminal, or M)"
+        onClick=${function () { setMapHidden(false); }}>Show map</button>
+    </div>`;
+}

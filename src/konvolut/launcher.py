@@ -34,7 +34,7 @@ class Launcher:
         self.queue = []                  # topics waiting for their session to start
         self.launching = None            # topic whose session is starting right now
         self.notice = None               # last failure, shown until the next click
-        self.ui = {'n': 0, 'at': 0.0, 'action': None}   # "open the new-topic form", asked from the terminal
+        self.ui = {'n': 0, 'at': 0.0, 'action': None}   # a request of the terminal to the page (new-topic form, ...)
 
     def log(self, msg):
         sys.stderr.write(time.strftime('%H:%M:%S ') + msg + '\n')
@@ -70,7 +70,7 @@ class Launcher:
                 if not existing['active']:
                     ok, err = self.terminal.switch_to(existing)
                     if not ok:
-                        return {'ok': False, 'message': 'kitty did not switch the tab: %s' % err}
+                        return {'ok': False, 'message': 'The terminal did not switch to the session: %s' % err}
                 self.last_active = tid
                 action = 'switched'
             elif tid == self.launching:
@@ -134,7 +134,7 @@ class Launcher:
         background = tid != self.current
         ok, err = self.terminal.open_tab(tid, t['label'], t['name'], self.inst.workdir, env, argv, background)
         if not ok:
-            self.notice = 'kitty did not open the tab %s: %s' % (self.label(tid), err)
+            self.notice = 'The terminal did not open the session of %s: %s' % (self.label(tid), err)
             self.log(self.notice)
             return False
         if not background:

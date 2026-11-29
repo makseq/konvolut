@@ -1,26 +1,34 @@
 // The new-topic dialog (the N key, the header button, or Ctrl+Alt+N in the terminal through the server).
 // It stays drawn while closed, so what was typed before Esc is still there when it opens again.
+// Opened from the terminal side, it gives the keyboard back to the terminal when it closes.
 import { html, useState, useLayoutEffect } from '../lib.js';
 import { store, setState } from '../store.js';
 import { createTopic, poll } from '../api.js';
 import { closeHistory } from './HistoryPanel.js';
 import { toast } from './Toast.js';
+import { keyboardInTerminal, focusTerminal, awaitTerminal } from './TerminalPane.js';
 
 const form = { current: null }, nameField = { current: null };
 let back = null;           // where the focus goes back to when the dialog closes
+let backTerm = false;      // ... or the terminal, when the dialog was opened from there
 
 export function openNew() {
   if (!store.live || store.oldServer) return;
+  backTerm = keyboardInTerminal();          // before the panel closes: closing it puts the keyboard on its button
   if (store.histOpen) closeHistory();
   back = document.activeElement;
   const t = store.byId[store.cur];
   setState({ newOpen: true, newN: store.newN + 1, newLabel: t ? t.label : '' });
 }
 
-export function closeNew() {
+// createdId: the topic just created (its frame takes the keyboard once it is there); not given when cancelled
+export function closeNew(createdId) {
   if (!store.newOpen) return;
   setState({ newOpen: false });
-  if (back && back.focus) back.focus();
+  if (backTerm) {
+    if (typeof createdId === 'string') awaitTerminal(createdId);
+    else focusTerminal();
+  } else if (back && back.focus) back.focus();
 }
 
 export function submitNew() {               // Ctrl+Enter
@@ -55,7 +63,7 @@ export function NewTopicDialog() {
         if (!res.ok && !res.id) { setErr(res.message || 'Could not create the topic.'); return; }
         setName(''); setThought(''); setMode('conclusions_only');
         back = null;
-        closeNew();
+        closeNew(res.id);
         toast(res.message || 'Topic created');
         poll(true);
       })

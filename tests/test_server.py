@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import time
+import urllib.request
 
 import pytest
 
@@ -19,7 +20,7 @@ from conftest import (FakeTerminal, Server, bash_launch, clean_env, jsonl, monit
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'session.jsonl')
 STATE_KEYS = {'version', 'default', 'canvas', 'families', 'modes', 'topics', 'links', 'current', 'history_count',
-              'open', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui'}
+              'open', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui', 'term'}
 TOPIC_KEYS = {'id', 'label', 'name', 'family', 'x', 'y', 'msg_count', 'neighbours', 'open', 'unread', 'card',
               'working', 'waiting', 'background', 'replied', 'replied_at'}
 CARD_KEYS = {'ok', 'id', 'label', 'name', 'family', 'about', 'file', 'sig', 'last_visit', 'today', 'conclusions',
@@ -546,6 +547,14 @@ def test_requests_from_other_sites_are_refused(server):
     assert ask('GET', '/api/state', '127.0.0.1:%d' % port) == 200
     assert ask('GET', '/api/state', 'localhost:%d' % port, 'http://localhost:%d' % port) == 200
     assert ask('POST', '/api/topic/create', '[::1]:%d' % port, 'http://[::1]:%d' % port) == 200
+
+
+def test_no_other_site_may_frame_the_map(server):
+    # clickjacking: a page of another site must not show the map (and its terminal) in a frame of its own
+    for path in ('/', '/api/state'):
+        with urllib.request.urlopen(server.url + path, timeout=10) as r:
+            assert r.headers.get('X-Frame-Options') == 'DENY', path
+            assert r.headers.get('Content-Security-Policy') == "frame-ancestors 'none'", path
 
 
 def test_static_files(server, inst):

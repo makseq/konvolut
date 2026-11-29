@@ -7,7 +7,9 @@ cross-site form cannot switch tabs or change the cards.
 
 GET  /api/state           the map, live numbers per topic (also: is its agent working, does it wait for the
                           owner's answer, its running background tasks, has it answered since the owner last
-                          looked) and the launcher state
+                          looked), the launcher state and what the page needs to show the terminal ("term":
+                          its kind; for the embedded terminal also the port of ttyd and the access token of
+                          its frames)
 GET  /api/card?id=        the card of one topic, with "new" marks
 GET  /api/history?id=     imported past messages and the topic's own session
 POST /api/focus           {id, source}            make a topic current (start its session if needed)
@@ -21,7 +23,8 @@ POST /api/debt/status     {id, num, status, until?}
 POST /api/conclusion/add  {id, text}
 POST /api/note/read       {id, key}
 POST /api/note/debt       {id, key}
-POST /api/ui              {action: "new_topic"}   ask the page to open the new-topic form
+POST /api/ui              {action}                ask the page to open the new-topic form ("new_topic")
+                                                  or to give the keyboard to the map ("focus_map")
 GET  /, /<file>           the files of the web folder
 """
 import datetime
@@ -39,7 +42,7 @@ from .history import TopicHistory
 from .launcher import Launcher
 from .state import MODE_ORDER, MODES, MapState, create_topic
 from .storage import file_sig
-from .terminal import KittyTerminal
+from .terminal import KittyTerminal, TmuxTerminal, read_token
 from .visits import Visits, link_fp
 
 CONTENT_TYPES = {
@@ -67,7 +70,10 @@ class App:
     def __init__(self, inst, terminal=None):
         self.inst = inst
         self.map = MapState(inst)
-        self.terminal = terminal if terminal is not None else KittyTerminal(inst.kitten, inst.sock)
+        if terminal is None:
+            terminal = (TmuxTerminal(inst.tmux, inst.tmux_sock, inst.tmux_conf) if inst.terminal_kind == 'embedded'
+                        else KittyTerminal(inst.kitten, inst.sock))
+        self.terminal = terminal
         self.history = TopicHistory(inst)
         self._cards = {}
         self._interrupts = {}
@@ -176,9 +182,9 @@ class App:
 
     def agent(self, t, is_open, current):
         """The topic's agent as the map shows it: waiting for the owner's answer to its question (only an open
-        tab; until the answer, an Esc, the owner's next message or the end of the turn), working on the owner's
-        message (not while it waits), its running background tasks, and an answer the owner has not looked at
-        yet (one that came after he last left the topic). The current topic reports its question too: the map
+        session, a kitty tab or a tmux session; until the answer, an Esc, the owner's next message or the end of
+        the turn), working on the owner's message (not while it waits), its running background tasks, and an
+        answer the owner has not looked at yet (one that came after he last left the topic). The current topic reports its question too: the map
         does not show it there, but the agent is not working meanwhile."""
         prompt = context.activity_time(self.inst, t['id'], 'prompt')
         stop = context.activity_time(self.inst, t['id'], 'stop')
@@ -224,8 +230,14 @@ class App:
                     'families': st['families'], 'modes': MODES, 'topics': tlist, 'links': st['links'],
                     'current': L.current, 'history_count': self.history_count(L.current), 'open': open_ids,
                     'terminal': tabs is not None, 'launching': L.launching, 'queue': list(L.queue),
-                    'sessions': len(open_ids), 'notice': L.current_notice(tabs),
+                    'sessions': len(open_ids), 'notice': L.current_notice(tabs), 'term': self.term_view(),
                     'ui': {'n': L.ui['n'], 'action': L.ui['action'], 'age': time.time() - L.ui['at']}}
+
+    def term_view(self):
+        if self.inst.terminal_kind != 'embedded':
+            return {'kind': 'kitty'}
+        # the token is read each time: `konvolut start` writes a new one whenever it starts ttyd
+        return {'kind': 'embedded', 'port': self.inst.terminal_port, 'token': read_token(self.inst.token_path)}
 
     def history_view(self, tid):
         past, labels = self.history.archive()
@@ -317,9 +329,9 @@ class App:
         return {'ok': True, 'card': self.card_view(tid)}
 
     def api_ui(self, data):
-        if data.get('action') != 'new_topic':
+        if data.get('action') not in ('new_topic', 'focus_map'):
             raise KonvolutError('Unknown action.')
-        self.launcher.request_ui('new_topic')
+        self.launcher.request_ui(data['action'])
         return {'ok': True}
 
     def post(self, path, data):
@@ -371,6 +383,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Cache-Control', 'no-store')
+        # no page of another site may show the map in a frame of its own: the map holds the terminal, and a
+        # hidden map under that page's own text would take the keys typed there (clickjacking)
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Content-Security-Policy', "frame-ancestors 'none'")
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -452,12 +468,15 @@ def serve(inst):
         httpd = make_server(app, inst.port)
     except OSError as e:
         if e.errno == errno.EADDRINUSE:
+            who = ('lsof -nP -iTCP:%d -sTCP:LISTEN' if sys.platform == 'darwin' else 'ss -ltnp | grep :%d') % inst.port
             sys.exit('Port %d is already in use: the map server is already running or another program uses the port. '
-                     'Check: konvolut status   or   ss -ltnp | grep %d' % (inst.port, inst.port))
+                     'Check: konvolut status   or   %s' % (inst.port, who))
         raise
     app.start()
-    log('Konvolut server: http://127.0.0.1:%d  (kitty socket: %s%s)' % (
-        inst.port, inst.sock, ', test mode KONVOLUT_CMD' if inst.test_cmd else ''))
+    term = ('tmux socket %s, ttyd on port %d' % (inst.tmux_sock, inst.terminal_port) if inst.terminal_kind == 'embedded'
+            else 'kitty socket: %s' % inst.sock)
+    log('Konvolut server: http://127.0.0.1:%d  (%s%s)' % (
+        inst.port, term, ', test mode KONVOLUT_CMD' if inst.test_cmd else ''))
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

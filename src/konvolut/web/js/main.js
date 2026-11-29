@@ -5,7 +5,7 @@
 //   view.js       zoom, pan and the automatic view (maths)        keys.js    keyboard
 //   constants.js  drawing sizes (in sync with layout.py)          dates.js   how dates are shown
 //   components/   App, Header (with the message bar), MapCanvas (+ Legend), Card, HistoryPanel,
-//                 NewTopicDialog, Toast
+//                 NewTopicDialog, Toast, TerminalPane (the terminal in the map window)
 import { html, render } from './lib.js';
 import { App } from './components/App.js';
 import { poll } from './api.js';

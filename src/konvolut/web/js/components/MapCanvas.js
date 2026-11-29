@@ -8,6 +8,7 @@ import { attachView, flushView, layoutView, resetView, wheelZoom, panBy, hasView
 import { call, focusTopic } from '../api.js';
 import { toast } from './Toast.js';
 import { Legend } from './Legend.js';
+import { pressOnMap } from './TerminalPane.js';
 
 // colour by the family's place in the map's list of families (5 colours, repeating)
 export function famClass(f) {
@@ -67,7 +68,7 @@ function endPan(e) {
 }
 
 function Hints({ t }) {          // a key cap at each neighbour: which arrow key leads there
-  const byId = store.byId, glyphs = {}, order = [];
+  const byId = store.byId, glyphs = Object.create(null), order = [];   // no inherited names: a topic may be "constructor"
   ARROWS.forEach(function (a) {
     const n = t.neighbours && t.neighbours[a[0]];
     if (!n || !byId[n]) return;
@@ -94,14 +95,15 @@ function TopicNode({ n, related, onDown }) {
   const live = store.live, cur = store.cur, d = store.dragging;
   const q = live.queue || [], open = live.open || [];
   const openDebts = n.open !== undefined ? n.open : (n.open_count || 0);
-  // the question is not marked on the current topic: its tab shows it; it is marked again when the owner leaves
+  // the question is not marked on the current topic: its terminal shows it; it is marked again when the owner leaves
   const asks = !!n.waiting && n.id !== cur, bg = n.background || 0;
   const cls = 'node ' + famClass(n.family) + (n.id === cur ? ' is-cur' : '') +
     (!related || related[n.id] ? '' : ' is-dim') + (n.unread ? ' has-mail' : '') + (asks ? ' has-ask' : '') +
     (n.replied && !asks ? ' has-reply' : '') + (n.working || bg > 0 ? ' is-working' : '') + (bg > 0 ? ' has-bg' : '') +
     (d && d.t === n && d.moved ? ' is-drag' : '');
   const at = n.replied ? answerTime(n.replied_at) : '';
-  const about = [open.indexOf(n.id) >= 0 ? 'tab open' : 'no open tab', 'open debts: ' + openDebts];
+  const where = store.embedded ? 'session' : 'tab';     // a kitty terminal has a tab per topic
+  const about = [open.indexOf(n.id) >= 0 ? where + ' open' : 'no open ' + where, 'open debts: ' + openDebts];
   if (n.unread) about.push('unread notes: ' + n.unread);
   if (asks) about.push('the agent asks you something');
   if (n.working) about.push('the agent is working');
@@ -279,8 +281,9 @@ export function MapCanvas() {
   }
   const svgCls = [store.spaceDown ? 'is-space' : '', store.panning ? 'is-pan' : '', store.hints ? 'show-hints' : ''].filter(Boolean).join(' ');
 
-  return html`<main className="stage" id="stage" onWheel=${onWheel}
-      onPointerOver=${function () { overMap = true; }} onPointerLeave=${function () { overMap = false; }}>
+  // with the terminal in the window the map can take the keyboard (Ctrl+Alt+Space), and a press on it takes it
+  return html`<main className="stage" id="stage" tabIndex=${store.embedded ? -1 : undefined} onWheel=${onWheel}
+      onPointerDownCapture=${pressOnMap} onPointerOver=${function () { overMap = true; }} onPointerLeave=${function () { overMap = false; }}>
     <svg id="map" role="group" aria-label="Topic map" className=${svgCls || undefined} ref=${svgRef}
         onPointerDownCapture=${onPointerDownCapture} onPointerMove=${onPointerMove} onPointerUp=${onPointerEnd}
         onPointerCancel=${onPointerEnd} onLostPointerCapture=${onPointerEnd} onClickCapture=${onClickCapture} onDblClick=${onDblClick}>

@@ -11,13 +11,18 @@ It holds:
                 past_messages.json (imported earlier messages for the reading panel) and
                 migrations.json (what each import of an old session did)
   migrate/      work folders of `konvolut migrate` (see migrate.py)
-  run/          logs, pid files, the kitty socket, the browser profile, start-up texts and
-                settings of topic sessions, what each session has already been told, and
-                when each session last got a message from the owner, last finished answering, last
-                asked the owner something, and when its Claude Code process started
+  run/          logs, pid files, the browser profile, start-up texts and settings of topic
+                sessions, what each session has already been told, when each session last got
+                a message from the owner, last finished answering, last asked the owner something,
+                and when its Claude Code process started; for the embedded terminal the tmux socket
+                and configuration and the terminal's access token (terminal.token, readable by the
+                owner only), for kitty the kitty socket
 
 Environment (overrides config.json):
   KONVOLUT_PORT          port of the map server
+  KONVOLUT_TERMINAL      "embedded" (topic sessions in tmux, shown in the page through ttyd) or
+                         "kitty" (a dedicated kitty window)
+  KONVOLUT_TERMINAL_PORT port of ttyd, the embedded terminal (default: the map server's port + 1)
   KONVOLUT_DWELL         seconds the owner has to stay on a topic before its session starts
   KONVOLUT_SOCK          kitty remote-control socket
   KONVOLUT_CMD           test mode: run this shell command in a topic tab instead of claude
@@ -37,9 +42,22 @@ DEFAULTS = {
     'claude_session_dir': None,      # this project's session folder, if it cannot be derived from workdir
     'port': 8765,
     'dwell': 1.2,                    # a session starts only for a topic the owner stays on this long
+    'terminal': 'embedded',          # where topic sessions run: "embedded" (tmux + ttyd, in the page) or "kitty"
+    'terminal_port': None,           # port of ttyd; default: port + 1
+    'terminal_options': {},          # ttyd client options, merged over TERMINAL_OPTIONS
     'claude': None,                  # path of the claude program; default: found on PATH
+    'tmux': None,                    # path of tmux; default: found on PATH
+    'ttyd': None,                    # path of ttyd; default: found on PATH
     'kitty': None,                   # path of kitty; default: found on PATH
     'kitten': None,                  # path of kitten; default: found on PATH
+}
+TERMINALS = ('embedded', 'kitty')
+# options of the terminal in the page (xterm.js inside ttyd)
+TERMINAL_OPTIONS = {
+    'fontSize': 15,
+    'fontFamily': 'JetBrains Mono, DejaVu Sans Mono, Menlo, Consolas, monospace',
+    'disableLeaveAlert': True,
+    'scrollback': 20000,
 }
 
 REPO_EXECUTABLE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -82,6 +100,9 @@ class Instance:
         self.activity_dir = os.path.join(self.run_dir, 'activity')
         self.hook_log = os.path.join(self.run_dir, 'hook-errors.log')
         self.sock = env.get('KONVOLUT_SOCK') or os.path.join(self.run_dir, 'kitty.sock')
+        self.tmux_sock = os.path.join(self.run_dir, 'tmux.sock')
+        self.tmux_conf = os.path.join(self.run_dir, 'tmux.conf')
+        self.token_path = os.path.join(self.run_dir, 'terminal.token')
         self.web_dir = WEB_DIR
         self.executable = REPO_EXECUTABLE if os.path.exists(REPO_EXECUTABLE) else (shutil.which('konvolut') or 'konvolut')
 
@@ -92,11 +113,21 @@ class Instance:
         self.claude = _program(c['claude'], 'claude', '~/.local/bin/claude')
         self.kitty = _program(c['kitty'], 'kitty', '~/.local/kitty.app/bin/kitty')
         self.kitten = _program(c['kitten'], 'kitten', '~/.local/kitty.app/bin/kitten')
+        self.tmux = _program(c['tmux'], 'tmux', 'tmux')
+        self.ttyd = _program(c['ttyd'], 'ttyd', 'ttyd')
 
         self.test_cmd = env.get('KONVOLUT_CMD') or None
         self.port = int(env.get('KONVOLUT_PORT') or c['port'])
         self.dwell = float(env.get('KONVOLUT_DWELL') or c['dwell'])
         self.url = 'http://127.0.0.1:%d' % self.port
+        self.terminal_kind = env.get('KONVOLUT_TERMINAL') or c['terminal']
+        if self.terminal_kind not in TERMINALS:
+            raise KonvolutError('Unknown terminal "%s" (in %s or $KONVOLUT_TERMINAL): use "embedded" or "kitty".'
+                                % (self.terminal_kind, self.config_path))
+        self.terminal_port = int(env.get('KONVOLUT_TERMINAL_PORT') or c['terminal_port'] or self.port + 1)
+        if not isinstance(c['terminal_options'], dict):
+            raise KonvolutError('"terminal_options" in %s must be an object.' % self.config_path)
+        self.terminal_options = dict(TERMINAL_OPTIONS, **c['terminal_options'])
 
     def _read_config(self):
         try:

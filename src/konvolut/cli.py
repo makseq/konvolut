@@ -2,8 +2,9 @@
 
   konvolut [--home PATH] init [--workdir PATH]
   konvolut [--home PATH] start | stop | status
-  konvolut [--home PATH] move left|right|up|down | focus TOPIC_ID | new-form
+  konvolut [--home PATH] move left|right|up|down | focus TOPIC_ID | new-form | focus-map
   konvolut [--home PATH] serve | session-file PATH [TOPIC_ID] | print-command TOPIC_ID
+  konvolut term-attach TOPIC_ID TOKEN      (run by ttyd for a frame of the page; home from $KONVOLUT_HOME)
   konvolut [--home PATH] hook-start TOPIC_ID | hook-prompt TOPIC_ID [mark] | hook-stop TOPIC_ID | hook-ask TOPIC_ID
   konvolut [--home PATH] conclude|debt|done|drop|defer|reopen|note|new ...   (for a topic session)
   konvolut [--home PATH] read [TOPIC_ID] ...                                 (a topic's own Claude Code conversation)
@@ -20,10 +21,11 @@ from .errors import KonvolutError
 
 USAGE = '''Usage: konvolut [--home PATH] COMMAND
   init [--workdir PATH]          create a map in the home folder (start does it too)
-  start | stop | status          the map server, its terminal window and the canvas window
+  start | stop | status          the map server, the terminal and the map window
   move left|right|up|down        move to the neighbouring topic
   focus TOPIC_ID                 make a topic current, for example: konvolut focus garden
   new-form                       open the new-topic form on the canvas
+  focus-map                      give the keyboard to the map (terminal in the map window)
   print-command TOPIC_ID         the claude command a tab of this topic runs
 Bringing an old Claude Code session into the map (the konvolut-migrate skill runs these):
   migrate extract SESSION [--out DIR]   turns and readable chunks of a session file or session id
@@ -104,13 +106,17 @@ def dispatch(inst, cmd, args):
         print(('Created a new map in %s (sessions run in %s).' if made else
                'There is a map in %s already (sessions run in %s).') % (inst.home, inst.workdir))
         return 0
-    if cmd in ('start', 'stop', 'status', 'new-form'):
+    if cmd in ('start', 'stop', 'status', 'new-form', 'focus-map'):
         from . import desktop
         if cmd == 'start':
             if write_default_config(inst.home, os.getcwd()):
                 inst = Instance(inst.home)
             return desktop.start(inst)
-        return {'stop': desktop.stop, 'status': desktop.status, 'new-form': desktop.new_form}[cmd](inst)
+        return {'stop': desktop.stop, 'status': desktop.status, 'new-form': desktop.new_form,
+                'focus-map': desktop.focus_map}[cmd](inst)
+    if cmd == 'term-attach':
+        from .terminal import attach
+        return attach(inst, args)
     if cmd in ('move', 'focus'):
         from .desktop import api_post
         if cmd == 'move':
