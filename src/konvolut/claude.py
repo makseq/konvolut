@@ -65,8 +65,11 @@ def topic_command(inst, t, with_prompt=True):
 
 
 def hook_command(inst, kind, tid, *extra):
+    """A hook's shell command; it always exits 0 (run_hook does so for the program's own errors). Python itself
+    exits 2 when the program file is gone (the checkout was moved), and exit code 2 refuses the tool call
+    (PreToolUse), drops the owner's message (UserPromptSubmit) or keeps the agent working (Stop)."""
     return ' '.join(shlex.quote(p) for p in (sys.executable or 'python3', inst.executable, '--home', inst.home,
-                                             kind, tid) + extra)
+                                             kind, tid) + extra) + ' || true'
 
 
 def settings_obj(inst, tid):

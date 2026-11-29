@@ -263,10 +263,17 @@ def test_the_stop_hook_marks_the_end_of_an_answer_and_says_nothing(home, inst):
     # the id becomes a file name: anything else writes nothing
     for bad in ('../garden', 'Garden', 'a b', ''):
         assert hook(home, 'hook-stop', bad) == (0, '', '')
-    assert os.listdir(inst.activity_dir) == ['garden.stop']
+    assert marks_in(home) == ['run/activity/garden.stop']
     with open(os.path.join(home, 'config.json'), 'w') as f:
         f.write('[')
     assert hook(home, 'hook-stop', 'garden') == (0, '', '')
+
+
+def marks_in(home):
+    """Every time mark file anywhere in the home folder (an id such as "../garden" would leave one outside
+    run/activity)."""
+    return sorted(os.path.relpath(os.path.join(r, f), home) for r, _, fs in os.walk(home) for f in fs
+                  if f.endswith(('.prompt', '.stop', '.ask', '.start')))
 
 
 def ask_input(event='PreToolUse', tool='AskUserQuestion', transcript='', **extra):
@@ -291,7 +298,7 @@ def test_the_ask_hook_marks_a_question_and_says_nothing(home, inst, tmp_path):
     ask = context.activity_mark(inst, 'garden', 'ask')
     assert before <= ask.pop('time') <= time.time()
     assert ask == {'tool_use_id': 'toolu_01QMMky3xAdZgBqJZGgUziFW', 'tool_name': 'AskUserQuestion', 'subagent': False,
-                   'offset': transcript.stat().st_size}
+                   'offset': transcript.stat().st_size, 'session': '00000000-0000-4000-8000-000000000000'}
     assert context.activity_time(inst, 'garden', 'prompt') is None
     assert not os.path.exists(context.delivered_path(inst, 'garden'))
     # the same question's permission dialog comes next, without the id: the mark stays as it was
@@ -306,12 +313,15 @@ def test_the_ask_hook_marks_a_question_and_says_nothing(home, inst, tmp_path):
     assert hook(home, 'hook-ask', 'garden', stdin=ask_input('PermissionRequest', 'Bash', agent_id='a1b2c3')) == \
         (0, '', '')
     assert context.activity_mark(inst, 'garden', 'ask')['subagent'] is True
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input('PermissionRequest', 'Bash', session_id='served:x')) == \
+        (0, '', '')
+    assert context.activity_mark(inst, 'garden', 'ask')['session'] is None     # not an id of a session file
     # an id that is not a topic id, or an input that cannot be read, writes nothing
     for bad in ('../garden', 'Garden', ''):
         assert hook(home, 'hook-ask', bad, stdin=ask_input()) == (0, '', '')
     for broken in ('{not json', '', '[1, 2]'):
         assert hook(home, 'hook-ask', 'shed', stdin=broken) == (0, '', '')
-    assert sorted(os.listdir(inst.activity_dir)) == ['garden.ask']
+    assert marks_in(home) == ['run/activity/garden.ask']
     assert not os.path.exists(inst.hook_log)
     with open(os.path.join(home, 'config.json'), 'w') as f:
         f.write('[')
@@ -324,7 +334,8 @@ def test_the_start_hook_records_the_process_start(home, inst, tmp_path):
 
     def start_with(source, **extra):
         stdin = json.dumps(dict({'hook_event_name': 'SessionStart', 'source': source,
-                                 'transcript_path': str(transcript)}, **extra))
+                                 'transcript_path': str(transcript),
+                                 'session_id': '00000000-0000-4000-8000-000000000000'}, **extra))
         assert hook(home, 'hook-start', 'garden', stdin=stdin)[0] == 0
         return context.activity_mark(inst, 'garden', 'start'), context.activity_mark(inst, 'garden', 'ask')
     for source in ('startup', 'resume', 'clear'):
@@ -333,11 +344,17 @@ def test_the_start_hook_records_the_process_start(home, inst, tmp_path):
         start, ask = start_with(source)
         assert ask is None                                   # the question of the previous process is gone
         assert before <= start['time'] <= time.time() and start['offset'] == transcript.stat().st_size
+        assert start['session'] == '00000000-0000-4000-8000-000000000000'
     assert hook(home, 'hook-ask', 'garden', stdin=ask_input())[0] == 0
     start, ask = start_with('compact')                       # in the middle of a turn: tasks and questions stay
     assert ask is not None and start['time'] < ask['time']
     start, _ = start_with('startup', transcript_path=str(tmp_path / 'not-yet.jsonl'))
     assert start['offset'] == 0                              # a new session has no file yet
+    # after /clear Claude Code goes on in a new file under a new id: the mark names it
+    start, _ = start_with('clear', session_id='11111111-2222-4333-8444-555555555555')
+    assert start['session'] == '11111111-2222-4333-8444-555555555555'
+    start, _ = start_with('resume', session_id='../../etc/passwd')
+    assert start['session'] is None
 
 
 def test_hooks_never_fail(home, inst):

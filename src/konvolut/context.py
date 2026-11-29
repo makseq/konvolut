@@ -16,11 +16,13 @@ only when the hook is called with MARK_ARG, which only settings that also have t
 session started by an older version reads its hooks once, at its start, and would never clear it. A
 session that starts or is resumed drops its message mark (SessionStart), so one closed in the middle
 of an answer, or resumed after Esc, does not show as working.
-<topic id>.ask (JSON {time, tool_use_id, tool_name, subagent, offset}): the agent asks the owner something
-(PreToolUse of AskUserQuestion and ExitPlanMode, PermissionRequest of any tool); the session file, read on from
-its size then (offset), tells when he has answered. <topic id>.start (JSON {time, offset}): when the session's
-Claude Code process started or was resumed or cleared, and the size of its session file then; background work
-of an earlier process is gone. Both are made or dropped by the hooks only.
+<topic id>.ask (JSON {time, tool_use_id, tool_name, subagent, offset, session}): the agent asks the owner
+something (PreToolUse of AskUserQuestion and ExitPlanMode, PermissionRequest of any tool); the session file, read
+on from its size then (offset), tells when he has answered. <topic id>.start (JSON {time, offset, session}): when
+the session's Claude Code process started or was resumed or cleared, and the size of its session file then;
+background work of an earlier process is gone. session: the id of the session file Claude Code was writing (after
+/clear it goes on in a new file under a new id, not the topic's), or null. Both are made or dropped by the hooks
+only.
 """
 import datetime
 import json
@@ -428,6 +430,12 @@ def _text(v):
     return v if isinstance(v, str) and v else None
 
 
+def _session_id(data):
+    """The id of the session in the hook's input (it names the session file), or None."""
+    v = data.get('session_id')
+    return v if isinstance(v, str) and re.fullmatch(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', v) else None
+
+
 def _session_size(data):
     """The size of the session file named in the hook's input now, or None."""
     try:
@@ -443,7 +451,7 @@ def record_start(inst, tid, data):
         return
     clear_activity(inst, tid, 'prompt')
     clear_activity(inst, tid, 'ask')
-    record_activity(inst, tid, 'start', {'offset': _session_size(data) or 0})
+    record_activity(inst, tid, 'start', {'offset': _session_size(data) or 0, 'session': _session_id(data)})
 
 
 def record_ask(inst, tid, data):
@@ -453,7 +461,8 @@ def record_ask(inst, tid, data):
         return
     record_activity(inst, tid, 'ask', {'tool_use_id': _text(data.get('tool_use_id')),
                                        'tool_name': _text(data.get('tool_name')),
-                                       'subagent': bool(data.get('agent_id')), 'offset': _session_size(data)})
+                                       'subagent': bool(data.get('agent_id')), 'offset': _session_size(data),
+                                       'session': _session_id(data)})
 
 
 def activity_time(inst, tid, kind):

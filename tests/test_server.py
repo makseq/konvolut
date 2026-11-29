@@ -4,6 +4,7 @@ import os
 import posixpath
 import re
 import shutil
+import subprocess
 import time
 
 import pytest
@@ -332,10 +333,11 @@ def test_the_map_shows_an_agent_at_work(home, inst):
         s.close()
 
 
-def ask_mark(inst, tid, t, tool_use_id, tool_name='AskUserQuestion', offset=0):
+def ask_mark(inst, tid, t, tool_use_id, tool_name='AskUserQuestion', offset=0, session=None):
     """The mark the ask hook leaves, at a chosen time."""
     atomic_write(context.activity_path(inst, tid, 'ask'), json.dumps(
-        {'time': t, 'tool_use_id': tool_use_id, 'tool_name': tool_name, 'subagent': False, 'offset': offset}))
+        {'time': t, 'tool_use_id': tool_use_id, 'tool_name': tool_name, 'subagent': False, 'offset': offset,
+         'session': session}))
 
 
 def append(path, entries):
@@ -401,6 +403,40 @@ def test_the_map_shows_an_agent_waiting_for_the_owner(home, inst):
         ask_mark(inst, 'kitchen', T0 + 5, 'toolu_k1')
         k = topics_of(s)['kitchen']
         assert (k['waiting'], k['working'], s.get('/api/state')[1]['current']) == (True, False, 'kitchen')
+    finally:
+        s.close()
+
+
+def test_after_clear_the_marks_name_the_new_session_file(home, inst):
+    # /clear goes on in a new session file under a new id; the topic keeps its own id, the marks name the new one
+    term = FakeTerminal()
+    term.list = [{'index': 1, 'id': 1, 'topic': 'garden', 'active': True}]
+    s = make(home, term)
+    old = sessions.session_path(inst.session_dir(), '00000000-0000-4000-8000-000000000000')    # garden's session
+    sid = '11111111-2222-4333-8444-555555555555'
+    new = sessions.session_path(inst.session_dir(), sid)
+
+    def garden():
+        g = topics_of(s)['garden']
+        return g['waiting'], g['working'], g['background']
+    try:
+        append(new, [{'type': 'system', 'timestamp': utc(T0)}])
+        offset = os.path.getsize(new)
+        append(old, [{'type': 'file-history-snapshot', 'snapshot': 'x' * 1000}] * 5 +
+               [bash_launch(T0 + 1, 'bold00001')])          # read from `offset` on, the old file would count this
+        atomic_write(context.activity_path(inst, 'garden', 'start'),
+                     json.dumps({'time': T0, 'offset': offset, 'session': sid}))
+        append(new, [bash_launch(T0 + 1, 'bash00001'), bash_launch(T0 + 2, 'bash00002')])
+        assert garden() == (False, False, 2)
+        mark(inst, 'garden', 'prompt', T0 + 3)
+        append(new, [tool_use(T0 + 5, 'toolu_q1', 'AskUserQuestion')])
+        ask_mark(inst, 'garden', T0 + 5.05, 'toolu_q1', offset=os.path.getsize(new), session=sid)
+        assert garden() == (True, False, 2)
+        append(new, [tool_result(T0 + 60, {'answers': {}}, 'User has answered your questions: ...', tuid='toolu_q1')])
+        assert garden() == (False, True, 2)
+        # a mark without a session (an older hook) reads the topic's own file
+        ask_mark(inst, 'garden', T0 + 70, 'toolu_q1')
+        assert garden()[0] is True
     finally:
         s.close()
 
@@ -562,24 +598,38 @@ def test_session_files_and_hooks_in_settings(server, terminal, inst):
     assert wait_for(lambda: terminal.opened)
     settings = json.load(open(os.path.join(inst.settings_dir, 'garden.json')))
     start = settings['hooks']['SessionStart'][0]['hooks'][0]
-    assert start['command'].endswith("%s --home %s hook-start garden" % (inst.executable, inst.home))
+    assert start['command'].endswith("%s --home %s hook-start garden || true" % (inst.executable, inst.home))
     prompt = settings['hooks']['UserPromptSubmit'][0]['hooks'][0]
-    assert prompt['command'].endswith("%s --home %s hook-prompt garden mark" % (inst.executable, inst.home))
+    assert prompt['command'].endswith("%s --home %s hook-prompt garden mark || true" % (inst.executable, inst.home))
     assert prompt['timeout'] == 5
     for event in ('Stop', 'StopFailure'):
         h = settings['hooks'][event][0]['hooks'][0]
-        assert h['command'].endswith("%s --home %s hook-stop garden" % (inst.executable, inst.home))
+        assert h['command'].endswith("%s --home %s hook-stop garden || true" % (inst.executable, inst.home))
         assert (h['type'], h['timeout']) == ('command', 5)
     # the agent asks the owner: a question or a plan (with the call's id), a permission dialog of any tool
     pre, perm = settings['hooks']['PreToolUse'], settings['hooks']['PermissionRequest']
     assert pre[0]['matcher'] == 'AskUserQuestion|ExitPlanMode' and 'matcher' not in perm[0]
     for h in (pre[0]['hooks'][0], perm[0]['hooks'][0]):
-        assert h['command'].endswith("%s --home %s hook-ask garden" % (inst.executable, inst.home))
+        assert h['command'].endswith("%s --home %s hook-ask garden || true" % (inst.executable, inst.home))
         assert (h['type'], h['timeout']) == ('command', 5)
     assert len(pre) == len(perm) == len(pre[0]['hooks']) == len(perm[0]['hooks']) == 1
     allow = settings['permissions']['allow']
     assert 'Bash(%s conclude:*)' % inst.executable in allow and 'Read(/%s/**)' % inst.cards_dir in allow
     assert open(os.path.join(inst.startup_dir, 'garden.md')).read().startswith('# This session is about one topic')
+
+
+def test_a_hook_exits_0_when_its_program_is_gone(inst, tmp_path):
+    # the checkout was moved while tabs still have the old settings: Python exits 2 ("can't open file"), and exit
+    # code 2 would refuse the question (PreToolUse), drop the owner's message or keep the agent working (Stop)
+    from konvolut.claude import hook_command
+    inst.executable = str(tmp_path / 'moved' / 'konvolut')
+    for kind in ('hook-start', 'hook-prompt', 'hook-stop', 'hook-ask'):
+        cmd = hook_command(inst, kind, 'garden')
+        p = subprocess.run(['bash', '-c', cmd], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        assert (p.returncode, p.stdout) == (0, '')
+    p = subprocess.run(['bash', '-c', cmd[:-len(' || true')]], capture_output=True, stdin=subprocess.DEVNULL,
+                       timeout=30)
+    assert p.returncode == 2                                 # what the command guards against
 
 
 def test_an_existing_session_is_resumed(inst):

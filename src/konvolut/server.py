@@ -147,10 +147,16 @@ class App:
             c = self._interrupts[path] = (sig, sessions.interrupted_at(path) if sig else None)
         return c[1]
 
+    def mark_path(self, t, mark):
+        """The session file an ask or start mark refers to: the one Claude Code was writing then (after /clear it
+        goes on in a new file under a new id), or the topic's own when the mark does not say."""
+        sid = mark.get('session')
+        return sessions.session_path(self.inst.session_dir(), sid if isinstance(sid, str) and sid else t['session'])
+
     def answered(self, t, ask):
         """Whether the session file shows the owner's answer to the question of this ask mark (no hook tells),
         re-read when the file changed until the answer is there."""
-        path = sessions.session_path(self.inst.session_dir(), t['session'])
+        path = self.mark_path(t, ask)
         offset = ask.get('offset') if type(ask.get('offset')) is int else None
         mark = (ask['time'], ask.get('tool_use_id'), ask.get('tool_name'), bool(ask.get('subagent')), offset)
         sig = file_sig(path)
@@ -166,8 +172,7 @@ class App:
         if start is None:
             return 0
         offset = start.get('offset') if type(start.get('offset')) is int else 0
-        path = sessions.session_path(self.inst.session_dir(), t['session'])
-        return sessions.background_tasks(path, start['time'], offset, self._tasks)
+        return sessions.background_tasks(self.mark_path(t, start), start['time'], offset, self._tasks)
 
     def agent(self, t, is_open, current):
         """The topic's agent as the map shows it: waiting for the owner's answer to its question (only an open

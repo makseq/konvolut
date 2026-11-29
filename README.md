@@ -126,9 +126,13 @@ Marks on a topic's dot show what its agent is doing.
 - When the agent asks you something (a question, a plan to approve, or a permission it needs), a red dot
   with a white "?" sits at the lower left of the circle. It is not shown on the current topic, whose tab
   shows the question, and comes back if you leave the topic without answering. It goes when you have
-  answered, when you pressed Esc or wrote a new message, when the turn ended, or when the tab was closed.
-  A permission you gave a helper agent (a subagent) cannot be seen in the main session's file: that "?"
-  stays until the turn ends or you write again.
+  answered a question or a plan, when you pressed Esc or wrote a new message, when the turn ended, or when
+  the tab was closed. A permission you give leaves no trace of its own in the session's file: its "?" goes
+  only when the allowed command has finished (so it stays while a long command runs), or at once when you
+  refused it. A permission a helper agent (a subagent) asks for is not in the main session's file at all:
+  that "?" stays until the turn ends or you write again. A helper that runs in the background cannot ask
+  you: Claude Code refuses such a call by itself, but the "?" shows all the same, until the turn ends or
+  you write again.
 - When the agent has answered and you have not looked at its topic since, a red dot sits at the same place
   (the "?" goes first); it goes when you open the topic (a stay of less than two seconds does not count, as
   for the "new" marks on the card), and hovering the topic's dot shows the time of the answer (with its
