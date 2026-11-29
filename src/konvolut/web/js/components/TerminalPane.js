@@ -27,6 +27,9 @@ let restored = false;       // the saved width and hidden map were applied (with
 let first = true;           // until the first frame or the first key or click: a new frame keeps the keyboard
 const guards = new Map();   // a new frame -> {back, until}: it must give the keyboard back to `back` (one entry per
                             // frame: quick moves on the map make several, and each takes the keyboard when it connects)
+let entered = null;         // {frame, at}: the frame last loaded to take the keyboard, until the keyboard is taken
+                            // out of the terminal again (it takes the keyboard by itself when it connects)
+const ENTER_MS = 1500;      // such a frame connects well within this time
 let dialogField = null;     // the field of the new-topic dialog that last had the keyboard
 let wait = null;            // {from}: a topic was created from the terminal and `from` is still current; the
                             // keyboard waits on the pane's text and no frame shows (the old topic's frame,
@@ -54,6 +57,7 @@ function frameUrl(id) {    // the same host name as the page (127.0.0.1 or local
 
 function enterFrame(f) {
   guards.clear();             // the keyboard goes into the terminal on purpose: no frame sends it back to the map
+  entered = { frame: f, at: Date.now() };
   f.src = frameUrl(f.dataset.topic);
   f.focus();
 }
@@ -81,6 +85,7 @@ function showFrames() {
 
 export function focusTerminal() {
   if (!store.embedded || !msgRef.current) return;
+  guards.clear();             // the keyboard goes to the terminal side on purpose (also onto its text)
   wait = null;
   const f = showFrames();
   if (f) enterFrame(f); else msgRef.current.focus({ preventScroll: true });
@@ -91,6 +96,7 @@ export function focusTerminal() {
 export function awaitTerminal(id) {
   if (!store.embedded || !msgRef.current) return;
   if (id === store.cur) { focusTerminal(); return; }    // the server's answer making it current came first
+  guards.clear();
   wait = { from: store.cur };
   showFrames();
   msgRef.current.focus({ preventScroll: true });
@@ -146,6 +152,7 @@ function makeFrame(id) {
 }
 
 function drop(id) {
+  if (entered && entered.frame === frames.get(id)) entered = null;
   guards.delete(frames.get(id));
   frames.get(id).remove();
   frames.delete(id);
@@ -182,6 +189,7 @@ function sync() {
     frames.set(cur, f);
     made = true;
     if (!inTerm && !first) guards.set(f, { back: document.activeElement, until: Date.now() + 5000 });
+    else entered = { frame: f, at: Date.now() };       // this one keeps the keyboard when it connects
     first = false;
   }
   const f = showFrames();
@@ -194,13 +202,37 @@ function sync() {
 
 function noFirst() { first = false; }
 
-// the keyboard went to another element of the page (not into the pane): a frame that has to give the
-// keyboard back gives it back there, not to where it was when the frame was made
-function onFocusIn(e) {
-  const t = e.target, pane = paneRef.current;
+// the keyboard went to element t of the page, outside the pane: a frame that has to give the keyboard back
+// gives it back there, not to where it was when the frame was made; and a frame loaded a moment ago to take
+// the keyboard, if it has not connected yet, must give it back too when it does
+function movedOut(t) {
+  const pane = paneRef.current;
   if (!t || !t.closest || (pane && pane.contains(t))) return;
   guards.forEach(function (g) { g.back = t; });
+  if (entered && frames.get(entered.frame.dataset.topic) === entered.frame && Date.now() - entered.at < ENTER_MS) {
+    guards.set(entered.frame, { back: t, until: entered.at + ENTER_MS });
+  }
+  entered = null;
   if (t.closest('#nd')) dialogField = t;
+}
+
+function onFocusIn(e) { movedOut(e.target); }
+
+// the page has the keyboard again after a frame had it: a press on something that takes no focus (plain text
+// of the card) leaves it on the body, and no element is told
+function onWindowFocus() {
+  const a = document.activeElement;
+  movedOut(a && a !== document.body ? a : stage());
+}
+
+// the keyboard to the first of these elements that takes it (a hidden or disabled one does not)
+function focusFirst(els) {
+  for (let i = 0; i < els.length; i++) {
+    const el = els[i];
+    if (!el || el === document.body || !document.contains(el)) continue;
+    el.focus({ preventScroll: true });
+    if (document.activeElement === el) return;
+  }
 }
 
 // a frame that took the keyboard by itself when it connected gives it back: a new frame made while the
@@ -211,10 +243,8 @@ function giveBack() {
   if (!a || a.tagName !== 'IFRAME' || !pane || !pane.contains(a)) return;
   const g = guards.get(a);
   guards.delete(a);
-  let back = null;
-  if (store.newOpen) back = dialogField && document.contains(dialogField) ? dialogField : document.getElementById('nd-name');
-  else if (g && Date.now() <= g.until) back = g.back && g.back !== document.body && document.contains(g.back) ? g.back : stage();
-  if (back) back.focus({ preventScroll: true });
+  if (store.newOpen) focusFirst([dialogField, document.getElementById('nd-name')]);
+  else if (g && Date.now() <= g.until) focusFirst([g.back, stage()]);
 }
 
 function onBlur() {        // the keyboard went into a frame (or out of the window)
@@ -246,11 +276,13 @@ export function TerminalPane() {
     document.addEventListener('keydown', noFirst, true);
     document.addEventListener('pointerdown', noFirst, true);
     document.addEventListener('focusin', onFocusIn, true);
+    window.addEventListener('focus', onWindowFocus);
     window.addEventListener('blur', onBlur);
     return function () {
       document.removeEventListener('keydown', noFirst, true);
       document.removeEventListener('pointerdown', noFirst, true);
       document.removeEventListener('focusin', onFocusIn, true);
+      window.removeEventListener('focus', onWindowFocus);
       window.removeEventListener('blur', onBlur);
     };
   }, []);
