@@ -27,6 +27,7 @@ let restored = false;       // the saved width and hidden map were applied (with
 let first = true;           // until the first frame or the first key or click: a new frame keeps the keyboard
 const guards = new Map();   // a new frame -> {back, until}: it must give the keyboard back to `back` (one entry per
                             // frame: quick moves on the map make several, and each takes the keyboard when it connects)
+let dialogField = null;     // the field of the new-topic dialog that last had the keyboard
 let wait = null;            // {from}: a topic was created from the terminal and `from` is still current; the
                             // keyboard waits on the pane's text and no frame shows (the old topic's frame,
                             // loaded again to take the keyboard, would keep it while hidden)
@@ -193,13 +194,26 @@ function sync() {
 
 function noFirst() { first = false; }
 
-// a new frame made while the keyboard was on the map, and now holding the keyboard, gives it back
+// the keyboard went to another element of the page (not into the pane): a frame that has to give the
+// keyboard back gives it back there, not to where it was when the frame was made
+function onFocusIn(e) {
+  const t = e.target, pane = paneRef.current;
+  if (!t || !t.closest || (pane && pane.contains(t))) return;
+  guards.forEach(function (g) { g.back = t; });
+  if (t.closest('#nd')) dialogField = t;
+}
+
+// a frame that took the keyboard by itself when it connected gives it back: a new frame made while the
+// keyboard was on the map; and any frame while the new-topic dialog is open (the dialog is modal: a frame
+// made or loaded again just before it opened connects under it and would take what is typed into it)
 function giveBack() {
-  const a = document.activeElement, g = guards.get(a);
-  if (!g) return;
+  const a = document.activeElement, pane = paneRef.current;
+  if (!a || a.tagName !== 'IFRAME' || !pane || !pane.contains(a)) return;
+  const g = guards.get(a);
   guards.delete(a);
-  if (Date.now() > g.until) return;
-  const back = g.back && g.back !== document.body && document.contains(g.back) ? g.back : stage();
+  let back = null;
+  if (store.newOpen) back = dialogField && document.contains(dialogField) ? dialogField : document.getElementById('nd-name');
+  else if (g && Date.now() <= g.until) back = g.back && g.back !== document.body && document.contains(g.back) ? g.back : stage();
   if (back) back.focus({ preventScroll: true });
 }
 
@@ -231,10 +245,12 @@ export function TerminalPane() {
   useEffect(function () {
     document.addEventListener('keydown', noFirst, true);
     document.addEventListener('pointerdown', noFirst, true);
+    document.addEventListener('focusin', onFocusIn, true);
     window.addEventListener('blur', onBlur);
     return function () {
       document.removeEventListener('keydown', noFirst, true);
       document.removeEventListener('pointerdown', noFirst, true);
+      document.removeEventListener('focusin', onFocusIn, true);
       window.removeEventListener('blur', onBlur);
     };
   }, []);
