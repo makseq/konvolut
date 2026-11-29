@@ -10,7 +10,7 @@ import sys
 from . import context, sessions
 from .storage import atomic_write
 
-SESSION_COMMANDS = ('conclude', 'debt', 'done', 'drop', 'defer', 'note', 'new')
+SESSION_COMMANDS = ('conclude', 'debt', 'done', 'drop', 'defer', 'note', 'new', 'read')
 
 # Keeps a failed claude start visible instead of closing the tab at once.
 PAUSE_ON_ERROR = ('"$@"; s=$?; if [ "$s" -ne 0 ]; then '

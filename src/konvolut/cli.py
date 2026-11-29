@@ -6,6 +6,7 @@
   konvolut [--home PATH] serve | session-file PATH [TOPIC_ID] | print-command TOPIC_ID
   konvolut [--home PATH] hook-start TOPIC_ID | hook-prompt TOPIC_ID [mark] | hook-stop TOPIC_ID
   konvolut [--home PATH] conclude|debt|done|drop|defer|reopen|note|new ...   (for a topic session)
+  konvolut [--home PATH] read [TOPIC_ID] ...                                 (a topic's own Claude Code conversation)
   konvolut [--home PATH] migrate extract|check|apply|install-skill ...       (bring an old session in)
 """
 import os
@@ -32,6 +33,8 @@ Bringing an old Claude Code session into the map (the konvolut-migrate skill run
 For a topic session (the topic comes from $TOPIC_ID):
   conclude "text" | debt "text" | done N | drop N | defer N YYYY-MM-DD | reopen N
   note TOPIC_ID "text" | new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
+  read [TOPIC_ID] [--turns A[-B]] [--grep TEXT] [--since YYYY-MM-DD] [--page N]   a topic's own conversation
+  read [TOPIC_ID] --agents | --agent AGENT_ID [--grep TEXT] [--page N]            the helpers of that conversation
 The home folder is --home, else $KONVOLUT_HOME, else ~/.local/share/konvolut.'''
 
 SESSION_COMMANDS = ('conclude', 'debt', 'done', 'drop', 'defer', 'reopen', 'note', 'new')
@@ -82,6 +85,11 @@ def dispatch(inst, cmd, args):
     if cmd in SESSION_COMMANDS:
         from .commands import run_command
         print(run_command(inst, [cmd] + args))
+        return 0
+    if cmd == 'read':
+        from .reader import run
+        sys.stdout.buffer.write(run(inst, args).encode('utf-8'))
+        sys.stdout.flush()
         return 0
     if cmd == 'init':
         from .state import init_home

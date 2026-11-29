@@ -17,7 +17,7 @@ Topics are not isolated: a link from topic A to topic B says how much A sees of 
 
 | mode | what A's session gets from B |
 |---|---|
-| sees everything | B's conclusions, B's open debts and the path to B's earlier conversation |
+| sees everything | B's conclusions, B's open debts, the path to B's earlier conversation, and B's own Claude Code conversation with its helpers (`konvolut read B`) |
 | sees only conclusions | B's conclusions |
 | occasionally looks into the data | one line: what B is about and where its card is |
 
@@ -37,12 +37,13 @@ output: long lists show their latest items and point to the card file.
 - optional: the i3 window manager (terminal and canvas then open side by side on a free workspace)
 
 **Honest warning.** To show what you wrote in a topic's own session on the canvas, to notice that you
-stopped an agent with Esc (Claude Code runs no hook for that), and to decide whether a session is
-resumed or started, Konvolut reads Claude Code's own session files, and
-`konvolut migrate apply` writes such files for topics that have no session yet. Their
-format is not documented and may change with any Claude Code update; when it does, the
-"conversation" panel and `konvolut migrate extract` may miss messages, a seeded session may fail
-to open (see "Seeded sessions"), and a dot may go on pulsing after you stopped its agent with Esc, until
+stopped an agent with Esc (Claude Code runs no hook for that), to decide whether a session is resumed
+or started, and for `konvolut read`, Konvolut reads Claude Code's own session files, and for
+`konvolut read` also the files of the helpers (subagents) of a session; `konvolut migrate apply`
+writes session files for topics that have no session yet. Their format is not documented and may
+change with any Claude Code update; when it does, the "conversation" panel, `konvolut read` and
+`konvolut migrate extract` may miss messages, a seeded session may fail to open (see "Seeded
+sessions"), and a dot may go on pulsing after you stopped its agent with Esc, until
 `src/konvolut/sessions.py` is adapted (all knowledge of that format is in this one file). The rest uses documented features only: command line
 options, hooks (SessionStart, UserPromptSubmit, Stop and StopFailure) and settings.
 
@@ -82,6 +83,27 @@ konvolut defer N YYYY-MM-DD                    defer debt N until that date
 konvolut note TOPIC_ID "text"                  send a note to another topic
 konvolut new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
 ```
+
+A session can also read, on demand, the original Claude Code conversation of its own topic (also
+what was said before a compaction) and of the topics it sees everything in, with the helpers
+(subagents) that conversation started:
+
+```
+konvolut read [TOPIC_ID] [--turns A[-B]] [--grep TEXT] [--since YYYY-MM-DD] [--page N]
+konvolut read [TOPIC_ID] --agents [--grep TEXT] [--page N]
+konvolut read [TOPIC_ID] --agent AGENT_ID [--grep TEXT] [--page N]
+```
+
+The topic defaults to `$TOPIC_ID`. Without options it shows the turns of the conversation: your
+messages (also those typed while the agent was working) and the agent's final answers, numbered from
+the start of the file; an automatic summary after a compaction is replaced by one marker line.
+`--turns`, `--since` and `--grep` (any case) choose turns. `--agents` lists the helpers with their
+time, kind, description, number of tool calls and the start of their report; `--agent ID` (the id or
+its first 4 or more characters) shows one helper's task, its texts, one line per tool call, and its
+report. The text comes in pages of at most 24 000 bytes, so it fits what Claude Code shows of a
+command's output; page 1 is the oldest, without `--page` the last (newest) page is shown, and each
+page names the exact commands for the previous and the next one. A session reads only its own topic
+and the topics it sees everything in; in your own shell (no `$TOPIC_ID`) every topic can be read.
 
 Keys: on the canvas the arrow keys move between topics, N opens the new-topic form; in the
 terminal Ctrl+Alt+arrows and Ctrl+Alt+N do the same. Shortcuts follow the physical keys, so they
@@ -236,6 +258,7 @@ src/konvolut/
   migrate.py            konvolut migrate: extract, check, apply, install-skill
   claude.py             claude command line, hooks and permissions of a topic session
   commands.py           the session commands
+  reader.py             konvolut read: a topic's own conversation and its helpers, page by page
   visits.py             what is "new" since your last visit of a topic
   terminal.py           terminal interface and its kitty implementation
   launcher.py           switching topics, start queue

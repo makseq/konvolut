@@ -9,7 +9,8 @@ lives in this module, so a change has to be followed here only.
 What is read: what the owner typed in each turn and the agent's final text reply of that turn.
 Tool calls, tool results, meta entries, reminders, command echoes and side chains are skipped;
 an automatic summary of an earlier part of the conversation is marked as such. The same parser
-serves the conversation panel and `konvolut migrate extract`.
+serves the conversation panel, `konvolut migrate extract` and `konvolut read`. The helpers
+(subagents) of a session have files of their own, read by a separate parser (see "Helpers" below).
 
 The shapes this relies on (as of Claude Code 2.1):
 
@@ -50,6 +51,24 @@ the start of each imported message. The session's name is a record {"type": "cus
 `claude -n NAME` writes them. A probe with 2.1.332: a seeded file with these two records only at its
 start resumed and answered from its imported turns, Claude Code appended both records again with the
 same name, and its session picker (claude --resume) listed a 290 KB seeded file under that name.
+
+Helpers (as of Claude Code 2.1.332): every helper the agent starts (the Agent tool, or a workflow) has
+its own file <session dir>/<session id>/subagents/agent-<id>.jsonl; the helpers of a workflow run are
+in subagents/workflows/<run id>/agent-<id>.jsonl, next to the run's journal.jsonl, which is not a
+helper. An optional agent-<id>.meta.json next to the file holds {"agentType", "description",
+"workflowPhase", ...}. Every user and assistant record of a helper file has "isSidechain": true. The
+first user record is the helper's task; a workflow helper first gets the relayed request of the
+owner and then the computed task (WF_TASK), whose text follows WF_TASK_START with every line indented
+by two spaces. Tool results are user records with tool_result blocks. A message the agent that runs
+the helper sends it (SendMessage) is either a user record with "isMeta": true and origin {"kind":
+"coordinator"}, whose text starts "The coordinator sent a message while you were working:", or an
+attachment {"type": "queued_command", "origin": {"kind": "coordinator"}, "isMeta": true, "prompt"}
+with the time on the record; a message of another session has origin {"kind": "peer"} in either
+shape. Other isMeta records (task notifications, notes) are skipped. When a helper's own context is
+compacted, the automatic summary (isCompactSummary, as in a session file) becomes one "note" step. The report is the
+helper's text after its last tool call, or, when that call is StructuredOutput (a workflow helper with
+an output schema), the input of that call. Records of other types (api-request, data-flow-records,
+...) are skipped.
 """
 import datetime
 import json
@@ -70,6 +89,14 @@ LATER_MARK = '[later%s]'                                  # %s: " HH:MM" or noth
 IMPORT_FIELD = 'konvolutImport'                           # the field on every record an import writes
 OLD_IMPORT_NOTE = '[Imported by Konvolut'                 # the start of every message older imports wrote
 FALLBACK_VERSION = '2.1.332'                              # "version" of written records if the installed one is unknown
+HELPER_FILE = re.compile(r'agent-(.+)\.jsonl')
+WF_TASK = '[Workflow harness — computed task]'
+WF_TASK_START = 'The computed task text follows:\n'
+STRUCTURED_OUTPUT = 'StructuredOutput'
+HELPER_MESSAGE_KINDS = ('coordinator', 'peer')          # origins of a message another agent sends a helper
+TOOL_FIELDS = ('command', 'file_path', 'pattern', 'url', 'description', 'prompt', 'query')
+TOOL_LINE = 160                                           # characters of the one line shown for a tool call
+HELPER_SUMMARY_NOTE = '(the helper\'s context was compacted here: its automatic summary of its earlier work is skipped)'
 
 
 def project_dir(projects_root, workdir):
@@ -317,6 +344,126 @@ def interrupted_at(path, tail_bytes=262144):
         except (KeyError, ValueError, AttributeError):
             return None
     return None
+
+
+# ---------- reading: the helpers (subagents) of a session ----------
+
+def _read_json(path):
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _str(v):
+    return v.strip() if isinstance(v, str) else ''
+
+
+def helper_files(session_dir, session_id):
+    """The helpers of a session, [{id, path, meta, run, type, phase, description}] in file-name order: meta is
+    the parsed meta.json or {}, run the workflow run id (the folder name) or None, type, phase and description
+    come from meta ('' when missing)."""
+    root = os.path.join(session_dir, session_id, 'subagents')
+    out = []
+    for folder, subs, names in os.walk(root):
+        subs.sort()
+        run = os.path.basename(folder) if os.path.basename(os.path.dirname(folder)) == 'workflows' else None
+        for name in sorted(names):
+            m = HELPER_FILE.fullmatch(name)
+            if not m:
+                continue
+            meta = _read_json(os.path.join(folder, 'agent-%s.meta.json' % m.group(1)))
+            out.append({'id': m.group(1), 'path': os.path.join(folder, name), 'meta': meta, 'run': run,
+                        'type': _str(meta.get('agentType')), 'phase': _str(meta.get('workflowPhase')),
+                        'description': _str(meta.get('description'))})
+    return out
+
+
+def tool_line(name, inp):
+    """'→ Name: short input' for one tool call: the first meaningful field of the input (TOOL_FIELDS), else the
+    input as compact JSON; on one line, cut to about TOOL_LINE characters."""
+    short = next((inp[k] for k in TOOL_FIELDS if _str(inp.get(k))), None) if isinstance(inp, dict) else None
+    if short is None:
+        short = json.dumps(inp, ensure_ascii=False, separators=(',', ':')) if inp else ''
+    short = re.sub(r'\s*\n\s*', ' ', short).strip()
+    line = '→ %s: %s' % (name or '?', short) if short else '→ %s' % (name or '?')
+    return line if len(line) <= TOOL_LINE else line[:TOOL_LINE - 1].rstrip() + '…'
+
+
+def _dedent(text):
+    return '\n'.join(s[2:] if s.startswith('  ') else s for s in text.split('\n')).strip()
+
+
+def _helper_message(r):
+    """A user record or queued_command attachment that carries a message another agent sent the helper."""
+    return (isinstance(r, dict) and r.get('type') in ('user', 'queued_command')
+            and _kind(r.get('origin')) in HELPER_MESSAGE_KINDS)
+
+
+def read_helper(path):
+    """What one helper did: {task, steps, report, start, end, tools}. steps is [(kind, ts, text)] in file order,
+    kind 'text' (the helper's own text), 'tool' (one line per tool call), 'message' (a further message from
+    the agent that runs it) or 'note' (HELPER_SUMMARY_NOTE where its context was compacted); start, end and ts are local times, tools the number of tool calls. For a workflow
+    helper the task is the computed task only. Reads one line at a time; side-chain records are what it reads."""
+    pre, task, steps, after, structured = [], None, [], [], None
+    start = end = ''
+    tools = 0
+    working = False
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            typ = e.get('type') if isinstance(e, dict) else None
+            if typ == 'attachment' and _helper_message(e.get('attachment')):
+                typ, content, meta = 'user', e['attachment'].get('prompt'), False
+            elif typ in ('user', 'assistant'):
+                content = (e.get('message') or {}).get('content')
+                meta = e.get('isMeta') and not _helper_message(e)
+            else:
+                continue
+            ts = local_ts(e.get('timestamp'))
+            if ts:
+                start, end = start or ts, ts
+            if typ == 'user':
+                got = None if meta else _blocks_text(content)
+                if not got or not got[0] or got[0].startswith(SKIP_PREFIXES):
+                    continue
+                if e.get('isCompactSummary') or got[0].startswith(SUMMARY_PREFIX):
+                    if working:
+                        steps.append(('note', ts, HELPER_SUMMARY_NOTE))
+                    continue
+                if working:
+                    steps.append(('message', ts, got[0]))
+                    after, structured = [], None
+                elif got[0].startswith(WF_TASK) and WF_TASK_START in got[0]:
+                    task = _dedent(got[0].split(WF_TASK_START, 1)[1])
+                else:
+                    pre.append(got[0])
+                continue
+            if not isinstance(content, list):
+                continue
+            working = True
+            for b in content:
+                if not isinstance(b, dict):
+                    continue
+                if b.get('type') == 'tool_use':
+                    tools += 1
+                    steps.append(('tool', ts, tool_line(b.get('name'), b.get('input'))))
+                    after = []
+                    structured = b.get('input') if b.get('name') == STRUCTURED_OUTPUT else None
+                elif b.get('type') == 'text' and _str(b.get('text')):
+                    steps.append(('text', ts, b['text'].strip()))
+                    after.append(b['text'].strip())
+    if structured is not None:
+        report = json.dumps(structured, ensure_ascii=False, indent=1)
+    else:
+        report = '\n\n'.join(after)
+    return {'task': task if task is not None else '\n\n'.join(pre), 'steps': steps, 'report': report,
+            'start': start, 'end': end, 'tools': tools}
 
 
 # ---------- writing: a session that holds turns of an earlier conversation ----------

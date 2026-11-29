@@ -116,6 +116,15 @@ def _size_kb(p):
         return 0
 
 
+def _read_own(inst, tid):
+    return ('Read this topic\'s own conversation, including what was said before a compaction, and its helpers: '
+            '`%s read %s`, `--agents`, `--agent ID`, `--grep TEXT`, `--page N`.' % (inst.executable, tid))
+
+
+def _read_link(inst, to):
+    return 'Read its current conversation and its helpers: `%s read %s`, `--agents`.' % (inst.executable, to)
+
+
 def out_links(st, tid, by_id):
     ls = [l for l in st['links'] if l['from'] == tid and l['to'] in by_id and l['mode'] in MODES]
     ls.sort(key=lambda l: (MODE_ORDER[l['mode']], by_id[l['to']]['label']))
@@ -153,6 +162,7 @@ def session_start_text(inst, tid):
             L.append('Earlier conversation of this topic: %s (about %d KB, not loaded into the session apart from '
                      'the messages an import put at its start; search in it or read it in parts).'
                      % (own_hist, _size_kb(own_hist)))
+        L.append(_read_own(inst, tid))
         L += ['', '## Conclusions of this topic']
         L += _list(concl, _concl, path, cap['own']) if concl else ['- (none yet)']
         L += ['', '## Open debts of this topic (the number in brackets is for the done, drop and defer commands)']
@@ -185,8 +195,9 @@ def session_start_text(inst, tid):
                 L += _list(od, _debt, op, cap['link_debts']) if od else ['- (none)']
                 h = history_file(inst, o['id'])
                 if h:
-                    L.append('Conversation of this topic: %s (about %d KB, not loaded into the session; search in it '
-                             'or read it in parts).' % (h, _size_kb(h)))
+                    L.append('Archive of its conversation from before the map: %s (about %d KB, not loaded into the '
+                             'session; search in it or read it in parts).' % (h, _size_kb(h)))
+                L.append(_read_link(inst, o['id']))
             sections.append((len(L), o['id']))
         L += ['', '## Topics on the map (id: short name), the id is needed for the note command']
         L.append('; '.join('%s: %s' % (o['id'], o['label']) for o in st['topics']))
@@ -275,6 +286,8 @@ def prompt_delta_text(inst, tid):
                              'Card: %s' % (o['label'], to, o['name'], op))
                 else:
                     L.append('### "%s" (%s): this topic now sees %s in it' % (o['label'], to, MODE_HOW[mode]))
+                if mode == 'full_history':
+                    L.append(_read_link(inst, to))
             if new_c:
                 L.append('New conclusions in "%s" (%s):' % (o['label'], to) if was == mode else 'Conclusions:')
                 L += _list(new_c, _concl, op, cap['own'])
@@ -357,6 +370,9 @@ def startup_text(inst, t):
         '',
         '## Conversation and card',
         hist,
+        'The original conversation of this topic (also what was said before a compaction) or of a topic it sees '
+        'everything in, and the helpers (subagents) of that conversation, can be read page by page with %s read '
+        '[TOPIC_ID]; the text at the start of the session lists the exact commands.' % T,
         'Card of the topic: %s. You may read it; change it with the commands above.' % inst.card_path(t['id']),
         '',
     ])
