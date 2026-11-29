@@ -14,8 +14,8 @@ let backTerm = false;      // ... or the terminal, when the dialog was opened fr
 
 export function openNew() {
   if (!store.live || store.oldServer) return;
+  backTerm = keyboardInTerminal();          // before the panel closes: closing it puts the keyboard on its button
   if (store.histOpen) closeHistory();
-  backTerm = keyboardInTerminal();
   back = document.activeElement;
   const t = store.byId[store.cur];
   setState({ newOpen: true, newN: store.newN + 1, newLabel: t ? t.label : '' });

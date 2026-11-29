@@ -68,7 +68,7 @@ function endPan(e) {
 }
 
 function Hints({ t }) {          // a key cap at each neighbour: which arrow key leads there
-  const byId = store.byId, glyphs = {}, order = [];
+  const byId = store.byId, glyphs = Object.create(null), order = [];   // no inherited names: a topic may be "constructor"
   ARROWS.forEach(function (a) {
     const n = t.neighbours && t.neighbours[a[0]];
     if (!n || !byId[n]) return;

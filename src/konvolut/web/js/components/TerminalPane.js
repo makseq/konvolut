@@ -25,7 +25,8 @@ const frames = new Map();   // topic id -> its frame (a Map: a topic may be call
 let token = null;           // the access token the frames were made with
 let restored = false;       // the saved width and hidden map were applied (with the first embedded state)
 let first = true;           // until the first frame or the first key or click: a new frame keeps the keyboard
-let guard = null;           // {frame, back, until}: a new frame that must give the keyboard back to `back`
+const guards = new Map();   // a new frame -> {back, until}: it must give the keyboard back to `back` (one entry per
+                            // frame: quick moves on the map make several, and each takes the keyboard when it connects)
 let wait = null;            // {from}: a topic was created from the terminal and `from` is still current; the
                             // keyboard waits on the pane's text and no frame shows (the old topic's frame,
                             // loaded again to take the keyboard, would keep it while hidden)
@@ -51,7 +52,7 @@ function frameUrl(id) {    // the same host name as the page (127.0.0.1 or local
 }
 
 function enterFrame(f) {
-  guard = null;
+  guards.clear();             // the keyboard goes into the terminal on purpose: no frame sends it back to the map
   f.src = frameUrl(f.dataset.topic);
   f.focus();
 }
@@ -144,6 +145,7 @@ function makeFrame(id) {
 }
 
 function drop(id) {
+  guards.delete(frames.get(id));
   frames.get(id).remove();
   frames.delete(id);
 }
@@ -152,6 +154,11 @@ function drop(id) {
 function sync() {
   const live = store.live, msg = msgRef.current;
   if (!store.embedded || !msg || !boxRef.current) return;
+  // the pane is not drawn while the state does not say embedded; drawn again, it has none of its old frames
+  Array.from(frames.keys()).forEach(function (id) { if (!frames.get(id).isConnected) drop(id); });
+  // a render can come between a frame taking the keyboard and onBlur's check: the keyboard in a hidden
+  // frame would look like the terminal side and be moved into the current frame
+  giveBack();
   if (!restored) {
     restored = true;
     const w = parseFloat(load(SPLIT_KEY));
@@ -173,7 +180,7 @@ function sync() {
     const f = makeFrame(cur);
     frames.set(cur, f);
     made = true;
-    if (!inTerm && !first) guard = { frame: f, back: document.activeElement, until: Date.now() + 5000 };
+    if (!inTerm && !first) guards.set(f, { back: document.activeElement, until: Date.now() + 5000 });
     first = false;
   }
   const f = showFrames();
@@ -186,15 +193,18 @@ function sync() {
 
 function noFirst() { first = false; }
 
+// a new frame made while the keyboard was on the map, and now holding the keyboard, gives it back
+function giveBack() {
+  const a = document.activeElement, g = guards.get(a);
+  if (!g) return;
+  guards.delete(a);
+  if (Date.now() > g.until) return;
+  const back = g.back && g.back !== document.body && document.contains(g.back) ? g.back : stage();
+  if (back) back.focus({ preventScroll: true });
+}
+
 function onBlur() {        // the keyboard went into a frame (or out of the window)
-  setTimeout(function () {
-    const g = guard;
-    if (!g || document.activeElement !== g.frame) return;
-    guard = null;
-    if (Date.now() > g.until) return;
-    const back = g.back && g.back !== document.body && document.contains(g.back) ? g.back : stage();
-    if (back) back.focus({ preventScroll: true });
-  }, 0);
+  setTimeout(giveBack, 0);
 }
 
 /* ---------- the divider: dragged, it sets the width of the terminal ---------- */
