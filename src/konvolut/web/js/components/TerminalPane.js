@@ -7,7 +7,11 @@
 // The keyboard: the page can focus a frame but not the terminal inside it, and the browser takes the
 // focus away from that terminal whenever the keyboard leaves its frame. A terminal page takes the
 // keyboard by itself when it connects, so a frame the keyboard has to go into is loaded again (tmux keeps
-// the screen, nothing is lost); a frame that appears while the keyboard is on the map gives it back.
+// the screen, nothing is lost). One rule decides whether a frame that took the keyboard may keep it:
+// `outside` is the element of the page that has the keyboard (null while the terminal side has it), and
+// a frame whose page is loading or has just loaded gives the keyboard back to `outside` when there is
+// one. What the page cannot see is a press of the mouse inside a frame: a frame that takes the keyboard
+// when it is not connecting was pressed into, and keeps it.
 //
 // The frames and the re-renders: a frame that is moved in the page, made anew or given its address again
 // reloads (its terminal connects again and the keyboard is lost), and the page re-renders on every poll.
@@ -24,13 +28,12 @@ const paneRef = { current: null }, msgRef = { current: null }, boxRef = { curren
 const frames = new Map();   // topic id -> its frame (a Map: a topic may be called "constructor")
 let token = null;           // the access token the frames were made with
 let restored = false;       // the saved width and hidden map were applied (with the first embedded state)
-let first = true;           // until the first frame or the first key or click: a new frame keeps the keyboard
-const guards = new Map();   // a new frame -> {back, until}: it must give the keyboard back to `back` (one entry per
-                            // frame: quick moves on the map make several, and each takes the keyboard when it connects)
-let entered = null;         // {frame, at}: the frame last loaded to take the keyboard, until the keyboard is taken
-                            // out of the terminal again (it takes the keyboard by itself when it connects)
-const ENTER_MS = 1500;      // such a frame connects well within this time
-let dialogField = null;     // the field of the new-topic dialog that last had the keyboard
+const loads = new Map();    // frame -> {at, loaded}: its page started loading at `at` and told it had loaded at
+                            // `loaded` (0: not yet); its terminal takes the keyboard by itself when it connects
+const LOAD_MAX = 10000;     // a page that has not loaded after this long is not waited for any more
+const LOAD_GRACE = 1500;    // a terminal connects well within this after its page has loaded
+let outside = null;         // the element of the page (outside the pane) that has the keyboard; null: the terminal
+                            // side has it, or nothing was pressed since the page loaded (the first frame keeps it)
 let wait = null;            // {from}: a topic was created from the terminal and `from` is still current; the
                             // keyboard waits on the pane's text and no frame shows (the old topic's frame,
                             // loaded again to take the keyboard, would keep it while hidden)
@@ -55,9 +58,19 @@ function frameUrl(id) {    // the same host name as the page (127.0.0.1 or local
     '/?arg=' + encodeURIComponent(id) + '&arg=' + encodeURIComponent(token);
 }
 
+function loading(f) { loads.set(f, { at: Date.now(), loaded: 0 }); }
+
+// the frame's terminal has not connected yet, or only just: it is about to take the keyboard by itself
+function connecting(f) {
+  const l = loads.get(f), now = Date.now();
+  if (l && (l.loaded ? now - l.loaded < LOAD_GRACE : now - l.at < LOAD_MAX)) return true;
+  loads.delete(f);
+  return false;
+}
+
 function enterFrame(f) {
-  guards.clear();             // the keyboard goes into the terminal on purpose: no frame sends it back to the map
-  entered = { frame: f, at: Date.now() };
+  outside = null;             // the keyboard goes into the terminal on purpose
+  loading(f);
   f.src = frameUrl(f.dataset.topic);
   f.focus();
 }
@@ -85,7 +98,7 @@ function showFrames() {
 
 export function focusTerminal() {
   if (!store.embedded || !msgRef.current) return;
-  guards.clear();             // the keyboard goes to the terminal side on purpose (also onto its text)
+  outside = null;             // the keyboard goes to the terminal side on purpose (also onto its text)
   wait = null;
   const f = showFrames();
   if (f) enterFrame(f); else msgRef.current.focus({ preventScroll: true });
@@ -96,7 +109,7 @@ export function focusTerminal() {
 export function awaitTerminal(id) {
   if (!store.embedded || !msgRef.current) return;
   if (id === store.cur) { focusTerminal(); return; }    // the server's answer making it current came first
-  guards.clear();
+  outside = null;
   wait = { from: store.cur };
   showFrames();
   msgRef.current.focus({ preventScroll: true });
@@ -108,7 +121,7 @@ export function focusMap() {
   showFrames();
   if (store.mapHidden) setMapHidden(false);
   const s = stage();
-  if (s) s.focus({ preventScroll: true });
+  if (s) { outside = s; s.focus({ preventScroll: true }); }
 }
 
 // the body's classes follow the store (the stylesheet lays out the pane, the divider and the map side by them)
@@ -146,14 +159,15 @@ function makeFrame(id) {
   f.dataset.topic = id;
   f.title = 'Terminal of the topic ' + (t ? t.label : id);
   f.allow = 'clipboard-read; clipboard-write';
+  f.addEventListener('load', function () { const l = loads.get(f); if (l) l.loaded = Date.now(); });
+  loading(f);
   f.src = frameUrl(id);
   boxRef.current.appendChild(f);
   return f;
 }
 
 function drop(id) {
-  if (entered && entered.frame === frames.get(id)) entered = null;
-  guards.delete(frames.get(id));
+  loads.delete(frames.get(id));
   frames.get(id).remove();
   frames.delete(id);
 }
@@ -185,38 +199,35 @@ function sync() {
   const cur = store.cur;
   let made = false;
   if (!frames.has(cur) && token && open.indexOf(cur) >= 0) {
-    const f = makeFrame(cur);
-    frames.set(cur, f);
+    frames.set(cur, makeFrame(cur));
     made = true;
-    if (!inTerm && !first) guards.set(f, { back: document.activeElement, until: Date.now() + 5000 });
-    else entered = { frame: f, at: Date.now() };       // this one keeps the keyboard when it connects
-    first = false;
   }
   const f = showFrames();
   if (inTerm && document.activeElement !== (f || msg)) {
+    outside = null;                        // on the terminal side the keyboard follows the current topic
     if (!f) msg.focus({ preventScroll: true });
     else if (made) f.focus();              // it takes the keyboard itself once connected
     else enterFrame(f);
   }
 }
 
-function noFirst() { first = false; }
-
-// the keyboard went to element t of the page, outside the pane: a frame that has to give the keyboard back
-// gives it back there, not to where it was when the frame was made; and a frame loaded a moment ago to take
-// the keyboard, if it has not connected yet, must give it back too when it does
+// the keyboard went to element t of the page, outside the pane
 function movedOut(t) {
   const pane = paneRef.current;
   if (!t || !t.closest || (pane && pane.contains(t))) return;
-  guards.forEach(function (g) { g.back = t; });
-  if (entered && frames.get(entered.frame.dataset.topic) === entered.frame && Date.now() - entered.at < ENTER_MS) {
-    guards.set(entered.frame, { back: t, until: entered.at + ENTER_MS });
-  }
-  entered = null;
-  if (t.closest('#nd')) dialogField = t;
+  outside = t;
 }
 
 function onFocusIn(e) { movedOut(e.target); }
+
+// a key or a press on the page side while no element is known to have the keyboard (nothing was pressed since
+// the page loaded, or the keyboard was left on the body): the page has it, so a frame must not take it
+function onPageInput(e) {
+  const pane = paneRef.current, t = e.target;
+  if (outside || keyboardInTerminal() || (pane && t && t.nodeType === 1 && pane.contains(t))) return;
+  const a = document.activeElement;
+  outside = a && a !== document.body ? a : stage();
+}
 
 // the page has the keyboard again after a frame had it: a press on something that takes no focus (plain text
 // of the card) leaves it on the body, and no element is told
@@ -235,16 +246,22 @@ function focusFirst(els) {
   }
 }
 
-// a frame that took the keyboard by itself when it connected gives it back: a new frame made while the
-// keyboard was on the map; and any frame while the new-topic dialog is open (the dialog is modal: a frame
-// made or loaded again just before it opened connects under it and would take what is typed into it)
+// A frame has the keyboard: may it keep it? Not while the new-topic dialog is open (the dialog is modal: a
+// frame made or loaded again just before it opened connects under it and would take what is typed into it).
+// Not when it took the keyboard by itself, on connecting, while an element of the page had it: it goes back
+// there. A frame that is not connecting was pressed into by the owner and keeps it.
 function giveBack() {
   const a = document.activeElement, pane = paneRef.current;
   if (!a || a.tagName !== 'IFRAME' || !pane || !pane.contains(a)) return;
-  const g = guards.get(a);
-  guards.delete(a);
-  if (store.newOpen) focusFirst([dialogField, document.getElementById('nd-name')]);
-  else if (g && Date.now() <= g.until) focusFirst([g.back, stage()]);
+  if (store.newOpen) {
+    focusFirst([outside && outside.closest('#nd') ? outside : null, document.getElementById('nd-name')]);
+    return;
+  }
+  if (!connecting(a)) { outside = null; return; }
+  if (!outside) return;       // the terminal side has the keyboard; sync() moves it into the current topic's frame
+  loads.delete(a);            // it has connected
+  focusFirst([outside, stage()]);
+  if (document.activeElement === a) outside = null;   // nothing on the page took it (the map is hidden)
 }
 
 function onBlur() {        // the keyboard went into a frame (or out of the window)
@@ -273,14 +290,14 @@ function endResize() {
 
 export function TerminalPane() {
   useEffect(function () {
-    document.addEventListener('keydown', noFirst, true);
-    document.addEventListener('pointerdown', noFirst, true);
+    document.addEventListener('keydown', onPageInput, true);
+    document.addEventListener('pointerdown', onPageInput, true);
     document.addEventListener('focusin', onFocusIn, true);
     window.addEventListener('focus', onWindowFocus);
     window.addEventListener('blur', onBlur);
     return function () {
-      document.removeEventListener('keydown', noFirst, true);
-      document.removeEventListener('pointerdown', noFirst, true);
+      document.removeEventListener('keydown', onPageInput, true);
+      document.removeEventListener('pointerdown', onPageInput, true);
       document.removeEventListener('focusin', onFocusIn, true);
       window.removeEventListener('focus', onWindowFocus);
       window.removeEventListener('blur', onBlur);
