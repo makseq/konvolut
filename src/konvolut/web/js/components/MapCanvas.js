@@ -113,9 +113,12 @@ function TopicNode({ n, related, onDown }) {
   // its edge; above the halo, below the current-topic ring, so they never hide that ring
   const grow = { '--pulse-scale': ((n.r + PULSE_GROW) / n.r).toFixed(3) };
   // at the lower left, a little out, so most of it lies off the circle: the reply dot, or the "?" in its place.
-  // The number of running background tasks is on the dot: smaller on a small circle, where the debts badge
-  // reaches almost to the centre (it is drawn over the badge)
-  const bgSize = { fontSize: Math.max(8.5, Math.min(14, n.r * 0.8)).toFixed(1) + 'px' };
+  // The number of running background tasks is on the dot, a little to the lower left of its centre: the debts
+  // badge (upper right) and the reply or "?" dot (lower left) both scale with the circle, and the free gap between
+  // them is always centred about 2 units that way. The number is as big as the badge's digits, so it reads as
+  // well; on the smallest circle (r 10.4) that gap is only 6.7 units across, so the number is drawn on top and
+  // its dark edge overlaps the two dots' outlines a little. It grows with the circle
+  const bgSize = { fontSize: Math.max(10.5, Math.min(14, n.r * 0.8)).toFixed(1) + 'px' };
   const lines = wrapLabel(n.label);
   return html`<g className=${cls} transform=${'translate(' + n.x + ',' + n.y + ')'} ref=${nodeRef(n.id)}
       onPointerDown=${function (e) { onDown(e, n); }}>
@@ -137,7 +140,7 @@ function TopicNode({ n, related, onDown }) {
       <circle r=${BADGE_R} />
       <text>${String(openDebts)}</text>
     </g>
-    <text className="bg" y="0.5" style=${bgSize}>${bg > 9 ? '9+' : String(bg)}</text>
+    <text className="bg" x="-1.5" y="2" style=${bgSize}>${bg > 9 ? '9+' : String(bg)}</text>
     <text className="label" y=${(n.r + 17).toFixed(1)}>${lines.map(function (line, k) { return html`<tspan x="0" dy=${k ? String(LINE_H) : '0'}>${line}</tspan>`; })}</text>
     <text className="tag" y=${(n.r + 17 + lines.length * LINE_H).toFixed(1)}>${n.id === live.launching ? 'starting…' : (q.indexOf(n.id) >= 0 ? 'queued' : '')}</text>
   </g>`;
