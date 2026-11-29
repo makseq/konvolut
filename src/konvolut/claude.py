@@ -12,9 +12,9 @@ from .storage import atomic_write
 
 SESSION_COMMANDS = ('conclude', 'debt', 'done', 'drop', 'defer', 'note', 'new')
 
-# Keeps a failed claude start visible instead of closing the tab at once.
+# Keeps a failed claude start visible instead of closing the session at once.
 PAUSE_ON_ERROR = ('"$@"; s=$?; if [ "$s" -ne 0 ]; then '
-                  'printf "\\nThe command exited with code %s. Press Enter to close the tab.\\n" "$s"; '
+                  'printf "\\nThe command exited with code %s. Press Enter to close this session.\\n" "$s"; '
                   'read -r _; fi')
 
 

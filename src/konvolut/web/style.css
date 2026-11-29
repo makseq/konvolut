@@ -45,8 +45,7 @@
 html, body { height: 100%; }
 body {
   margin: 0;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  display: flex;
   background: var(--c-paper);
   color: var(--c-ink);
   font: 400 14px/1.4 var(--font-body);
@@ -95,9 +94,39 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 }
 .toast.is-on { opacity: 1; transform: none; }
 
-body > .bar { grid-row: 1; }
-body > .notice { grid-row: 2; }
-body > .main { grid-row: 3; }
+/* the header, the message bar and the map with the card; with the terminal in the window they are its right side */
+.side { flex: 1 1 0; min-width: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+.side > .bar { grid-row: 1; }
+.side > .notice { grid-row: 2; }
+.side > .main { grid-row: 3; }
+
+/* the terminal of the current topic (ttyd frames) on the left, the divider between it and the map */
+.term { position: relative; flex: 0 0 var(--term-w, 50%); min-width: 0; background: #2b2b2b; }
+.term[hidden], .split[hidden] { display: none; }
+.term-frame { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; }
+.term-frame.is-hidden { visibility: hidden; }
+.term-msg {
+  position: absolute; inset: 0; margin: 0; padding: 24px;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  color: #c9d1d9; font-size: 0.95rem;
+}
+.term-msg[hidden] { display: none; }
+.term-msg:focus, .stage:focus { outline: none; }
+.split { position: relative; flex: none; width: 6px; background: var(--c-rule); cursor: col-resize; touch-action: none; }
+.split:hover, .is-resizing .split { background: var(--c-ink-2); }
+.split-show { display: none; }
+.is-resizing { cursor: col-resize; -webkit-user-select: none; user-select: none; }
+.is-resizing iframe { pointer-events: none; }   /* else the frames take the mouse while the divider is dragged */
+.is-map-hidden .side { display: none; }
+.is-map-hidden .term { flex: 1 1 auto; }
+.is-map-hidden .split { width: 26px; cursor: default; }
+.is-map-hidden .split-show {
+  display: block; position: absolute; inset: 0; width: 100%; padding: 0; border: 0;
+  background: var(--c-panel); color: var(--c-ink); font: 700 0.95rem var(--font-body); cursor: pointer;
+  writing-mode: vertical-rl; letter-spacing: 0.06em;   /* the label read top to bottom along the strip */
+}
+.is-map-hidden .split-show:hover { background: var(--c-rule); }
+body:not(.is-embedded) .only-embedded, body.is-embedded .only-kitty { display: none; }
 
 /* map on top, card of the current topic below */
 .main { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(140px, 46fr) minmax(0, 54fr); }

@@ -10,8 +10,17 @@
 <script type="module" src="js/main.js"></script>
 </head>
 <body>
+<!-- the terminal of the current topic and the divider: only with the terminal in the map window -->
+<div class="term" id="term" hidden>
+  <p class="term-msg" id="term-msg" tabindex="-1"></p>
+</div>
+<div class="split" id="split" role="separator" aria-orientation="vertical" aria-controls="term" title="Drag to change the width of the terminal" hidden>
+  <button type="button" class="split-show" id="map-show" title="Show the map (Ctrl+Alt+Space in the terminal, or M)">Show map</button>
+</div>
+<div class="side" id="side">
 <header class="bar">
   <h1 class="app">Konvolut</h1>
+  <button type="button" class="hbtn" id="map-btn" title="Hide the map: the terminal takes the whole window (key M; Ctrl+Alt+Space in the terminal shows the map again)" hidden>Hide map<kbd>M</kbd></button>
   <button type="button" class="hbtn" id="new-btn" title="Create a new topic next to the current one (key N; in the terminal Ctrl+Alt+N)">New topic<kbd>N</kbd></button>
   <span class="status" id="status">connecting…</span>
 </header>
@@ -44,10 +53,11 @@
         <div class="row">
           <span class="lg"><svg width="14" height="14"><circle class="bd" cx="7" cy="7" r="6.5"></circle><text class="bdt" x="7" y="7.5">3</text></svg>open debts</span>
           <span class="lg"><svg width="12" height="12"><rect class="ml" x="2" y="2" width="8" height="8" transform="rotate(45 6 6)"></rect></svg>unread notes</span>
-          <span class="lg"><svg width="10" height="10"><circle class="livedot" cx="5" cy="5" r="4"></circle></svg>tab already open</span>
+          <span class="lg"><svg width="10" height="10"><circle class="livedot" cx="5" cy="5" r="4"></circle></svg><span class="only-kitty">tab already open</span><span class="only-embedded">session open</span></span>
           <span class="lg"><svg width="17" height="17"><rect class="kcs" x="1" y="2.5" width="15" height="14" rx="4"></rect><rect class="kc" x="1" y="1" width="15" height="14" rx="4"></rect><text class="kct" x="8.5" y="8">→</text></svg>where this arrow key leads</span>
         </div>
         <div class="row"><span><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> neighbouring topic; click a dot to open it, drag a dot to move it. <kbd>N</kbd> new topic. In the terminal <kbd>Ctrl+Alt</kbd>+arrows and <kbd>Ctrl+Alt+N</kbd>.</span></div>
+        <div class="row only-embedded"><span><kbd>Ctrl+Alt+Space</kbd> keyboard from the map to the terminal and back. <kbd>M</kbd> hide or show the map. Drag the bar between the terminal and the map to change their widths.</span></div>
         <div class="row"><span>Mouse wheel: zoom. Drag an empty spot: move the map (<kbd>Space</kbd> + drag: also from a dot). Reset view: double-click an empty spot or press <kbd>0</kbd>.</span></div>
       </div>
     </details>
@@ -121,6 +131,7 @@
     </div>
     <ol class="h-list" id="h-list" tabindex="0" aria-label="Messages of the topic in time order"></ol>
   </section>
+</div>
 </div>
 <div class="modal" id="nd" hidden>
   <form class="dlg" id="nd-form" role="dialog" aria-modal="true" aria-labelledby="nd-title" autocomplete="off" novalidate>

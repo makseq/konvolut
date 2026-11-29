@@ -5,6 +5,7 @@ import { el, toast } from './dom.js';
 import { fillLinkTargets, renderCardHead } from './card.js';
 import { renderNotice } from './header.js';
 import { refreshHistory } from './history.js';
+import { renderTerm } from './term.js';
 import { call, focusTopic } from './api.js';
 
 const svg = document.getElementById('map');
@@ -129,6 +130,7 @@ export function render() {
   renderNotice();
   renderCardHead();
   refreshHistory();
+  renderTerm();
 }
 
 /* ---------- dragging a point: saves its place, never switches the topic ---------- */

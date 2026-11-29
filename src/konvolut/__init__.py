@@ -15,10 +15,10 @@ Modules, from the bottom up:
   commands   the commands a topic session calls (conclude, debt, done, ...)
   migrate    bringing an old Claude Code session into a map: extract, check, apply
   visits     what is "new" for the owner since the last visit of a topic
-  terminal   where topic sessions run: an interface and its kitty implementation
+  terminal   where topic sessions run: an interface, tmux (shown in the page by ttyd) and kitty
   launcher   switching topics and the start queue
   server     the HTTP API and the static web page
-  desktop    start / stop / status of the server, the terminal window and the canvas window
+  desktop    start / stop / status of the server, the terminal and the browser window
   cli        the konvolut command line
 """
 

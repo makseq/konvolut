@@ -1,9 +1,15 @@
-"""Start, stop and status of the three windows-and-processes of a running map:
-the map server, a dedicated kitty window (one tab per topic) and the canvas in a browser
-app window. Each one is remembered by a pid file in the run folder.
+"""Start, stop and status of a running map.
 
-With the i3 window manager the map opens on a free workspace, the terminal on the left and
+Embedded terminal (the default): the map server, ttyd (the terminal in the page, one process for
+the whole map, on 127.0.0.1 only), a tmux server with one session per topic, and one browser
+window that shows the current topic's terminal on the left and the map on the right. Closing the
+window leaves the sessions running; `konvolut start` opens it again.
+
+Kitty: the map server, a dedicated kitty window (one tab per topic) and the canvas in a browser app
+window. With the i3 window manager the map opens on a free workspace, the terminal on the left and
 the canvas on the right (set KONVOLUT_KEEP_WORKSPACE=1 to stay on the current workspace).
+
+Each process is remembered by a pid file in the run folder; the tmux server by its socket.
 """
 import ctypes
 import ctypes.util
@@ -12,6 +18,7 @@ import os
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -19,11 +26,33 @@ import urllib.error
 import urllib.request
 
 from . import claude, state
-from .terminal import KittyTerminal, i3_focus
+from .terminal import KittyTerminal, TmuxTerminal, i3_focus, make_token
 
 TERM_CLASS = KittyTerminal.WINDOW_CLASS
 CANVAS_CLASS = 'konvolut-canvas'
-PROCESSES = ('server', 'kitty', 'browser')
+PROCESSES = {'kitty': ('server', 'kitty', 'browser'), 'embedded': ('server', 'ttyd', 'browser')}
+MAC_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+
+# keys inside the embedded terminal: bound in tmux, without its prefix key
+TMUX_KEYS = [('C-M-Left', 'move left'), ('C-M-Right', 'move right'), ('C-M-Up', 'move up'),
+             ('C-M-Down', 'move down'), ('C-M-n', 'new-form'), ('C-M-Space', 'focus-map')]
+TMUX_CONF = """# written by konvolut start; changes here are lost
+set -g status off
+set -g mouse on
+set -sg escape-time 0
+set -g history-limit 50000
+set -g default-terminal "tmux-256color"
+set -gq allow-passthrough on
+set -sq extended-keys on
+set -asq terminal-features ",xterm-256color:RGB"
+set -g focus-events on
+# no prefix key (Ctrl+B): its commands would open windows, detach or switch the terminal to another
+# topic's session behind the map's back, and Claude Code uses Ctrl+B itself
+set -g prefix None
+set -g prefix2 None
+# the scroll position marker in the corner (and the selection) in grey instead of yellow
+set -g mode-style "fg=colour252,bg=colour238"
+"""
 
 
 def pid_path(inst, name):
@@ -84,7 +113,7 @@ def clean_env(env):
     """Do not leak the variables of the terminal or Claude session this was started from into the
     topic tabs (claude refuses to start "inside" another Claude Code session)."""
     return {k: v for k, v in env.items()
-            if not (k in ('CLAUDECODE', 'CLAUDE_PID') or k.startswith(('CLAUDE_CODE_', 'KITTY_')))}
+            if not (k in ('CLAUDECODE', 'CLAUDE_PID', 'TMUX', 'TMUX_PANE') or k.startswith(('CLAUDE_CODE_', 'KITTY_')))}
 
 
 def spawn(argv, log_path, env):
@@ -206,6 +235,87 @@ def kitty_argv(inst, session_file):
     return argv + ['--session', session_file]
 
 
+def tmux_quote(text):
+    """A string for tmux's configuration parser, also safe from run-shell's format expansion."""
+    return '"%s"' % text.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$').replace('#', '##')
+
+
+def tmux_conf_text(inst):
+    exe = '%s --home %s' % (shlex.quote(inst.executable), shlex.quote(inst.home))
+    # run-shell shows a command's output and failures over the terminal: there is nothing to show
+    binds = ['bind-key -n %s run-shell -b %s\n' % (key, tmux_quote('%s %s >/dev/null 2>&1 || true' % (exe, cmd)))
+             for key, cmd in TMUX_KEYS]
+    return TMUX_CONF + ''.join(binds)
+
+
+def tmux_terminal(inst):
+    return TmuxTerminal(inst.tmux, inst.tmux_sock, inst.tmux_conf)
+
+
+def client_option(value):
+    """A ttyd client option value: ttyd reads JSON values (true, 15) and takes anything else as text."""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value)
+
+
+def ttyd_argv(inst):
+    argv = [inst.ttyd, '-W', '-O', '-a', '-i', '127.0.0.1', '-p', str(inst.terminal_port)]
+    for key, value in inst.terminal_options.items():
+        argv += ['-t', '%s=%s' % (key, client_option(value))]
+    # ttyd takes option-like words anywhere on its command line as its own options, so the command it
+    # runs for a frame has none: the home comes in $KONVOLUT_HOME, topic and token from the frame's address
+    return argv + [sys.executable, inst.executable, 'term-attach']
+
+
+def missing_programs(inst):
+    """The programs the embedded terminal needs and that are not there, as they are shown."""
+    out = []
+    for name, path in (('tmux', inst.tmux), ('ttyd', inst.ttyd)):
+        if not shutil.which(path):
+            out.append(name if path == name else '%s (%s)' % (name, path))
+    return out
+
+
+def missing_programs_message(inst, missing):
+    lines = ['The terminal in the map window needs tmux and ttyd. Not found: %s.' % ', '.join(missing)]
+    if any(m.startswith('tmux') for m in missing):
+        lines.append('  tmux: sudo apt install tmux   or   brew install tmux')
+    if any(m.startswith('ttyd') for m in missing):
+        lines.append('  ttyd: sudo apt install ttyd   or   brew install ttyd   or   a binary from '
+                     'https://github.com/tsl0922/ttyd/releases')
+    lines.append('A program that is not on PATH: set its path as "tmux" or "ttyd" in %s.' % inst.config_path)
+    lines.append('To use a kitty window for the sessions instead, put "terminal": "kitty" into %s.' % inst.config_path)
+    return '\n'.join(lines)
+
+
+def port_answers(port):
+    try:
+        http_get('http://127.0.0.1:%d/' % port, timeout=2)
+        return True
+    except (OSError, urllib.error.URLError, ValueError):
+        return False
+
+
+def port_taken(port):
+    with socket.socket() as s:
+        s.settimeout(1)
+        return s.connect_ex(('127.0.0.1', port)) == 0
+
+
+def other_terminal(inst):
+    """The terminal of the other kind, still running from a start with the other setting, or None."""
+    if inst.terminal_kind == 'embedded':
+        return 'a kitty window' if alive(inst, 'kitty') else None
+    return 'tmux and ttyd' if alive(inst, 'ttyd') or tmux_terminal(inst).tabs(fresh=True) else None
+
+
+def terminal_alive(inst):
+    if inst.terminal_kind == 'kitty':
+        return alive(inst, 'kitty')
+    return bool(tmux_terminal(inst).tabs(fresh=True))
+
+
 def kitty_answers(inst):
     try:
         return subprocess.run([inst.kitten, '@', '--to', 'unix:' + inst.sock, 'ls'], capture_output=True,
@@ -215,21 +325,39 @@ def kitty_answers(inst):
 
 
 def start(inst):
+    embedded = inst.terminal_kind == 'embedded'
+    if embedded and missing_programs(inst):
+        print(missing_programs_message(inst, missing_programs(inst)))
+        return 1
     os.makedirs(inst.run_dir, exist_ok=True)
-    if all(alive(inst, n) for n in PROCESSES):
+    other = other_terminal(inst)
+    if other:      # its sessions would run a second time next to those of the new terminal
+        print('The map is running with the other terminal (%s). Stop it first: konvolut stop' % other)
+        print('To keep using it, set "terminal": "%s" in %s.'
+              % ('kitty' if inst.terminal_kind == 'embedded' else 'embedded', inst.config_path))
+        return 1
+    if all(alive(inst, n) for n in PROCESSES[inst.terminal_kind]):
         print('The map is already running. Stop it: konvolut stop')
         return 0
+    if embedded and not alive(inst, 'ttyd') and port_taken(inst.terminal_port):
+        print('Port %d of the terminal is in use by another program. Choose another one: "terminal_port" in %s.'
+              % (inst.terminal_port, inst.config_path))
+        return 1
     env = clean_env(os.environ)
     # A server left over from an earlier run keeps that run's settings (for example test mode).
     # When the terminal is gone, start the server afresh so every tab gets the current settings.
-    if alive(inst, 'server') and not alive(inst, 'kitty'):
+    if alive(inst, 'server') and not terminal_alive(inst):
         stop_pid(inst, 'server')
     if state.init_home(inst):
         print('Created a new map in %s.' % inst.home)
+    if embedded:
+        with open(inst.tmux_conf, 'w', encoding='utf-8') as f:     # read when the tmux server starts
+            f.write(tmux_conf_text(inst))
 
     # 1. server
     server_log = os.path.join(inst.run_dir, 'server.log')
-    if not alive(inst, 'server'):
+    new_server = not alive(inst, 'server')
+    if new_server:
         write_pid(inst, 'server', spawn([sys.executable, inst.executable, '--home', inst.home, 'serve'],
                                         server_log, env))
     for _ in range(50):
@@ -246,8 +374,31 @@ def start(inst):
             pass
         return 1
 
-    # 2. dedicated kitty: own class, own socket, own keys; first tab = default topic
-    if not alive(inst, 'kitty'):
+    if embedded:
+        # 2. ttyd: the terminal in the page, with a new access token for each of its runs
+        ttyd_log = os.path.join(inst.run_dir, 'ttyd.log')
+        if not alive(inst, 'ttyd'):
+            make_token(inst.token_path)
+            write_pid(inst, 'ttyd', spawn(ttyd_argv(inst), ttyd_log, dict(env, KONVOLUT_HOME=inst.home)))
+            for _ in range(50):
+                if port_answers(inst.terminal_port):
+                    break
+                time.sleep(0.1)
+            if not (alive(inst, 'ttyd') and port_answers(inst.terminal_port)):
+                print('The terminal (ttyd) did not come up on port %d. Last lines of its log %s:'
+                      % (inst.terminal_port, ttyd_log))
+                for line in tail(ttyd_log):
+                    print(line)
+                return 1
+        # 3. a new server makes the default topic current: its session starts
+        if new_server:
+            default = state.MapState(inst).load()['default']
+            try:
+                api_post(inst, '/api/focus', {'id': default, 'source': 'canvas'})
+            except (OSError, urllib.error.URLError):
+                pass
+    elif not alive(inst, 'kitty'):
+        # 2. dedicated kitty: own class, own socket, own keys; first tab = default topic
         if shutil.which('i3-msg') and not env.get('KONVOLUT_KEEP_WORKSPACE'):
             ws = free_i3_workspace()
             if ws:
@@ -275,51 +426,78 @@ def start(inst):
                 time.sleep(0.1)
             i3('-q', '[class="^%s$"] focus; [class="^%s$"] split horizontal' % (TERM_CLASS, TERM_CLASS))
 
-    # 4. canvas in its own browser window
+    # 4. the page in its own browser window
+    if not alive(inst, 'browser'):
+        open_browser(inst, env)
+    if embedded:
+        print('Konvolut started: one window, the terminal of the current topic on the left, the map on the right (%s).'
+              % inst.url)
+        print('Keys: on the map the arrows, N (new topic), M (hide or show the map) and Ctrl+Alt+Space (keyboard '
+              'to the terminal); in the terminal Ctrl+Alt+arrows, Ctrl+Alt+N and Ctrl+Alt+Space (keyboard to the map).')
+        print('Closing the window keeps the sessions running: konvolut start opens it again. Stop: konvolut stop')
+    else:
+        print('Konvolut started: terminal on the left, map on the right (%s).' % inst.url)
+        print('Keys: on the map the arrows and N (new topic), in the terminal Ctrl+Alt+arrows and Ctrl+Alt+N. '
+              'Stop: konvolut stop')
+    return 0
+
+
+def open_browser(inst, env):
+    """Chrome as an app window, else Firefox, both with a profile of their own; else the system's opener."""
     browser_log = os.path.join(inst.run_dir, 'browser.log')
-    if alive(inst, 'browser'):
-        pass
-    elif shutil.which('google-chrome'):
-        write_pid(inst, 'browser', spawn(['google-chrome', '--app=' + inst.url,
+
+    def chrome(program):
+        write_pid(inst, 'browser', spawn([program, '--app=' + inst.url,
                                           '--user-data-dir=' + os.path.join(inst.run_dir, 'chrome'),
                                           '--class=' + CANVAS_CLASS, '--no-first-run', '--no-default-browser-check'],
                                          browser_log, env))
+    opener = 'open' if sys.platform == 'darwin' else 'xdg-open'
+    if shutil.which('google-chrome'):
+        chrome('google-chrome')
     elif shutil.which('firefox'):
         profile = os.path.join(inst.run_dir, 'firefox')
         os.makedirs(profile, exist_ok=True)
         write_pid(inst, 'browser', spawn(['firefox', '--new-instance', '--profile', profile, '--class', CANVAS_CLASS,
                                           '--new-window', inst.url], browser_log, env))
+    elif os.path.exists(MAC_CHROME):
+        chrome(MAC_CHROME)
+    elif shutil.which(opener):
+        spawn([opener, inst.url], browser_log, env)      # hands the address over and exits: no pid to keep
+        print('Opened the map in your default browser: %s' % inst.url)
     else:
         print('No browser found. Open it by hand: %s' % inst.url)
-    print('Konvolut started: terminal on the left, map on the right (%s).' % inst.url)
-    print('Keys: on the map the arrows and N (new topic), in the terminal Ctrl+Alt+arrows and Ctrl+Alt+N. '
-          'Stop: konvolut stop')
-    return 0
 
 
 def stop(inst):
     print('Stopping Konvolut...')
-    for name in ('browser', 'kitty', 'server'):
+    for name in ('browser', 'kitty', 'ttyd', 'server'):
         stop_pid(inst, name)
-    try:
-        os.remove(inst.sock)
-    except FileNotFoundError:
-        pass
+    if tmux_terminal(inst).kill_server():
+        print('  stopped: tmux server with the topic sessions')
+    for path in (inst.sock, inst.tmux_sock, inst.token_path):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
     print('Done.')
     return 0
 
 
 def status(inst):
-    for name in PROCESSES:
+    print('  terminal: %s' % ('in the map window (tmux and ttyd)' if inst.terminal_kind == 'embedded' else 'kitty window'))
+    for name in PROCESSES[inst.terminal_kind]:
         if alive(inst, name):
             print('  %s: running (pid %d)' % (name, read_pid(inst, name)))
         else:
             print('  %s: not running' % name)
+    if inst.terminal_kind == 'embedded':
+        tabs = tmux_terminal(inst).tabs(fresh=True)
+        print('  tmux server: ' + ('running (sessions: %d)' % len(tabs) if tabs else 'not running'))
     try:
         s = json.loads(http_get(inst.url + '/api/state', timeout=5))
         lab = {t['id']: t['label'] for t in s['topics']}
         print('  current topic: %s (%s)' % (lab[s['current']], s['current']))
-        print('  open tabs: ' + (', '.join(lab[i] for i in s['open']) or 'none'))
+        print('  topics with an open session: ' + (', '.join(lab[i] for i in s['open']) or 'none'))
         print('  open sessions: %d' % s['sessions'])
         if s.get('launching'):
             print('  starting: ' + lab[s['launching']])
@@ -333,11 +511,22 @@ def status(inst):
     return 0
 
 
-def new_form(inst):
-    """From the topic terminal (Ctrl+Alt+N): open the new-topic form on the canvas and give it the keyboard."""
+def ui_request(inst, action):
     try:
-        api_post(inst, '/api/ui', {'action': 'new_topic'})
+        api_post(inst, '/api/ui', {'action': action})
     except (OSError, urllib.error.URLError):
         pass
-    i3_focus(CANVAS_CLASS)
+
+
+def new_form(inst):
+    """From the topic terminal (Ctrl+Alt+N): open the new-topic form on the canvas and give it the keyboard."""
+    ui_request(inst, 'new_topic')
+    if inst.terminal_kind == 'kitty':
+        i3_focus(CANVAS_CLASS)
+    return 0
+
+
+def focus_map(inst):
+    """From the embedded terminal (Ctrl+Alt+Space): the keyboard goes to the map."""
+    ui_request(inst, 'focus_map')
     return 0

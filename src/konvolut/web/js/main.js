@@ -11,6 +11,7 @@
 //   card.js       the card of the current topic
 //   history.js    the conversation panel
 //   new-topic.js  the new-topic dialog
+//   term.js       the terminal in the map window: frames of the topic sessions, divider, hiding the map
 //   keys.js       keyboard
 import './view.js';
 import './canvas.js';
