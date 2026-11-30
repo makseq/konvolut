@@ -16,9 +16,7 @@ MARK_GAP = 2.0
 BADGE_OUT = 8.5 + 0.75          # the open-debts badge, upper right: radius 8.5, outline 1.5
 BADGE_AT = MARK_GAP + BADGE_OUT
 ASK_OUT = 7.0 + 1               # the "?", lower left: radius 7, outline 2; the reply dot in the same place
-ASK_AT = MARK_GAP + ASK_OUT     # (radius 6.5, outline 2, centre MARK_GAP + 7.5 out) lies inside it
-NOTE_HALF = (6.0 * 1.4 + 1.6) / 2   # the unread-notes diamond, lower right: a square of side 10 turned 45 degrees,
-NOTE_AT = MARK_GAP + NOTE_HALF      # its side towards the dot 5 from its centre, its corners 5 * sqrt(2)
+ASK_AT = MARK_GAP + ASK_OUT     # (radius 5.85, outline 2, centre MARK_GAP + 6.85 out) lies inside it
 FONT = 13.0
 CHAR_W = 0.62 * FONT
 LINE_H = 14.0
@@ -94,8 +92,9 @@ def hint_glyphs(topics, neighbours):
 
 def shapes(t, glyphs):
     """What the page draws for a topic: ('c', x, y, r) circles and ('r', x0, y0, x1, y1) boxes, in this order:
-    the halo of the current topic, the label with its tag line, the debts badge, the "?" (or reply dot),
-    the unread-notes diamond (as the circle round it) and, with glyphs, the widest arrow-key cap it gets."""
+    the halo of the current topic, the label with its tag line, the debts badge, the "?" (or reply dot)
+    and, with glyphs, the widest arrow-key cap it gets. What moves (the turning ring of a working agent, the
+    wave round the "?" or the reply dot) is drawn only and keeps no room of its own."""
     x, y = t['x'], t['y']
     r = radius(t)
     lines = wrap_label(t['label'])
@@ -103,9 +102,9 @@ def shapes(t, glyphs):
     base = y + r + LABEL_Y
     top = base - FONT * 0.8
     bottom = base + (len(lines) - 1) * LINE_H + 4 + TAG_H
-    b, q, n = ((r + at) * math.sqrt(0.5) for at in (BADGE_AT, ASK_AT, NOTE_AT))
+    b, q = ((r + at) * math.sqrt(0.5) for at in (BADGE_AT, ASK_AT))
     out = [('c', x, y, r + HALO), ('r', x - half, top, x + half, bottom), ('c', x + b, y - b, BADGE_OUT),
-           ('c', x - q, y + q, ASK_OUT), ('c', x + n, y + n, NOTE_HALF * math.sqrt(2))]
+           ('c', x - q, y + q, ASK_OUT)]
     if glyphs:
         # the cap's painted lower right corner (outline and shadow included) on the diagonal, MARK_GAP from the
         # circle; a cap of several keys grows to the left

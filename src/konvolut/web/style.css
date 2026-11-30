@@ -185,21 +185,30 @@ kbd {
 .node .bg { display: none; }
 .node.has-bg .bg { display: inline; }
 .node.is-dim .bg { opacity: 0.75; }
-/* the agent is working, or background tasks run: two rings in the topic's colour, half a period apart, come out
-   from under the dot and grow (to --pulse-scale, set per topic); each fades in at the dot's edge and is gone
-   again when it has grown, so no ring is seen to start or stop. The line keeps its width as the ring grows,
-   the dot keeps its size. Weaker on a dimmed topic, but still there */
-.node .pulse, .lg .workpulse {
-  fill: none; stroke-width: 2.5; opacity: 0; pointer-events: none; vector-effect: non-scaling-stroke;
-  transform-box: fill-box; transform-origin: center; --pulse-peak: 0.7;
+/* The moving marks (js/marks.js), drawn only while they mean something. The agent is working, or background tasks
+   run: a ring in the topic's colour turns round the dot, one turn in 1.3 s, its head bright, its tail fading out.
+   It turns about the dot's centre: its box (an invisible whole circle included) is centred there. Weaker on a
+   dimmed topic, but still there */
+.spin { pointer-events: none; transform-box: fill-box; transform-origin: center; animation: spin 1.3s linear infinite; }
+.spin .spin-box { fill: none; stroke: none; }
+.spin path { fill: none; stroke: var(--c-topic); stroke-width: 2.4; }
+.node.is-dim .spin { opacity: 0.45; }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* The "?" or the reply dot needs the owner: two rings in the reply colour, half a period apart, come out from under
+   the mark and grow (to --wave-scale, set per mark); each fades in at the mark's edge and is gone again when it has
+   grown, so no ring is seen to start or stop. The line keeps its width as the ring grows. Weaker on a dimmed
+   topic */
+.wave {
+  fill: none; stroke: var(--c-reply); stroke-width: 2; opacity: 0; pointer-events: none; vector-effect: non-scaling-stroke;
+  transform-box: fill-box; transform-origin: center; --wave-peak: 0.75;
+  animation: wave 2.4s cubic-bezier(0.25, 0.1, 0.35, 1) infinite;
 }
-.node.is-dim .pulse { --pulse-peak: 0.4; }
-.node.is-working .pulse, .lg .workpulse { animation: pulse 2.4s cubic-bezier(0.25, 0.1, 0.35, 1) infinite; }
-.node.is-working .pulse-2, .lg .workpulse-2 { animation-delay: -1.2s; }
-@keyframes pulse {
+.wave-2 { animation-delay: -1.2s; }
+.node.is-dim .wave { --wave-peak: 0.4; }
+@keyframes wave {
   0% { transform: scale(1); opacity: 0; }
-  22% { opacity: var(--pulse-peak); }
-  100% { transform: scale(var(--pulse-scale)); opacity: 0; }
+  22% { opacity: var(--wave-peak); }
+  100% { transform: scale(var(--wave-scale)); opacity: 0; }
 }
 .node .label {
   font: 500 13px var(--font); fill: var(--c-ink); text-anchor: middle;
@@ -210,8 +219,6 @@ kbd {
   font: 600 11.5px var(--font); fill: var(--c-accent); text-anchor: middle;
   paint-order: stroke; stroke: var(--c-panel); stroke-width: 4px; stroke-linejoin: round;
 }
-.node .mail { fill: var(--c-new); stroke: var(--c-panel); stroke-width: 1.6; opacity: 0; }
-.node.has-mail .mail { opacity: 1; }
 /* the arrow-key caps show only while Shift is held (keys.js) */
 #map:not(.show-hints) #hints { display: none; }
 .hint { cursor: pointer; }
@@ -224,7 +231,7 @@ kbd {
 .badge text { fill: var(--c-panel); font: 700 10.5px var(--font); text-anchor: middle; dominant-baseline: central; }
 .badge.is-zero circle { fill: var(--c-panel); stroke: var(--c-ink-2); }
 .badge.is-zero text { fill: var(--c-ink-2); }
-/* a topic's colour (colorClass in MapCanvas.js) on its dot, the rings of its working agent and its swatches */
+/* a topic's colour (colorClass in MapCanvas.js) on its dot, the turning ring of its working agent and its swatches */
 .col-0 { --c-topic: var(--col-0); }
 .col-1 { --c-topic: var(--col-1); }
 .col-2 { --c-topic: var(--col-2); }
@@ -234,7 +241,6 @@ kbd {
 .col-6 { --c-topic: var(--col-6); }
 .col-7 { --c-topic: var(--col-7); }
 .node .dot { fill: var(--c-topic); }
-.node .pulse { stroke: var(--c-topic); }
 .swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c-topic); }
 
 /* legend: collapsed in the corner of the map; "Reset view" next to it while the view is zoomed or moved by
@@ -267,11 +273,11 @@ kbd {
 .lg .askdot { stroke-width: 1; }
 .lg .askt { font-size: 9.5px; }
 .lg .workdot { fill: var(--c-ink-2); }
-.lg .workpulse { stroke: var(--c-ink-2); stroke-width: 2; }
+.lg .spin path { stroke: var(--c-ink-2); stroke-width: 2; }
+.lg .wave { stroke-width: 1.5; }
 .lg .bgt { font-size: 9.5px; stroke-width: 2px; }
 .lg .bd { fill: var(--c-ink); }
 .lg .bdt { fill: var(--c-panel); font: 700 9px var(--font); text-anchor: middle; dominant-baseline: central; }
-.lg .ml { fill: var(--c-new); }
 .lg .kc { fill: var(--c-panel); stroke: var(--c-ink); stroke-width: 1.2; }
 .lg .kcs { fill: var(--c-ink); }
 .lg .kct { fill: var(--c-ink); font: 700 10.5px var(--font); text-anchor: middle; dominant-baseline: central; }
@@ -470,7 +476,7 @@ details.sub > summary:hover { color: var(--c-ink); }
 .dlg-err:empty { display: none; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
-  /* no ripple: a dashed rim marks the working agent instead */
-  .node.is-working .pulse, .lg .workpulse { animation: none; display: none; }
+  /* nothing turns or ripples: a dashed rim marks the working agent instead, the red marks stand still */
+  .spin, .wave { animation: none; display: none; }
   .node.is-working .dot, .lg .workdot { stroke: var(--c-ink); stroke-width: 2; stroke-dasharray: 3 2; }
 }

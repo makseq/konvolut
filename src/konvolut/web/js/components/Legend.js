@@ -2,6 +2,7 @@
 import { html } from '../lib.js';
 import { store } from '../store.js';
 import { icon } from '../icons.js';
+import { spinRing, waveRings } from '../marks.js';
 
 export function Legend() {
   return html`<details className="legend" id="legend">
@@ -19,11 +20,10 @@ export function Legend() {
       </div>
       <div className="row">
         <span className="lg"><svg width="14" height="14"><circle className="bd" cx="7" cy="7" r="6.5" /><text className="bdt" x="7" y="7.5">3</text></svg>open debts</span>
-        <span className="lg"><svg width="12" height="12"><rect className="ml" x="2" y="2" width="8" height="8" transform="rotate(45 6 6)" /></svg>unread notes</span>
-        <span className="lg"><svg width="12" height="12"><circle className="replydot" cx="6" cy="6" r="5" /></svg>the agent answered, not read yet</span>
-        <span className="lg"><svg width="14" height="14"><circle className="askdot" cx="7" cy="7" r="6.5" /><text className="askt" x="7" y="7.5">?</text></svg>the agent asks you something</span>
-        <span className="lg"><svg width="22" height="22"><circle className="workpulse" cx="11" cy="11" r="5.5" style=${{ '--pulse-scale': '1.8' }} /><circle className="workpulse workpulse-2" cx="11" cy="11" r="5.5" style=${{ '--pulse-scale': '1.8' }} /><circle className="workdot" cx="11" cy="11" r="5.5" /></svg>the agent is working</span>
-        <span className="lg"><svg width="16" height="16"><circle className="workdot" cx="8" cy="8" r="7.5" /><text className="bgt" x="8" y="8.5">2</text></svg>background tasks running</span>
+        <span className="lg"><svg width="22" height="22">${waveRings('11', '11', 5, 5)}<circle className="replydot" cx="11" cy="11" r="5" /></svg>the agent answered, not read yet</span>
+        <span className="lg"><svg width="24" height="24">${waveRings('12', '12', 6.5, 4.5)}<circle className="askdot" cx="12" cy="12" r="6.5" /><text className="askt" x="12" y="12.5">?</text></svg>the agent asks you something</span>
+        <span className="lg"><svg width="22" height="22"><circle className="workdot" cx="11" cy="11" r="5.5" /><g transform="translate(11,11)">${spinRing(8.5)}</g></svg>the agent is working</span>
+        <span className="lg"><svg width="24" height="24"><circle className="workdot" cx="12" cy="12" r="7.5" /><text className="bgt" x="12" y="12.5">2</text><g transform="translate(12,12)">${spinRing(10.5)}</g></svg>background tasks running</span>
         <span className="lg"><svg width="17" height="17"><rect className="kcs" x="1" y="2.5" width="15" height="14" rx="4" /><rect className="kc" x="1" y="1" width="15" height="14" rx="4" /><text className="kct" x="8.5" y="8">→</text></svg>where this arrow key leads (hold Shift)</span>
       </div>
       <div className="row"><span><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> neighbouring topic; click a dot to open it, drag a dot to move it. <kbd>N</kbd> new topic. In the terminal <kbd>Ctrl+Alt</kbd>+arrows and <kbd>Ctrl+Alt+N</kbd>.</span></div>

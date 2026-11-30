@@ -106,7 +106,7 @@ def test_shapes_of_one_topic_keep_apart(msgs, label):
     assert len(layout.wrap_label(label)) == (1 if label == 'Shed' else 2)
     for glyphs in (1, 4):
         halo, *parts = layout.shapes(t, glyphs)
-        label_box, badge, ask, note, cap = parts
+        label_box, badge, ask, cap = parts
         for i, p in enumerate(parts):
             for q in parts[i + 1:]:
                 assert layout.gap(p, q) > 0, (p, q)

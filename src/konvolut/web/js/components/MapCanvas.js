@@ -2,11 +2,12 @@
 // mouse side of zoom and pan (the maths is in view.js, which sets the SVG viewBox directly).
 import { html, useState, useRef, useLayoutEffect } from '../lib.js';
 import { store, setState } from '../store.js';
-import { MARK_GAP, BADGE_R, BADGE_AT, NOTE_R, NOTE_AT, REPLY_R, REPLY_AT, ASK_R, ASK_AT, LABEL_Y, PULSE_GROW, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_LINE, HINT_DROP, MODE_CLS, MODE_LONG, ARROWS, FAMILY_COLORS } from '../constants.js';
+import { MARK_GAP, BADGE_R, BADGE_AT, REPLY_R, REPLY_AT, ASK_R, ASK_AT, SPIN_AT, SPIN_AT_CUR, LABEL_Y, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_LINE, HINT_DROP, MODE_CLS, MODE_LONG, ARROWS, FAMILY_COLORS } from '../constants.js';
 import { answerTime } from '../dates.js';
 import { attachView, flushView, layoutView, resetView, wheelZoom, panBy, hasView, sliding } from '../view.js';
 import { call, focusTopic } from '../api.js';
 import { icon } from '../icons.js';
+import { spinRing, waveRings } from '../marks.js';
 import { toast } from './Toast.js';
 import { Legend } from './Legend.js';
 import { pressOnMap } from './TerminalPane.js';
@@ -253,11 +254,11 @@ function TopicNode({ n, related, onDown }) {
   const q = live.queue || [], open = live.open || [];
   const openDebts = n.open !== undefined ? n.open : (n.open_count || 0);
   // the question is not marked on the current topic: its terminal shows it; it is marked again when the owner leaves
-  const asks = !!n.waiting && n.id !== cur, bg = n.background || 0;
+  const asks = !!n.waiting && n.id !== cur, bg = n.background || 0, working = !!n.working || bg > 0;
+  const replied = !!n.replied && !asks;
   const cls = 'node ' + colorClass(n) + (n.id === cur ? ' is-cur' : '') +
-    (!related || related[n.id] ? '' : ' is-dim') + (n.unread ? ' has-mail' : '') + (asks ? ' has-ask' : '') +
-    (n.replied && !asks ? ' has-reply' : '') + (n.working || bg > 0 ? ' is-working' : '') + (bg > 0 ? ' has-bg' : '') +
-    (d && d.t === n && d.moved ? ' is-drag' : '');
+    (!related || related[n.id] ? '' : ' is-dim') + (asks ? ' has-ask' : '') + (replied ? ' has-reply' : '') +
+    (working ? ' is-working' : '') + (bg > 0 ? ' has-bg' : '') + (d && d.t === n && d.moved ? ' is-drag' : '');
   const at = n.replied ? answerTime(n.replied_at) : '';
   const where = store.embedded ? 'session' : 'tab';     // a kitty terminal has a tab per topic
   const about = [open.indexOf(n.id) >= 0 ? where + ' open' : 'no open ' + where, 'open debts: ' + openDebts];
@@ -268,12 +269,14 @@ function TopicNode({ n, related, onDown }) {
   if (n.replied) about.push('the agent answered' + (at ? ' ' + at : '') + ', not read yet');
   const title = n.name + ' (' + about.join(', ') + ')';
   const r = n.r.toFixed(1);
-  // the agent is working: two rings, half a period apart, come out from under the dot and grow to PULSE_GROW beyond
-  // its edge; above the halo, below the current-topic ring, so they never hide that ring
-  const grow = { '--pulse-scale': ((n.r + PULSE_GROW) / n.r).toFixed(3) };
   // the marks outside the circle, on its diagonals (constants.js): their centres, as offsets along x and y
-  const badge = ((n.r + BADGE_AT) * Math.SQRT1_2).toFixed(1), note = (n.r + NOTE_AT) * Math.SQRT1_2;
+  const badge = ((n.r + BADGE_AT) * Math.SQRT1_2).toFixed(1);
   const reply = ((n.r + REPLY_AT) * Math.SQRT1_2).toFixed(1), ask = ((n.r + ASK_AT) * Math.SQRT1_2).toFixed(1);
+  // The moving marks (marks.js) lie under the dot and its marks, above the halo. The "?" or the reply dot sends out
+  // its wave: something here needs the owner. While the agent works, or background tasks run, a ring turns round the
+  // dot; on the current topic outside its selection ring.
+  const wave = asks ? waveRings('-' + ask, ask, ASK_R) : (replied ? waveRings('-' + reply, reply, REPLY_R) : null);
+  const spin = working ? spinRing(n.r + (n.id === cur ? SPIN_AT_CUR : SPIN_AT)) : null;
   // The number of running background tasks is in the middle of the dot, which no mark covers. It is as big as the
   // badge's digits, so it reads as well, and grows with the circle
   const bgSize = { fontSize: Math.max(10.5, Math.min(14, n.r * 0.8)).toFixed(1) + 'px' };
@@ -282,8 +285,8 @@ function TopicNode({ n, related, onDown }) {
       onPointerDown=${function (e) { onDown(e, n); }}>
     <title>${title}</title>
     <circle className="halo" r=${(n.r + 13).toFixed(1)} />
-    <circle className="pulse" r=${r} style=${grow} />
-    <circle className="pulse pulse-2" r=${r} style=${grow} />
+    ${wave}
+    ${spin}
     <circle className="sel-ring" r=${(n.r + 6).toFixed(1)} />
     <circle className="back" r=${r} />
     <circle className="dot" r=${r} />
@@ -292,8 +295,6 @@ function TopicNode({ n, related, onDown }) {
       <circle r=${String(ASK_R)} />
       <text y="0.5">?</text>
     </g>
-    <rect className="mail" x=${(note - NOTE_R * 0.7).toFixed(1)} y=${(note - NOTE_R * 0.7).toFixed(1)} width=${(NOTE_R * 1.4).toFixed(1)} height=${(NOTE_R * 1.4).toFixed(1)}
-      transform=${'rotate(45 ' + note.toFixed(1) + ' ' + note.toFixed(1) + ')'} />
     <g className=${openDebts ? 'badge' : 'badge is-zero'} transform=${'translate(' + badge + ',-' + badge + ')'}>
       <circle r=${BADGE_R} />
       <text>${String(openDebts)}</text>

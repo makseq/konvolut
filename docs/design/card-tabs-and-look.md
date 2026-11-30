@@ -79,7 +79,7 @@ spells out `[hidden] { display: none }` for the panels, so a `display` set on a 
 one.
 
 **Counts on the tabs:** Debts shows the open debts and, apart from them and never added in, the unread
-notes of its Inbox (with a diamond, as on the map); Conclusions shows their number; Conversation shows the
+notes of its Inbox (with a diamond); Conclusions shows their number; Conversation shows the
 number of messages only when the map's state counts them for the topic on screen (the server counts its own
 current topic, which can differ for a moment from the one just clicked). A screen reader gets the same
 numbers in words.
@@ -178,14 +178,20 @@ whichever marks a topic has, so a mark never moves when another one comes or goe
 
 - the open-debts badge at the upper right (-45 degrees): radius 8.5 with a 1.5 outline, its centre 11.25
   beyond the circle;
-- the reply dot (radius 6.5, outline 2, 9.5 beyond) or, in its place, the "?" of a question (radius 7,
-  outline 2, 10 beyond) at the lower left;
-- the unread-notes diamond at the lower right: a square of side 8.4 turned 45 degrees, with its 1.6 outline a
-  square of side 10, its centre 7 beyond the circle;
+- the reply dot (radius 5.85, outline 2, 8.85 beyond) or, in its place, the "?" of a question (radius 7,
+  outline 2, 10 beyond) at the lower left; the reply dot lies inside the circle kept for the "?". Both send
+  out a wave, two rings in the red that grow 7 beyond the mark's edge and fade: something here needs you;
 - the number of background tasks in the middle of the dot, which no mark covers any more, as big as the
   badge's digits and growing with the circle;
 - the arrow-key cap shown while Shift is held at the upper left, its painted lower right corner (outline and
-  shadow included) on the diagonal, 2 from the circle.
+  shadow included) on the diagonal, 2 from the circle;
+- while the agent works or background tasks run, a ring in the topic's colour that turns (one turn in 1.3 s):
+  an arc of 300 degrees, bright at its head and fading to its tail, 3 beyond the circle (2.4 wide) and painted
+  under the marks; on the current topic 10.4 beyond it, between the selection ring and the edge of the halo.
+  With reduced motion asked for, nothing turns or ripples: the working dot gets a dashed rim instead.
+
+The unread-notes diamond that sat at the lower right was later taken off the map; the dot's tooltip still
+counts the unread notes, and the Debts tab shows them.
 
 On the current topic the marks lie on its selection ring (radius r + 6, 3.5 wide), whose line their outline
 cuts. The label starts lower than before: its first baseline is 25 below the circle instead of 17, so its
@@ -193,8 +199,8 @@ tallest letters with their 2 px outline stay below the halo of the current topic
 smallest circle (r 10.4), below the lower marks; the "starting..." or "queued" line follows it.
 
 **The numbers are shared with `layout.py`.** `web/js/constants.js` (the page) and `layout.py` (which places a
-new topic where its shapes overlap nothing) hold the same values: the radius rule, `MARK_GAP`, the badge,
-"?" and diamond sizes and distances, `LABEL_Y`, `LINE_H` and the key cap's size. A change on one side is a
+new topic where its shapes overlap nothing) hold the same values: the radius rule, `MARK_GAP`, the badge and
+"?" sizes and distances, `LABEL_Y`, `LINE_H` and the key cap's size. A change on one side is a
 change on the other; both files say so at the top. `layout.py` keeps a mark's place free even when the topic
 has no such mark, so an arriving reply never lands on a neighbour. A test (`tests/test_state.py`) checks that
 the shapes of one topic do not overlap each other on the smallest and a large circle, with labels of one and
@@ -265,7 +271,8 @@ whole number from 0 to 7 (a boolean included) is refused. The state answer carri
 and the card answer on both link lists.
 
 **On the page** one function gives every topic's colour (its own, else its family's), and everything coloured
-by topic uses it: the dot, the rings of its working agent, the card head and the swatches of the link lists.
+by topic uses it: the dot, the turning ring of its working agent, the card head and the swatches of the link
+lists.
 The Settings tab has a "Colour" row: "As the family" and the eight swatches, one group of radio buttons (Tab
 comes in at the chosen one, the arrows choose, the chosen one is ringed). The drawn topic takes a choice at
 once; the next map state brings it everywhere else. If the save fails, the topic gets back the colour the

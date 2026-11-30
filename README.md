@@ -185,15 +185,15 @@ Space held, dragging moves the map from anywhere, also from a dot (which then st
 click on an empty spot, the 0 key or "Reset view" brings back the automatic view.
 
 Marks on a topic's dot show what its agent is doing.
-- While the agent is working on your message, rings in the topic's colour keep spreading out from its
-  dot, two at a time, each fading in at the dot's edge and out again as it grows (if your system asks for
-  reduced motion, the dot gets a dashed rim instead). They stop when the agent has finished its answer,
-  when the answer ended on an error, when you stopped the agent with Esc, or while it waits for you (next
-  point), and a session that is started or resumed (for example after it was closed in the middle of an
-  answer) does not pulse until you write to it.
+- While the agent is working on your message, a ring in the topic's colour turns round its dot, bright
+  at its head and fading to its tail (if your system asks for reduced motion, the dot gets a dashed rim
+  instead). It stops when the agent has finished its answer, when the answer ended on an error, when you
+  stopped the agent with Esc, or while it waits for you (next point), and a session that is started or
+  resumed (for example after it was closed in the middle of an answer) shows no ring until you write to it.
 - When the agent asks you something (a question, a plan to approve, or a permission it needs), a red dot
-  with a white "?" sits at the lower left of the circle. It is not shown on the current topic, whose
-  terminal shows the question, and comes back if you leave the topic without answering. It goes when you
+  with a white "?" sits at the lower left of the circle, sending out small red waves. It is not shown on
+  the current topic, whose terminal shows the question, and comes back if you leave the topic without
+  answering. It goes when you
   have answered a question or a plan, when you pressed Esc or wrote a new message, when the turn ended, or
   when the session was closed. A permission you give leaves no trace of its own in the session's file: its
   "?" goes only when the allowed command has finished (so it stays while a long command runs), or at once
@@ -201,12 +201,12 @@ Marks on a topic's dot show what its agent is doing.
   that "?" stays until the turn ends or you write again. A helper that runs in the background cannot ask
   you: Claude Code refuses such a call by itself, but the "?" shows all the same, until the turn ends or
   you write again.
-- When the agent has answered and you have not looked at its topic since, a red dot sits at the same place
-  (the "?" goes first); it goes when you open the topic (a stay of less than two seconds does not count, as
-  for the "new" marks on the card), and hovering the topic's dot shows the time of the answer (with its
-  date if it was not today).
+- When the agent has answered and you have not looked at its topic since, a smaller red dot sits at the
+  same place, with the same waves (the "?" goes first); it goes when you open the topic (a stay of less
+  than two seconds does not count, as for the "new" marks on the card), and hovering the topic's dot shows
+  the time of the answer (with its date if it was not today).
 - While background tasks of the session run (commands, monitors, agents, workflows or tool calls it moved
-  to the background), their number is written on the dot ("9+" above nine), and the rings spread out too,
+  to the background), their number is written on the dot ("9+" above nine), and the ring turns too,
   also when the agent itself has finished its answer. Only tasks started since the session was last
   started count: none survives its Claude Code process.
 
@@ -466,7 +466,8 @@ src/konvolut/
     js/api.js           polling the map state and applying it; sending changes
     js/view.js          zoom, pan and the automatic view
     js/keys.js          keyboard (shortcuts follow the physical keys)
-    js/dates.js, constants.js, icons.js   small shared parts (icons: the line icons of the buttons)
+    js/dates.js, constants.js, icons.js, marks.js   small shared parts (icons: the line icons of the
+                        buttons; marks: the moving marks of a dot, for the map and the legend)
     js/theme.js         a classic script run before the stylesheet: the chosen colour scheme, so the
                         page never shows the other one first
     js/components/      App, Header (with the message bar), MapCanvas (+ Legend), Card (its tabs; the
