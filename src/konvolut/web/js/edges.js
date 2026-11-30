@@ -330,7 +330,7 @@ function setPorts(lines, hub) {
   for (let again = true; again;) {
     const sides = Object.create(null);
     lines.forEach(function (l) {
-      if (l.straight && offAxis(l, hub)) return;
+      if (l.straight && offAxis(l, hub)) { l.o = 0; return; }   // no port: none of the side's reach (portReach)
       const k = (l.f.across ? 'x' : 'y') + l.f.g;
       (sides[k] = sides[k] || []).push(l);
     });

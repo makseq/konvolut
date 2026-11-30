@@ -327,6 +327,14 @@ Object.keys(rowScenes).forEach(function (name) {
   });
 });
 
+// (l) a port given back counts no more: the elbow that leaves by the right side lies SPREAD (10) beyond the one
+// port left there (the aligned line's, on the axis), not beyond the port the diagonal line gave back
+const back = route(Object.assign(dot('hub', 0, 0), { lines: ['h'] }), [Object.assign(dot('a', 200, 0, SMALL, 'a'), { in: null }),
+  Object.assign(dot('b', 300, 400, SMALL, 'b'), { in: null }), dot('dg', 200, 200, SMALL, 'Diagonal')], [dot('x', 20, 100, SMALL, 'Unlinked')]);
+checkRoutes('(l)', back);
+const bl = back.routes[1] && back.routes[1].line;
+check(bl && Math.abs(bl[0][1] - bl[1][1]) < 0.01 && bl[0][1] < 10.01, '(l): the line to b leaves ' + (bl ? bl[0][1].toFixed(1) : '?') + ' off the axis, not 10');
+
 // no line where T lies on the hub
 check(route(hub, [dot('n1', 0, 0)]).routes[0] === null, '(same place): a line where T lies on the hub');
 
