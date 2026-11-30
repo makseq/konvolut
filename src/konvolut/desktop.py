@@ -13,6 +13,8 @@ Each process is remembered by a pid file in the run folder; the tmux server by i
 """
 import ctypes
 import ctypes.util
+import gzip
+import http.client
 import json
 import os
 import re
@@ -25,6 +27,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import zlib
 
 from . import claude, state
 from .terminal import KittyTerminal, TmuxTerminal, i3_focus, make_token
@@ -57,6 +60,41 @@ set -g mode-style "fg=colour252,bg=colour238"
 unbind-key -q -n MouseDown3Pane
 unbind-key -q -n M-MouseDown3Pane
 """
+# Mouse selections in copy mode (both key tables: tmux takes vi keys when $EDITOR or $VISUAL names vi).
+# One made scrolled up into the history is copied and stays highlighted where it is; a plain click removes
+# the highlight. (tmux's own bindings always end copy mode, which throws the view to the bottom.) One that
+# starts at the live end is copied and copy mode ends, as with tmux's own bindings, so that what is typed
+# next goes to the program, even when the drag scrolled the view up on the top row: that drag opens copy
+# mode and marks the pane until the release (without -e, as tmux's own binding: with it, the wheel turned
+# down while the button is held would end copy mode at the end and lose the selection). A drag held on the
+# top or the bottom row scrolls line by line, and tmux does not stop that on the release while copy mode
+# stays: stop-selection and middle-line freeze the selection and take tmux's cursor off that row, which
+# stops it. A press in copy mode starts a new gesture: it also drops the mark of a live-end drag whose copy
+# mode a key ended before the release (the release then went to no binding).
+# Typing or pasting always goes to the program: the page's script (ttyd_page.js) sends a key of its own
+# (User0) before every key and every paste; in copy mode it leaves copy mode, elsewhere it is not bound and
+# reaches no program. (Escape typed just before another key can reach tmux glued to that key's User0, which
+# tmux reads as Alt+User0: that is bound to Escape, or the program would get a stray byte for it.)
+COPY_STAY = '{ send-keys -X copy-pipe-no-clear ; send-keys -X stop-selection ; send-keys -X middle-line }'
+COPY_DONE = 'if-shell -F "#{scroll_position}" %s { send-keys -X copy-pipe-and-cancel }' % COPY_STAY
+DRAG_DONE = ('if-shell -F "#{&&:#{scroll_position},#{!=:#{@konvolut-live-drag},1}}" %s '
+             '{ send-keys -X copy-pipe-and-cancel } \\; set-option -pu @konvolut-live-drag' % COPY_STAY)
+COPY_BINDINGS = '# mouse selections: scrolled up, copy and stay; from the live end, copy and leave copy mode\n' + (
+    'bind-key -n MouseDrag1Pane if-shell -F "#{||:#{pane_in_mode},#{mouse_any_flag}}" { send-keys -M } '
+    '{ copy-mode -M ; set-option -p @konvolut-live-drag 1 }\n'
+    '# the key the page sends before what is typed or pasted (ttyd_page.js): leaves copy mode\n'
+    'set -s user-keys[0] "\\e[9999~"\n'
+    '# Escape that arrives glued to the next key (the page was busy) reads as Alt + that key: it is Escape\n'
+    'bind-key -n M-User0 send-keys Escape\n') + ''.join(
+    'bind-key -T %s MouseDown1Pane select-pane \\; send-keys -X clear-selection \\; '
+    'set-option -pu @konvolut-live-drag\n'
+    'bind-key -T %s MouseDragEnd1Pane %s\n'
+    'bind-key -T %s DoubleClick1Pane select-pane \\; send-keys -X select-word \\; run-shell -d 0.3 \\; %s\n'
+    'bind-key -T %s TripleClick1Pane select-pane \\; send-keys -X select-line \\; run-shell -d 0.3 \\; %s\n'
+    'bind-key -T %s User0 send-keys -X cancel\n'
+    % (table, table, DRAG_DONE, table, COPY_DONE, table, COPY_DONE, table)
+    for table in ('copy-mode', 'copy-mode-vi'))
+TTYD_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ttyd_page.js')
 
 
 def pid_path(inst, name):
@@ -270,9 +308,13 @@ def tmux_conf_text(inst, env=None):
              for key, cmd in TMUX_KEYS]
     copy = clipboard_command(os.environ if env is None else env)
     # what the mouse selects goes to the system clipboard when the button is released (tmux does not expand
-    # formats in this option, so no "#" is doubled)
-    clip = 'set -sq copy-command "%s"\n' % re.sub(r'([\\"$])', r'\\\1', copy) if copy else ''
-    return TMUX_CONF + clip + ''.join(binds)
+    # formats in this option, so no "#" is doubled); without a clipboard program tmux keeps it in its own
+    # buffer and does not tell the page (OSC 52), which would show "Text copied"
+    if copy:      # (set-clipboard is said both ways: a tmux server that outlived its ttyd reads these again)
+        clip = 'set -s set-clipboard external\nset -sq copy-command "%s"\n' % re.sub(r'([\\"$])', r'\\\1', copy)
+    else:
+        clip = 'set -s set-clipboard off\n'
+    return TMUX_CONF + COPY_BINDINGS + clip + ''.join(binds)
 
 
 def tmux_terminal(inst):
@@ -286,8 +328,95 @@ def client_option(value):
     return json.dumps(value)
 
 
+def ttyd_page_path(inst):
+    return os.path.join(inst.run_dir, 'ttyd-index.html')
+
+
+def patched_ttyd_page(page):
+    """ttyd's page (bytes) with the script of ttyd_page.js added before </body>, or None without </body>."""
+    end = page.rfind(b'</body>')
+    if end < 0:
+        return None
+    with open(TTYD_SCRIPT, 'rb') as f:
+        script = f.read()
+    return page[:end] + b'<script>\n' + script + b'</script>\n' + page[end:]
+
+
+def fetch_ttyd_page(inst, env):
+    """ttyd's own page, from a throwaway ttyd on a free port (stopped again), or None if it does not answer."""
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        port = s.getsockname()[1]
+    with open(os.devnull, 'rb') as devnull_in, open(os.devnull, 'wb') as devnull_out:
+        p = subprocess.Popen([inst.ttyd, '-i', '127.0.0.1', '-p', str(port), 'true'], stdin=devnull_in,
+                             stdout=devnull_out, stderr=devnull_out, env=env, start_new_session=True)
+    deadline = time.time() + 5
+    try:
+        while True:
+            try:
+                with urllib.request.urlopen('http://127.0.0.1:%d/' % port, timeout=2) as r:
+                    data, encoding = r.read(), r.headers.get('Content-Encoding')
+                break
+            except (OSError, urllib.error.URLError, http.client.HTTPException, ValueError):
+                if p.poll() is not None or time.time() > deadline:
+                    return None
+                time.sleep(0.1)
+    finally:
+        p.terminate()
+        try:
+            p.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+    try:
+        return gzip.decompress(data) if encoding == 'gzip' else data
+    except (OSError, EOFError, zlib.error):
+        return None
+
+
+def tmux_takes_settings(inst):
+    """Topic sessions that outlived their ttyd run in a tmux server with the settings of the start that made
+    it. It reads this start's now: the page's script sends a key that only they bind (a server without them
+    would hand it to the programs). False when there is such a server and it does not take them, or when tmux
+    does not say whether there is one."""
+    t = tmux_terminal(inst)
+    tabs = t.tabs(fresh=True)
+    return tabs is not None and (not tabs or t.run('source-file', inst.tmux_conf)[0] is True)
+
+
+def write_ttyd_page(inst, env):
+    """Writes ttyd's page with the script of ttyd_page.js for ttyd's -I. Returns None, or why it could not."""
+    path = ttyd_page_path(inst)
+    try:
+        os.remove(path)                      # a page from an earlier start is not used when this one fails
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        return 'the page could not be written (%s)' % e.strerror
+    if not tmux_takes_settings(inst):
+        return 'the tmux server of an earlier start did not take the new settings'
+    page = fetch_ttyd_page(inst, env)
+    if page is None:
+        return 'ttyd did not give its page'
+    try:
+        patched = patched_ttyd_page(page)
+        if patched is None:
+            return 'ttyd\'s page has no </body>'
+        with open(path, 'wb') as f:
+            f.write(patched)
+    except OSError as e:                     # the script not readable, the disk full: no half-written page
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return 'the page could not be written (%s)' % e.strerror
+    return None
+
+
 def ttyd_argv(inst):
     argv = [inst.ttyd, '-W', '-O', '-a', '-i', '127.0.0.1', '-p', str(inst.terminal_port)]
+    if os.path.isfile(ttyd_page_path(inst)):
+        argv += ['-I', ttyd_page_path(inst)]
     for key, value in inst.terminal_options.items():
         argv += ['-t', '%s=%s' % (key, client_option(value))]
     # ttyd takes option-like words anywhere on its command line as its own options, so the command it
@@ -406,6 +535,11 @@ def start(inst):
         ttyd_log = os.path.join(inst.run_dir, 'ttyd.log')
         if not alive(inst, 'ttyd'):
             make_token(inst.token_path)
+            problem = write_ttyd_page(inst, env)
+            if problem:
+                print('The terminal runs without konvolut\'s page script: %s. Off: Shift+Enter (a new line), the '
+                      '"Text copied" note, and typing while the view is scrolled up (scroll down to the end or '
+                      'press q first).' % problem)
             write_pid(inst, 'ttyd', spawn(ttyd_argv(inst), ttyd_log, dict(env, KONVOLUT_HOME=inst.home)))
             for _ in range(50):
                 if port_answers(inst.terminal_port):

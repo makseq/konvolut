@@ -23,8 +23,9 @@ The home holds:
                 sessions, what each session has already been told, when each session last got
                 a message from the owner, last finished answering, last asked the owner something,
                 and when its Claude Code process started; for the embedded terminal the tmux socket
-                and configuration and the terminal's access token (terminal.token, readable by the
-                owner only), for kitty the kitty socket
+                and configuration, the terminal's access token (terminal.token, readable by the
+                owner only) and ttyd's page with konvolut's script (ttyd-index.html), for kitty the
+                kitty socket
 
 Environment (overrides config.json):
   KONVOLUT_PORT          port of the map server

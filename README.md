@@ -256,11 +256,24 @@ right size and draws its first screen once.
 
 The mouse in the terminal belongs to tmux, so that the wheel scrolls a session's history. Text selected
 with the mouse (a drag, a double click for a word, a triple click for a line) is copied to the system
-clipboard when the button is released, and the highlight goes away. tmux hands the text to a clipboard
-program found when the map starts: `pbcopy` on macOS (part of the system), `xclip` or `xsel` on Linux
-with X11, `wl-copy` on Linux with Wayland. On Linux without any of them, hold Shift while selecting: the
-browser then selects by itself and copies what it shows. Ctrl+Shift+V pastes (Cmd+V on a Mac); the right
-button opens the browser's own menu.
+clipboard when the button is released, and a small "Text copied" note shows for a moment at the bottom of
+the terminal: nothing more is needed. A selection that starts at the end of the session's output ends
+there: the highlight goes away and what you type goes to the program (a drag that ran up into the history
+jumps back down). One made after scrolling up into the history stays: the view stays where it is, and the
+highlight stays until you type or paste, or until a plain click removes it. Typing or pasting always goes
+to the program: a view scrolled up into the history first returns to the end. (Without the page script
+described below, keys go to tmux's scrolling while the view is scrolled up: scroll down to the end or
+press q first.) tmux hands the text to a clipboard program found when the map starts: `pbcopy` on macOS
+(part of the system), `xclip` or `xsel` on Linux with X11, `wl-copy` on Linux with Wayland. On Linux
+without any of them, hold Shift while selecting: the browser then selects by itself and copies what it
+shows (no note is shown then). Ctrl+Shift+V pastes (Cmd+V on a Mac); the right button opens the
+browser's own menu.
+
+Shift+Enter starts a new line in Claude Code's input, as in kitty: the terminal sends Ctrl+J for it,
+Claude Code's line break for any terminal (Alt+Enter works too); in a shell it acts like Enter. The note,
+Shift+Enter and the return to the end before typing come from a small script that `konvolut start` adds
+to ttyd's own page; if it cannot read that page, the terminal starts without them and `konvolut start`
+says so.
 
 **Access protection.** A terminal in a web page means: whoever can talk to ttyd and get a session
 can run commands as you. What protects it:

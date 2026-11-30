@@ -48,5 +48,7 @@ python3 -m pytest -q tests/test_repo_hygiene.py
 - [design/card-tabs-and-look.md](design/card-tabs-and-look.md): the card in tabs, item stamps to the
   second, the Auto, Light and Dark scheme, marks outside the dots, links in straight runs, a topic's own
   colour.
+- [design/terminal-selection.md](design/terminal-selection.md): mouse selection, the "Text copied" note,
+  Shift+Enter and typing in the embedded terminal (tmux bindings, the script added to ttyd's page).
 - [research/deepseek-as-model.md](research/deepseek-as-model.md): DeepSeek as the model behind topic
   sessions; evaluated 2026-11-29, recommendation: do not switch.
