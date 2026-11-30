@@ -35,6 +35,9 @@
   --col-6: light-dark(#077a88, #18cbf6);
   --col-7: light-dark(#c044a4, #dea1cc);
   --font: system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  /* the height of the Konvolut header, its bottom border included; a bar drawn beside the header takes this height
+     too, so their edges line up across the window */
+  --bar-h: 40px;
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
@@ -59,32 +62,35 @@ kbd {
   background: var(--c-wash); color: var(--c-ink); font: 600 11px/16px var(--font); text-align: center;
 }
 
-/* header: the name, then (right) Hide, New topic, the colour scheme and the session counter; in a very
-   narrow side (the terminal wide) what does not fit goes to a second line */
+/* header: the name, then (right) Hide, New topic, the colour scheme and the session counter, on one line exactly
+   --bar-h high. Its buttons are 28 px high. Nothing wraps: in a very narrow side (the terminal wide) the name
+   gives way first, then the counter (both end in an ellipsis), and what still does not fit is cut off */
 .bar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; min-height: 48px;
-  padding: 7px 16px;
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-width: 0; height: var(--bar-h);
+  padding: 0 16px; overflow: hidden;
   background: var(--c-panel);
   border-bottom: 1px solid var(--c-rule);
 }
-.bar .app { flex: 1 1 auto; min-width: 0; margin: 0; font: 700 16px/1.2 var(--font); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.status { flex: none; font-size: 12px; color: var(--c-ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* the name shrinks a hundred times faster than the counter, so it gives way first */
+.bar .app { flex: 1 100 auto; min-width: 0; margin: 0; font: 700 16px/1.2 var(--font); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--c-ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .status.is-bad { color: var(--c-reply); font-weight: 600; }
 .hbtn {
-  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px;
-  border: 1px solid var(--c-rule); border-radius: 8px; background: transparent; color: var(--c-ink);
+  flex: none; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px;
+  border: 1px solid var(--c-rule); border-radius: 7px; background: transparent; color: var(--c-ink);
   font: 600 13px var(--font); white-space: nowrap; cursor: pointer;
 }
 .hbtn:hover { background: var(--c-wash); }
-.hbtn kbd { margin-left: 2px; }
+/* a smaller key cap than elsewhere, to sit in the lower button */
+.hbtn kbd { margin-left: 1px; min-width: 16px; padding: 0 3px; border-radius: 3px; font-size: 10px; line-height: 14px; }
 .hbtn.is-primary { border-color: var(--c-accent); background: var(--c-accent); color: var(--c-on-accent); }
 .hbtn.is-primary:hover { background: color-mix(in srgb, var(--c-accent) 86%, var(--c-ink)); }
 .hbtn.is-primary kbd { border-color: color-mix(in srgb, var(--c-on-accent) 55%, transparent); background: transparent; color: inherit; }
 /* the colour scheme: Auto, Light, Dark as one control of three icons */
-.theme { flex: none; display: inline-flex; gap: 2px; height: 32px; padding: 2px; border: 1px solid var(--c-rule); border-radius: 8px; }
+.theme { flex: none; display: inline-flex; gap: 2px; height: 28px; padding: 2px; border: 1px solid var(--c-rule); border-radius: 7px; }
 .theme button {
-  display: inline-flex; align-items: center; justify-content: center; width: 28px; padding: 0;
-  border: 0; border-radius: 6px; background: transparent; color: var(--c-ink-2); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; padding: 0;
+  border: 0; border-radius: 5px; background: transparent; color: var(--c-ink-2); cursor: pointer;
 }
 .theme button:hover { background: var(--c-wash); color: var(--c-ink); }
 .theme button[aria-pressed="true"] { background: var(--c-accent-wash); color: var(--c-accent); }
@@ -101,7 +107,7 @@ kbd {
 .notice p { margin: 0; }
 .notice p + p { margin-top: 4px; }
 .toast {
-  position: fixed; top: 56px; right: 16px; z-index: 20; max-width: 70vw;
+  position: fixed; top: calc(var(--bar-h) + 8px); right: 16px; z-index: 20; max-width: 70vw;
   padding: 8px 12px; border-radius: 8px;
   background: var(--c-ink); color: var(--c-paper); font-size: 13px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
   opacity: 0; transform: translateY(-4px);

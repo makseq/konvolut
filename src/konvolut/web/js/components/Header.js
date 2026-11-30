@@ -1,6 +1,6 @@
 // The header (the app's name; "Hide" with the terminal in the window: it hides Konvolut, the header, the
 // map and the card, not the map alone; "New topic"; the colour scheme; the session counter) and the
-// message bar under it.
+// message bar under it. The header is one line, exactly --bar-h high (style.css), whatever the width.
 import { html } from '../lib.js';
 import { store, setState, THEME_KEY } from '../store.js';
 import { icon } from '../icons.js';

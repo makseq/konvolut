@@ -190,6 +190,14 @@ where the map would (Ctrl+Alt+Space from the terminal).
 Konvolut side (header, map and card) and gave the window to the terminal, so its old name was wrong, and
 "Hide map" now names the card's button. The bar that brings the side back says "Show Konvolut".
 
+**The header was later lowered**, as the owner asked, from 48 to 40 px, so that a bar beside it (the session
+tabs above the terminal) can be exactly as high and their edges line up across the window. The height is one
+custom property, `--bar-h` on `:root` (the header's bottom border included); the buttons (Hide, New topic, the
+scheme switch) are 28 px high with a smaller key cap, the name and the session counter keep their sizes. The
+header no longer wraps to a second line: at a Konvolut side of 600 px everything fits on one line, whatever the
+counter says; in a narrower side the name gives way first, then the counter (each ends in an ellipsis), and what
+still does not fit is cut off. The toast sits 8 px under the header (`calc(var(--bar-h) + 8px)`).
+
 **The bar between the map and the card is dragged** (pointer capture) to share the height between them.
 The stylesheet lays out the rows of `.main` with two custom properties as the shares (`--map-fr`,
 `--card-fr`, 46 and 54 by default); the bar (`MapSplit.js`) only sets those, so "Hide map" (one row)
@@ -205,7 +213,7 @@ still takes the whole strip.
 
 **The mock-up was followed for its surface, not copied.** Taken: one system font
 (`system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif`), a flat surface with thin
-dividers instead of boxed sections (a hairline between the columns), a lighter 48 px header with a primary
+dividers instead of boxed sections (a hairline between the columns), a lighter 48 px header (later 40 px) with a primary
 blue "New topic", a 20 px card title, a tab strip with an accent underline, room above and below each item
 (14 px at first, 12 px since the items got their head line), quiet item buttons with a small icon before each word, 34 px quick-add fields, and the same style
 for the mode pill, the "new" mark, the empty states, the toast, the notice bar (now red, as the failures it
