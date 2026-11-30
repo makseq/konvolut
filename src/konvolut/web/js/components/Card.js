@@ -5,14 +5,15 @@
 // What the owner is typing or choosing lives in the components (useState), not in the card data, so a
 // redraw of the card (a poll, an answer) never touches it: the quick-add fields and the link form keep
 // their text across topic and tab changes too (they are never rebuilt); only the "defer until" picker is
-// closed when another topic's card is shown.
+// closed when another topic's card is shown, and the lists of the link form's choosers when the topic or the
+// tab changes.
 //
 // A topic chosen on the page is current at once, its card comes a moment later. Until then the lists of
 // the card on screen, the previous topic's, stay visible but dimmed and inert (no clicks, no keys), so none
 // of their buttons acts on the topic that was left; the forms already work on the new topic.
 import { html, useState, useRef, useEffect, useLayoutEffect, useMemo } from '../lib.js';
 import { store, setState, TABS, TAB_KEY } from '../store.js';
-import { MODES, MODE_CLS, MODE_SHORT, MODE_LONG, COLOR_NAMES } from '../constants.js';
+import { MODES, MODE_SHORT, MODE_LONG, COLOR_NAMES } from '../constants.js';
 import { visitTime, addDays } from '../dates.js';
 import { call, focusTopic, loadCard } from '../api.js';
 import { askView } from '../view.js';
@@ -21,6 +22,7 @@ import { splitRich } from '../rich.js';
 import { colorClass } from './MapCanvas.js';
 import { toast } from './Toast.js';
 import { HistoryPanel, onConversationKey } from './HistoryPanel.js';
+import { TopicChooser, ModeChooser, ModeLine } from './Choosers.js';
 
 // A focused control whose row moves to another list (a debt marked done, a note marked read) is a new
 // element after the redraw. rememberFocus() notes, before a new card is applied, the control's key
@@ -231,10 +233,13 @@ function Conclusions({ c }) {
 
 /* ---------- links ---------- */
 
-// what this topic sees: the mode is a three-way switch, the link can be removed; a form adds a link
+// What this topic sees. A row is two lines: the linked topic (its colour, its name, "new" and, at the right end,
+// the button that removes the link), then the three-way switch of the mode, each way with its sample line. A form
+// above the rows adds a link: the topic is chosen in a field that filters them as it is typed in, the mode in a
+// list that says what the session receives in each (Choosers.js).
 function Sees({ c }) {
-  const [to, setTo] = useState(''), [mode, setMode] = useState('conclusions_only');
-  const sel = useRef(null);
+  const [to, setTo] = useState(''), [text, setText] = useState(''), [mode, setMode] = useState('conclusions_only');
+  const field = useRef(null);
   const list = c ? c.sees : [];
   // the topics the current one can still link to
   const have = {};
@@ -242,13 +247,20 @@ function Sees({ c }) {
   const targets = store.topics.slice().sort(function (a, b) { return a.label.localeCompare(b.label); })
     .filter(function (t) { return t.id !== store.cur && !have[t.id]; });
   const chosen = to && targets.some(function (t) { return t.id === to; }) ? to : '';
-  useEffect(function () { if (to && !chosen) setTo(''); });   // a choice that is no longer offered is dropped
+  // a choice that is no longer offered is dropped, with its name in the field
+  useEffect(function () { if (to && !chosen) { setTo(''); setText(''); } });
 
   function submit(e) {
     e.preventDefault();
-    if (!chosen) { toast('Choose a topic'); sel.current.focus(); return; }
-    call('/api/link/set', { from: store.cur, to: chosen, mode: mode }).then(function (res) {
-      if (res.ok) { toast('Link added'); setTo(''); loadCard(); }
+    let id = chosen;
+    if (!id) {           // a short name typed in full, not chosen from the list, counts as chosen
+      const q = text.trim().toLowerCase();
+      const same = q ? targets.filter(function (t) { return t.label.toLowerCase() === q; }) : [];
+      if (same.length === 1) id = same[0].id;
+    }
+    if (!id) { toast('Choose a topic'); field.current.focus(); return; }
+    call('/api/link/set', { from: store.cur, to: id, mode: mode }).then(function (res) {
+      if (res.ok) { toast('Link added'); setTo(''); setText(''); loadCard(); }
     });
   }
 
@@ -266,47 +278,50 @@ function Sees({ c }) {
     });
   }
 
+  const options = targets.map(function (t) { return { id: t.id, label: t.label, name: t.name, cls: colorClass(t) }; });
   return html`<section className="sec" aria-labelledby="h-sees">
     <h3 id="h-sees">What this topic sees</h3>
-    <form className="qadd" id="link-add" autoComplete="off" onSubmit=${submit}>
-      <select id="link-to" aria-label="Topic this one will see" ref=${sel} value=${chosen}
-          onChange=${function (e) { setTo(e.currentTarget.value); }}>
-        <option value="">Choose a topic…</option>
-        ${targets.map(function (t) { return html`<option key=${t.id} value=${t.id}>${t.label}</option>`; })}
-      </select>
-      <select id="link-mode" aria-label="What this topic will see" value=${mode} onChange=${function (e) { setMode(e.currentTarget.value); }}>
-        <option value="full_history">sees everything</option>
-        <option value="conclusions_only">only conclusions</option>
-        <option value="occasional_reference">looks in sometimes</option>
-      </select>
+    <form className="qadd link-form" id="link-add" autoComplete="off" onSubmit=${submit}>
+      <${TopicChooser} id="link-to" label="Topic this one will see" placeholder="Choose a topic…" topics=${options}
+        value=${chosen} text=${text} inputRef=${field}
+        onText=${function (v) { setText(v); if (to) setTo(''); }}
+        onChoose=${function (id) { setTo(id); setText(store.byId[id] ? store.byId[id].label : id); }} />
+      <${ModeChooser} id="link-mode" label="What this topic will see" value=${mode} onChange=${setMode} />
       <button type="submit" className="act">${icon('link')}Link</button>
     </form>
     <ul id="sees" className="c-list" ...${busy(c)}>${c ? (list.length ? list.map(function (l) {
       return html`<li key=${l.to} className=${itemCls(l, 'lk')}>
-        <span className=${'swatch ' + colorClass(l)}></span>
-        <${TopicButton} id=${l.to} label=${l.label} />
-        <span className="seg" role="group" aria-label=${'What this topic sees in “' + l.label + '”'}>${MODES.map(function (m) {
-          return html`<button key=${m} type="button" title=${MODE_LONG[m]} data-fkey=${'mode-' + l.to + '-' + m}
-            aria-pressed=${String(m === l.mode)} onClick=${function () { setLink(l, m); }}>${MODE_SHORT[m]}</button>`;
-        })}</span>
-        <${Act} cls="x" title=${'Remove the link: this topic stops seeing “' + l.label + '”'} fkey=${'unlink-' + l.to} ico="x"
-          onClick=${function () { unlink(l); }} />
-        <${NewMark} on=${l.new} />
+        <div className="lk-head">
+          <span className=${'swatch ' + colorClass(l)}></span>
+          <${TopicButton} id=${l.to} label=${l.label} />
+          <${NewMark} on=${l.new} />
+          <${Act} cls="x" title=${'Remove the link: this topic stops seeing “' + l.label + '”'} fkey=${'unlink-' + l.to} ico="x"
+            onClick=${function () { unlink(l); }} />
+        </div>
+        <div className="lk-mode">
+          <span className="seg" role="group" aria-label=${'What this topic sees in “' + l.label + '”'}>${MODES.map(function (m) {
+            return html`<button key=${m} type="button" title=${MODE_LONG[m]} data-fkey=${'mode-' + l.to + '-' + m}
+              aria-pressed=${String(m === l.mode)} onClick=${function () { setLink(l, m); }}><${ModeLine} mode=${m} />${MODE_SHORT[m]}</button>`;
+          })}</span>
+        </div>
       </li>`;
     }) : html`<li className="empty">This topic sees no other topics.</li>`) : null}</ul>
   </section>`;
 }
 
+// Who looks at this topic: rows built as those of "What this topic sees", the mode a pill
 function SeenBy({ c }) {
   const list = c ? c.seen_by : [];
   return html`<section className="sec" aria-labelledby="h-seenby">
     <h3 id="h-seenby">Who looks at this topic</h3>
     <ul id="seenby" className="c-list" ...${busy(c)}>${c ? (list.length ? list.map(function (l) {
       return html`<li key=${l.from} className=${itemCls(l, 'lk')}>
-        <span className=${'swatch ' + colorClass(l)}></span>
-        <${TopicButton} id=${l.from} label=${l.label} />
-        <span className="mode-pill"><svg width="20" height="8" aria-hidden="true"><line className=${MODE_CLS[l.mode][1]} x1="2" y1="4" x2="19" y2="4" /></svg>${MODE_LONG[l.mode]}</span>
-        <${NewMark} on=${l.new} />
+        <div className="lk-head">
+          <span className=${'swatch ' + colorClass(l)}></span>
+          <${TopicButton} id=${l.from} label=${l.label} />
+          <${NewMark} on=${l.new} />
+        </div>
+        <div className="lk-mode"><span className="mode-pill"><${ModeLine} mode=${l.mode} />${MODE_LONG[l.mode]}</span></div>
       </li>`;
     }) : html`<li className="empty">No topic looks at this one.</li>`) : null}</ul>
   </section>`;

@@ -474,8 +474,9 @@ src/konvolut/
     js/theme.js         a classic script run before the stylesheet: the chosen colour scheme, so the
                         page never shows the other one first
     js/components/      App, Header (with the message bar), MapCanvas (+ Legend), Card (its tabs; the
-                        Conversation tab is HistoryPanel), NewTopicDialog, Toast, and TerminalPane: the
-                        terminal in the map window (a frame per topic, the divider, hiding Konvolut)
+                        Conversation tab is HistoryPanel, the link form's topic and mode choosers are
+                        Choosers), NewTopicDialog, Toast, and TerminalPane: the terminal in the map window
+                        (a frame per topic, the divider, hiding Konvolut)
 .claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
 tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, ttyd, browser or network;
                         the tests that need tmux skip themselves without it, the tests of the link

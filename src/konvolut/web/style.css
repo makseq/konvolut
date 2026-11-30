@@ -391,26 +391,65 @@ details.sub > summary:hover { color: var(--c-ink); }
 /* quick-add fields and the link form: the first row of their list, with the same hairline under it */
 .qadd { display: flex; gap: 8px; margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--c-rule); }
 .qadd + .c-list > ul:first-child > li:first-child, .qadd + .c-list > li:first-child { padding-top: 12px; }
-.qadd input, .qadd select {
+.qadd input {
   flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--c-field); border-radius: 8px;
   background: var(--c-panel); font-size: 14px;
 }
 .qadd input::placeholder { color: var(--c-ink-2); }
-.qadd select { flex: 1 1 40%; padding: 0 6px; }
 .qadd .act { flex: none; min-height: 34px; padding: 0 12px; background: var(--c-wash); font-weight: 600; }
 .qadd .act:hover { background: var(--c-rule); }
+/* the link form: the topic field, the mode button and Link; in a narrow column the field takes a row of its own and
+   the mode button and Link share the next */
+.link-form { flex-wrap: wrap; row-gap: 8px; }
+.cb { position: relative; flex: 100 1 200px; min-width: 0; display: flex; }
+.cb input { padding-right: 30px; }
+.cb > .ico { position: absolute; top: 11px; right: 11px; color: var(--c-ink-2); pointer-events: none; }
+.mode-btn {
+  flex: 1 1 auto; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px;
+  border: 1px solid var(--c-field); border-radius: 8px; background: var(--c-panel); font-size: 14px; text-align: left; cursor: pointer;
+}
+.mode-btn:hover { background: var(--c-wash); }
+.mode-btn > .ico { margin-left: auto; color: var(--c-ink-2); }
+/* the button keeps the width of the longest word: all three lie in one cell, only the chosen one shows */
+.mode-words { display: inline-grid; }
+.mode-words > span { grid-area: 1 / 1; visibility: hidden; white-space: nowrap; }
+.mode-words > .is-on { visibility: visible; }
+/* the choosers' lists, in the top layer over the page (Choosers.js places them) */
+.pop {
+  position: fixed; inset: auto; margin: 0; padding: 4px; overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--c-rule); border-radius: 8px; background: var(--c-panel); color: var(--c-ink);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); font-size: 14px; line-height: 1.4;
+  scrollbar-width: thin; scrollbar-color: var(--c-field) transparent;
+}
+.pop ul { margin: 0; padding: 0; list-style: none; }
+.opt { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.opt.is-active { background: var(--c-accent-wash); }
+.opt-name { flex: none; max-width: 100%; font-weight: 600; overflow-wrap: anywhere; }
+.opt-sub { flex: 1 1 auto; min-width: 0; color: var(--c-ink-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opt .ico { color: var(--c-accent); }
+.pop-empty { margin: 0; padding: 6px 8px; color: var(--c-ink-2); font-size: 13px; }
+/* a mode: its sample line, its name (a tick at the chosen one), and under the name what the session receives */
+.pop-modes .opt { flex-wrap: wrap; column-gap: 10px; row-gap: 2px; padding: 7px 10px; }
+.pop-modes .opt-desc { flex: 1 0 100%; padding-left: 30px; color: var(--c-ink-2); font-size: 12.5px; }
 .topic-link {
   padding: 0; border: 0; background: none; font-weight: 600; text-align: left; cursor: pointer;
   text-decoration: underline; text-decoration-color: var(--c-field); text-underline-offset: 3px;
 }
 .topic-link:hover { color: var(--c-accent); text-decoration-color: currentColor; }
-.lk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.lk .swatch { margin-right: -4px; }
+/* a link row: the topic on the first line (the remove button at its right end), its mode on the second; the rows
+   of both columns are built alike, so they keep the same height */
+.lk-head { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.lk-head .topic-link { min-width: 0; overflow-wrap: anywhere; }
+.lk-head .x { flex: none; margin-left: auto; }
+.lk-mode { display: flex; align-items: center; min-height: 28px; margin-top: 4px; }
+/* the sample line of a mode, in the colour of its text */
+.mline { flex: none; }
+.mline line { stroke: currentColor; }
 /* what this topic sees in a linked one: three ways, one pressed */
 .seg { display: inline-flex; border: 1px solid var(--c-rule); border-radius: 6px; overflow: hidden; }
 .seg button {
-  min-height: 26px; padding: 0 8px; border: 0; border-left: 1px solid var(--c-rule); background: transparent;
-  color: var(--c-ink-2); font-size: 12px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 8px 0 6px; border: 0;
+  border-left: 1px solid var(--c-rule); background: transparent; color: var(--c-ink-2); font-size: 12px; cursor: pointer;
 }
 .seg button:first-child { border-left: 0; }
 .seg button:hover { background: var(--c-wash); color: var(--c-ink); }
@@ -425,8 +464,6 @@ details.sub > summary:hover { color: var(--c-ink); }
   display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px;
   background: var(--c-wash); color: var(--c-ink-2); font-size: 12px; line-height: 1.4;
 }
-.mode-pill svg { flex: none; }
-.mode-pill line { stroke: currentColor; }
 .card-msg { padding: 12px 0; color: var(--c-ink-2); }
 
 /* the Conversation tab: a line about the messages, then the list, which scrolls with the card */

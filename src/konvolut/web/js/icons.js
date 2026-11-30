@@ -16,6 +16,7 @@ const PATHS = {
   list: ['M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01'],    // the legend
   up: ['M5 4h14M12 20V9M7 13l5-5 5 5'],                           // hide the map: the card goes up
   down: ['M5 20h14M12 4v11M7 11l5 5 5-5'],                        // show the map again
+  chev: ['M6 9l6 6 6-6'],                                         // a chooser opens its list
   auto: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z', 'M12 3a9 9 0 0 1 0 18z'],   // the colour schemes
   sun: ['M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'],
   moon: ['M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z'],

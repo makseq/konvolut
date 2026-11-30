@@ -2,7 +2,8 @@
 // installKeys() is called once by App and returns the function that removes the handlers.
 // Keys typed inside a terminal frame never reach the page: those go through tmux and the server.
 // A control of the card that handles a key itself keeps it from the handler here: the tab strip cancels
-// the arrows it uses (Left, Right, Home, End), the Conversation tab stops the arrows that scroll it.
+// the arrows it uses (Left, Right, Home, End), the Conversation tab stops the arrows that scroll it, and the
+// choosers of the link form keep every key while their list is open (Choosers.js).
 import { store, setState } from './store.js';
 import { resetView } from './view.js';
 import { moveTo, moveFromTerminal } from './api.js';

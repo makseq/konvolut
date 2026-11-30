@@ -11,8 +11,8 @@
   `b5c93c5` (every item stamp shown as stored), `7753d2d` (the migration texts name the Conversation tab).
 - **Code:** `src/konvolut/web/` (`style.css`; `js/theme.js`, `js/store.js`, `js/api.js`, `js/keys.js`,
   `js/constants.js`, `js/edges.js` (the link routing), `js/rich.js` (paths and code in card texts);
-  `js/components/Card.js`, `HistoryPanel.js`,
-  `MapCanvas.js`, `Header.js`, `Legend.js`), `src/konvolut/cards.py` (stamps), `src/konvolut/layout.py` (the
+  `js/components/Card.js`, `Choosers.js` (the link form's choosers), `HistoryPanel.js`, `MapCanvas.js`,
+  `Header.js`, `Legend.js`), `src/konvolut/cards.py` (stamps), `src/konvolut/layout.py` (the
   shapes new topics must not overlap), `src/konvolut/state.py` and `src/konvolut/server.py` (the topic's
   colour). Tests: `tests/test_cards.py`, `tests/test_state.py`, `tests/test_server.py`, `tests/test_edges.py`
   and `tests/test_rich.py` (they run `tests/js/edges_test.mjs` and `tests/js/rich_test.mjs` with node). The page itself was checked with scripted headless Chromium
@@ -105,8 +105,9 @@ load never takes the keyboard, so in the embedded mode the terminal keeps it.
 **Keys.** On the tab strip, Left and Right go to the tab before or after (round the ends), Home and End to
 the first and the last; the tab is selected at once. The strip cancels these keys, and the page's keyboard
 handler (`keys.js`) skips a key a control has already handled, so they no longer also switch topics. Inside
-the Conversation tab the arrows scroll and read it and Esc puts the keyboard on the tab's button.
-Everywhere else the arrows switch topics as before.
+the Conversation tab the arrows scroll and read it and Esc puts the keyboard on the tab's button. While a
+list of the link form's choosers is open, every key pressed on its trigger is the chooser's (see "The Settings
+tab"). Everywhere else the arrows switch topics as before.
 
 **The head** is the colour mark, the family and the title. The description moved to the title's tooltip
 (only once the loaded card is the current topic's) and to Settings, "About". The line under the title that
@@ -134,6 +135,36 @@ is all ASCII with a letter and ends with `/` or has two or more slashes. Dates a
 
 The unread count on the Debts tab has a small gap between its diamond and the number. The card and the
 choosers' lists have thin scrollbars in the page's colours.
+
+### The Settings tab
+
+**A link row is two lines, the same in both columns:** the linked topic's colour, its name (a link to it),
+"new" and, in "What this topic sees", the button that removes the link at the right end; then its mode: the
+three-way switch ("all", "conclusions", "sometimes", each with the sample line of its mode before the word)
+or, in "Who looks at this topic", the mode's pill. Each line keeps a fixed least height, so rows of both
+columns are equally high and nothing wraps by chance.
+
+**The link form's choosers** (`js/components/Choosers.js`) replaced its two native selects. The topic is a
+text field that filters the topics it can still link to as it is typed in, by short and full name, ignoring
+case; its list shows each topic's colour, short name and full name (an ARIA combobox with a listbox). A short
+name typed in full counts as chosen. The mode is a button showing the chosen mode's sample line and word (as
+wide as the longest word, so it does not jump); its list shows each mode's sample line, name and what this
+topic's session receives in it, as `context.py` builds it: everything (its conclusions and open debts, and
+the way to read its conversation; new ones come with the owner's messages), only conclusions (new ones come
+with the owner's messages), or one line (what it is about and where its card is, nothing later). Enter, Space
+and Down open it. In a narrow column the field takes a row of its own, the mode button and Link the next.
+
+**The lists are drawn in the browser's top layer** (the Popover API, `popover="manual"`), because the card is
+a scrolling container with containment and would clip them. A list is placed from its trigger's rectangle,
+below it or above it when there is more room there, at least as wide as the trigger (the mode list at least
+380), no higher than the room on screen, with its own scroll. It closes when the card or anything else on the
+page scrolls (its own scroll does not count), the window changes size, the card's tab or the current topic
+changes, on a press outside the trigger and the list, and when the trigger loses the keyboard. The keyboard
+stays on the trigger: a press on a list is cancelled and `aria-activedescendant` names the active option.
+While a list is open every key pressed on its trigger is the chooser's: Up and Down move (the active option
+is scrolled into the list's view), Enter chooses without submitting the form, Esc closes, and no key reaches
+`keys.js`, so the arrows never switch topics and letters never fire shortcuts. With the topic list closed,
+Enter in the field submits the form as before.
 
 ### The expand button and "Hide"
 
@@ -393,6 +424,12 @@ at a time; the fix lets the latest choice's answer decide and restores the colou
 keeps the swatches responsive.
 
 ## Known limits
+
+- **Paths are found by a rule, not by knowing the files:** a list of ASCII words with two slashes
+  (`auto/light/dark`) is drawn as a path, a product name with a file extension (`Node.js`) as a file, and a
+  path with a space inside (`<topic name>`) is cut at the space.
+- **Up on the closed mode button switches topics,** as on any other button of the card: only Enter, Space and
+  Down open its list.
 
 - **Obstacles are avoided only as far as a small search finds:** a link may still cross another link or
   another dot, or pass behind a label (see "What is and is not guaranteed" under Link routing).
