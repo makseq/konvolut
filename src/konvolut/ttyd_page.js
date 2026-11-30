@@ -13,7 +13,9 @@
 //    where it is).
 //  - xterm.js's scrollbar is hidden: tmux owns the history (it runs on the alternate screen, the wheel
 //    scrolls tmux's copy mode), so that bar never moves. The client option scrollback is 0 (config.py,
-//    TERMINAL_OPTIONS), and with it the fit addon gives the bar's width back to the text.
+//    TERMINAL_OPTIONS), and with it the fit addon gives the bar's width back to the text. ttyd fits the
+//    terminal when its font options arrive, before scrollback does, and again only when the window changes
+//    size: once scrollback is 0 this fits it once more, so the text takes that width from the start.
 (function () {
   'use strict';
   var style = document.createElement('style');    // the scrollbar of xterm.js, which never moves
@@ -35,7 +37,18 @@
     }
   }
 
+  // one fit (ttyd fits on the window's resize event) as soon as scrollback is 0, for ten seconds at most
+  function refit(term, left) {
+    if (term.options && term.options.scrollback === 0) {
+      window.dispatchEvent(new Event('resize'));
+    } else if (left > 0) {
+      setTimeout(function () { refit(term, left - 1); }, 50);
+    }
+  }
+
   function setup(term) {
+    refit(term, 200);
+
     // to the program side, as typed keys go. typed: xterm.js treats it as the user's input (it drops its own
     // selection and shows the end of its screen); not for konvolut's own key, which goes out before keys that
     // type nothing too, such as the browser's copy of that selection
