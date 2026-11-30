@@ -78,8 +78,25 @@ def test_placement_is_free_on_canvas_and_reachable(inst):
     assert layout.check_layout(st['topics'], st['canvas']) == []
     assert layout.all_reachable(layout.compute_neighbours(st['topics']))
     # placement is deterministic: the first new topic goes below kitchen, one step round from straight below
-    # (straight below, its arrow-key cap would come a hair closer to kitchen's label than the free space kept)
-    assert (made[0]['x'], made[0]['y']) == (424, 297)
+    # (straight below, its arrow-key cap would come a hair closer to kitchen's label than the free space kept),
+    # on the grid
+    assert (made[0]['x'], made[0]['y']) == (420, 300)
+    assert all(t['x'] % layout.GRID == 0 and t['y'] % layout.GRID == 0 for t in made)
+
+
+def test_find_spot_answers_on_the_grid(monkeypatch):
+    # near points on the grid and off it, dots off it: every place given is a multiple of GRID and free
+    topics = [{'id': 'a', 'label': 'Alpha', 'x': 333, 'y': 217, 'msg_count': 5},
+              {'id': 'b', 'label': 'Beta and more', 'x': 471, 'y': 389, 'msg_count': 40}]
+    canvas = {'width': 900, 'height': 700}
+    new = {'id': 'n', 'label': 'New one', 'x': 0, 'y': 0, 'msg_count': 0}
+    for near in ((333, 217), (471.5, 389.25), (460, 340)):
+        x, y, w, h = layout.find_spot(topics, canvas, near, new)
+        assert x % layout.GRID == 0 and y % layout.GRID == 0, (near, x, y)
+        assert layout.check_layout(topics + [dict(new, x=x, y=y)], {'width': w, 'height': h}) == []
+    # the last resort, below everything, when no spot near is free (here: everything overlaps everything)
+    monkeypatch.setattr(layout, 'gap', lambda s1, s2: -1.0)
+    assert layout.find_spot(topics, canvas, (333, 217), new) == (340, 520, 900, 700)
 
 
 def test_canvas_grows_when_full(inst):

@@ -16,6 +16,8 @@ export const LABEL_Y = 25;
 // The arrow-key cap of a neighbour (shown while Shift is held) sits at the upper left: its painted lower right
 // corner (half its 1.3 outline, and its shadow HINT_DROP lower) on the -135 degree diagonal, MARK_GAP from the circle.
 export const HINT_H = 18, HINT_W1 = 18, HINT_WN = 12, HINT_LINE = 1.3, HINT_DROP = 1.6;
+// A dragged dot's centre snaps to an invisible grid of GRID canvas units, and layout.py puts new topics on it.
+export const GRID = 20;
 // The moving marks are drawn only, no room is kept for them (layout.py does not know them): the ring stays inside the
 // halo, the wave may reach a little into the free space round the dot and passes behind the label.
 // "Something here needs you" (the reply dot, the "?"): two rings in the reply colour grow from the mark's edge to

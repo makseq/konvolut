@@ -26,6 +26,7 @@ HINT_H, HINT_W1, HINT_WN = 18.0, 18.0, 12.0   # arrow-key cap, upper left of the
 HINT_LINE, HINT_DROP = 1.3, 1.6               # its outline, and its shadow this much lower
 GAP = 4.0            # minimal free space between shapes of different topics
 EDGE = 4.0           # minimal free space to the canvas edge
+GRID = 20            # new topics are put on the grid a dragged dot's centre snaps to on the page
 
 # arrow keys: a direction covers +-45 degrees around its axis (a 90-degree cone);
 # inside the cone the candidate with the lowest  distance * (1 + (angle / 45)^2)  wins
@@ -178,11 +179,16 @@ def all_reachable(nb):
     return True
 
 
+def snap(v):
+    """The multiple of GRID nearest to v (a half rounds up, as on the page)."""
+    return int(math.floor(v / GRID + 0.5)) * GRID
+
+
 def find_spot(topics, canvas, near, new):
-    """A free place for the topic `new` near the point `near`: nothing overlaps it, it stays on
-    the canvas and every topic stays reachable from every other one with the arrow keys (unless
-    the map already was not, after points were dragged). If the canvas is full there, the canvas
-    grows to the right or down. Returns (x, y, width, height)."""
+    """A free place for the topic `new` near the point `near`, on the grid: nothing overlaps it, it
+    stays on the canvas and every topic stays reachable from every other one with the arrow keys
+    (unless the map already was not, after points were dragged). If the canvas is full there, the
+    canvas grows to the right or down. Returns (x, y, width, height)."""
     others = [t for t in topics if t['id'] != new['id']]
     need_reach = all_reachable(compute_neighbours(others))
     fallback = None
@@ -208,8 +214,8 @@ def find_spot(topics, canvas, near, new):
             dist = 70 + 30 * ring
             for k in range(24):
                 ang = math.radians(90 + 15 * k)      # start below the topic, then go round
-                x = round(near[0] + dist * math.cos(ang))
-                y = round(near[1] + dist * math.sin(ang))
+                x = snap(near[0] + dist * math.cos(ang))
+                y = snap(near[1] + dist * math.sin(ang))
                 r = fits(x, y, grow)
                 if r:
                     spot = (x, y, max(canvas['width'], math.ceil(r[0] + EDGE + 6)),
@@ -219,7 +225,7 @@ def find_spot(topics, canvas, near, new):
                     fallback = fallback or spot      # free, but an arrow key would not reach it
     if fallback:
         return fallback
-    # nothing near: below everything
-    y = max(t['y'] for t in topics) + 140 if topics else canvas['height'] / 2
-    x = round(near[0])
+    # nothing near: below everything (on the grid too; not checked)
+    y = snap(max(t['y'] for t in topics) + 140 if topics else canvas['height'] / 2)
+    x = snap(near[0])
     return x, y, canvas['width'], max(canvas['height'], y + 90)

@@ -2,7 +2,7 @@
 // mouse side of zoom and pan (the maths is in view.js, which sets the SVG viewBox directly).
 import { html, useState, useRef, useLayoutEffect } from '../lib.js';
 import { store, setState } from '../store.js';
-import { MARK_GAP, BADGE_R, BADGE_AT, REPLY_R, REPLY_AT, ASK_R, ASK_AT, SPIN_AT, SPIN_AT_CUR, LABEL_Y, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_LINE, HINT_DROP, MODE_CLS, MODE_LONG, ARROWS, FAMILY_COLORS } from '../constants.js';
+import { MARK_GAP, BADGE_R, BADGE_AT, REPLY_R, REPLY_AT, ASK_R, ASK_AT, SPIN_AT, SPIN_AT_CUR, GRID, LABEL_Y, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_LINE, HINT_DROP, MODE_CLS, MODE_LONG, ARROWS, FAMILY_COLORS } from '../constants.js';
 import { answerTime } from '../dates.js';
 import { attachView, flushView, layoutView, resetView, wheelZoom, panBy, hasView, sliding } from '../view.js';
 import { call, focusTopic } from '../api.js';
@@ -305,6 +305,12 @@ function TopicNode({ n, related, onDown }) {
   </g>`;
 }
 
+// A dragged point's place: the grid point (GRID, constants.js) nearest to v, kept between lo and hi, whose bounds go
+// to the grid points inside them, so a point dragged against the canvas edge is on the grid too
+function snap(v, lo, hi) {
+  return Math.min(Math.max(Math.round(v / GRID) * GRID, Math.ceil(lo / GRID) * GRID), Math.floor(hi / GRID) * GRID);
+}
+
 export function MapCanvas() {
   const svgRef = useRef(null);
   const [, redraw] = useState(0);
@@ -384,9 +390,11 @@ export function MapCanvas() {
     if (!e.buttons) { endDrag(e); return; }
     if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 5) return;
     d.moved = true;
+    // the centre snaps to the grid, within the bounds the server keeps (server.py), so the release saves exactly
+    // the place shown
     const t = d.t, p = svgPoint(e), c = store.live.canvas;
-    t.x = Math.round(Math.min(Math.max(p.x + d.dx, 24), c.width - 24));
-    t.y = Math.round(Math.min(Math.max(p.y + d.dy, 24), c.height - 48));
+    t.x = snap(p.x + d.dx, 24, c.width - 24);
+    t.y = snap(p.y + d.dy, 24, c.height - 48);
     repaint();
   }
 

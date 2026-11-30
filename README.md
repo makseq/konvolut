@@ -182,7 +182,8 @@ topic, the arrow key that leads to it; the arrow keys still move while Shift is 
 the keyboard between the terminal and the map (both ways), and M hides or shows the map side.
 On the canvas the mouse wheel zooms, and pressing on an empty spot and dragging moves the map; with
 Space held, dragging moves the map from anywhere, also from a dot (which then stays in place). A double
-click on an empty spot, the 0 key or "Reset view" brings back the automatic view.
+click on an empty spot, the 0 key or "Reset view" brings back the automatic view. Dragging a dot moves it:
+its centre snaps to an invisible grid of 20 canvas units, on which new topics are placed too.
 
 Marks on a topic's dot show what its agent is doing.
 - While the agent is working on your message, a ring in the topic's colour turns round its dot, bright
