@@ -10,10 +10,11 @@
   side stay within their dot), `cfe777f` (a failed colour choice gives back the confirmed colour),
   `b5c93c5` (every item stamp shown as stored), `7753d2d` (the migration texts name the Conversation tab).
 - **Code:** `src/konvolut/web/` (`style.css`; `js/theme.js`, `js/store.js`, `js/api.js`, `js/keys.js`,
-  `js/constants.js`; `js/components/Card.js`, `HistoryPanel.js`, `MapCanvas.js`, `Header.js`, `Legend.js`),
-  `src/konvolut/cards.py` (stamps), `src/konvolut/layout.py` (the shapes new topics must not overlap),
-  `src/konvolut/state.py` and `src/konvolut/server.py` (the topic's colour). Tests: `tests/test_cards.py`,
-  `tests/test_state.py`, `tests/test_server.py`. The page itself was checked with scripted headless Chromium
+  `js/constants.js`, `js/edges.js` (the link routing); `js/components/Card.js`, `HistoryPanel.js`,
+  `MapCanvas.js`, `Header.js`, `Legend.js`), `src/konvolut/cards.py` (stamps), `src/konvolut/layout.py` (the
+  shapes new topics must not overlap), `src/konvolut/state.py` and `src/konvolut/server.py` (the topic's
+  colour). Tests: `tests/test_cards.py`, `tests/test_state.py`, `tests/test_server.py`, `tests/test_edges.py`
+  (it runs `tests/js/edges_test.mjs` with node). The page itself was checked with scripted headless Chromium
   on throwaway maps, outside the test suite (a standing project rule: no browser tests in the suite).
   User-facing description: the README's introduction (the page, its tabs, the scheme switch) and "Card
   file".
@@ -210,51 +211,66 @@ two lines.
 
 Only the current topic's links are drawn, as before. Their three line styles (solid and thick, dashed,
 dotted, for the three link modes) and two colours (the accent for what the current topic looks at, grey for
-who looks at it) stayed.
+who looks at it) stayed. The routing was later rewritten (the owner's crowded map had up to ten lines squeezed
+at one side, slopes other than 45 degrees and lines crossing each other); this section describes the rewrite.
+The geometry lives in `web/js/edges.js`, a module without imports that node tests
+(`tests/js/edges_test.mjs`, run by `tests/test_edges.py`, skipped without node); `MapCanvas.js` only draws
+what it returns.
 
-**Sides.** A link leaves its source at the side that faces the target and enters the target at the side that
-faces the source: left or right when the two dots are further apart across than up or down, else top or
-bottom.
+**One line per neighbour.** Every drawn link has the current topic (the hub) at one end, so the hub and each
+other topic T get one line. A single link has one arrowhead. A pair (each looks at the other) is one
+continuous line with an arrowhead at each end; it changes colour and stroke at its middle: the half that ends
+at T is "the hub looks at T" (accent, that link's stroke), the half that ends at the hub is "T looks at the
+hub" (grey, that link's stroke). The split lies in the middle of the segment that holds the line's midpoint,
+so no corner lies at it, and at least 12 from either end. A pair whose line is shorter than 24 (two
+arrowheads and a little) is drawn as "the hub looks at T" alone. The tooltip of a pair names both directions;
+the legend shows a sample.
 
-**Shape.** The line runs straight out, crosses the whole sideways difference in one 45-degree diagonal and
-runs straight in. The two runs are equal, so the diagonal sits in the middle. Corners are rounded with a
-radius of 6, at most a third of either part, so a short part never gets a loop.
+**Sides and ports.** A line leaves the side of the hub its dominant axis points to (left or right when T is
+further away across than up or down, else top or bottom) and meets T in the middle of T's side. The lines of
+one side of the hub lie 10 apart, centred, in the order of their neighbours' bearings as seen from the hub
+(ties by id), so they do not cross where they leave it; with many lines the spacing shrinks so that all of
+them stay within the selection ring (r + 6). A straight line (below) needs no port, but one that leaves the
+halo near the side's axis keeps a place in that order, so the routed lines beside it do not lie on it.
 
-**Fallbacks**, in order:
+**Shape.** In the side's frame a line runs from its port to R + q, crosses the whole sideways difference in
+one 45-degree diagonal and runs on to T. R is the hub's arrow stop on that side, q anything from 0 to the
+room left (`q_max`); `q_max / 2` gives equal runs, the earlier look. A run that ends in an arrowhead keeps 10
+(the arrowhead's length) beyond its stop, so the arrowhead lies on the run and points at its dot. Without
+room for that (T near the hub's diagonal, or close), the line is straight, from the hub's centre to T's.
+Corners are rounded with a radius of 6, at most a third of either part. There is no steeper middle part any
+more.
 
-- without room for two runs of 16 and a 45-degree diagonal, the runs keep 16 and the middle part takes the
-  slope it needs (steeper than 45 degrees);
-- without room even for two runs of 16 (the dots close together), one straight line joins the two dots;
-- a straight line shorter than its arrowhead starts 10 before the arrow's tip, so the arrowhead is whole; its
-  base lies under the other dot or under the current topic's halo, which are painted over the links;
-- without room for the tip under the current topic's label (a dot below it, up against the label), the arrow
-  stops outside the halo, as from the other sides, and passes behind the label;
-- only with the other dot almost touching the current topic's halo (6 or less between them, 19 or less between
-  the circles) is the link not drawn; it is still listed in Settings.
+**Choosing q.** A small deterministic search: each routed line gets candidates (its preferred q and one every
+8, at most about 40) and each candidate a cost: 1000 for every crossing with another line outside the hub's
+halo, 300 for every other dot whose circle (r + 5) it passes through, 100 for every other label box it crosses
+(the same box as `layout.py`, without the empty tag line), 50 when it runs along another line closer than 5
+for more than 10, and 0.5 for every unit away from the preferred q. Straight lines go first (they have no
+choice), then the others from the tightest; each takes its cheapest candidate, then every line is placed
+again against all the others, twice. The same map gives the same lines. The result is remembered while the
+current topic, its links and the dots' places, sizes and labels stay the same, so the render each poll
+causes every second does not route again; with 14 neighbours (22 links) the routing takes about 1 ms in
+Chromium.
 
-**Ends.** A line starts 3 beyond an ordinary source and at the edge of the current topic's halo (r + 13),
-which hides whatever lies under it. Its arrow's tip stops 6 beyond an ordinary target and outside the halo
-of the current topic (r + 16), or, when it comes from below and there is room, under the current topic's
-label, whose bold letters had hidden the arrowhead. The arrowhead is 10 long and 8
-wide; the line ends 6 before the tip, inside the arrowhead, so its width never blunts the point. A line that
-meets a dot beside the centre line starts and stops where that offset line really meets those circles (or,
-under the label, that level), in the runs and in the straight fallback alike (`a223c4e`; before, the tip of a
-straight fallback could land inside a large circle).
+**Ends.** A line out of the hub starts at the edge of its halo (r + 13), which hides what lies under it; a
+line out of T starts 3 beyond T's circle. An arrowhead at T has its tip 6 beyond T's circle; one at the hub
+stops outside the halo (r + 16) or, coming from below, 8 under the label's last baseline; a dot up against
+the label leaves no room there, and the tip falls back to the halo's circle. The cuts walk the line, so a tip
+lies exactly on its circle (or level). The arrowhead is 10 long and 8 wide; the line ends 6 before the tip,
+inside the arrowhead, so its width never blunts the point. A straight piece shorter than the arrowhead starts
+10 before the tip, its base under the other dot or the halo; with the other dot almost touching the hub's
+halo nothing is left and the link is not drawn (it is still listed in Settings).
 
-**The pair rule.** When two topics link to each other, both lines take one way, each 4 to its own right: they
-run side by side, 8 apart, and share their corners, which are measured from the stops at both dots whichever
-way a line goes. So the two lines do not swap places when the other topic becomes current.
-
-**The spread at a side and its bound.** Links that meet the same side of a dot do not meet in one point: they
-lie 10 apart along that side (a pair counts as one, 8 wide), in the order of the dots at their other ends, so
-they do not cross at the dot. The spread stays within the dot (`a223c4e`): its outermost lines lie at most the
-circle's radius from the centre line, or the selection ring's (r + 6) at the current topic. With more links
-than fit, the spacing and the pairs' width shrink together; a pair keeps the narrower width of its two ends,
-so its lines stay parallel all the way. Before this bound, a small current topic with eight links at one side
-had its outer lines start and end more than 20 units beside the dot, their arrowheads pointing at empty
-space.
-
-**No obstacle avoidance.** A link may cross another dot or pass behind a label on its way.
+**What is and is not guaranteed.** Every part of a routed line is horizontal, vertical or at 45 degrees,
+every arrowhead points at its dot, and the node test's scenes (four neighbours of which two must go
+straight; two neighbours at the same height; fourteen neighbours on a ring; a short pair; three neighbours
+whose preferred shapes cross) come out without crossings. Nothing more: a map can be arranged so that a
+crossing, a line over a dot or a line through a label remains, for example a dot right behind another on the
+same straight line from the hub. Lines keep 5 off a dot's circle, which does not cover its marks: a line may
+pass close to an open-debts badge. On random scenes of 4 to 11 neighbours, drawing straight lines from the
+hub's centre instead of from their ports (as the plan first had it) cut the crossings from 106 to 29 in about
+1100 maps. On the owner's crowded map the current topic with 12 links went from 1 crossing and 64 units of
+lines of different topics within 4 of each other to none of either.
 
 ### A colour of its own for a topic
 
@@ -322,7 +338,8 @@ afterwards. Most of its points were taken (see below). These were not:
   45-degree middle part, to choose other sides instead of a steeper slope. The slant was kept: the rule
   "leave at the facing side" stays predictable, a dragged dot's links do not jump between sides, and the
   slant appears only where one dot lies nearly on a diagonal from the other; it is then a little steeper
-  than 45 degrees, more so the closer the dots are.
+  than 45 degrees, more so the closer the dots are. (The later rewrite of the routing has no slanted part:
+  such a link is a straight line between the two centres.)
 
 ## What review changed
 
@@ -352,13 +369,14 @@ keeps the swatches responsive.
 
 ## Known limits
 
-- **No obstacle avoidance:** a link may cross another dot or pass behind a label.
+- **Obstacles are avoided only as far as a small search finds:** a link may still cross another link or
+  another dot, or pass behind a label (see "What is and is not guaranteed" under Link routing).
 - **Close dots:** near the limit where a link is left out, its line is only the arrowhead, and an arrow out of
   the current topic shows only its point beyond the halo. A dot right under the current topic's label gets an
   arrow that ends behind the label's letters.
-- **Crowded sides:** with many links at one side of a small current topic (eight lines on a radius of 10.4),
-  the lines are about 4 apart and their arrowheads, 8 wide, overlap into one jagged edge; every line still
-  ends at the dot. At the upper right of a small current topic, the tip of the outermost arrow can end partly
+- **Crowded sides:** with many routed links at one side of a small current topic (eight lines on a radius of
+  10.4), the lines are about 5 apart and their arrowheads, 8 wide, overlap into one jagged edge; every line
+  still ends at the dot. At the upper right of a small current topic, the tip of the outermost arrow can end partly
   under the open-debts badge, which reaches beyond the halo there.
 - **Two windows of one map share the scheme only after a reload:** the choice is stored by the browser and
   read when the page loads.

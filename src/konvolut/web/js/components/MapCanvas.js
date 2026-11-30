@@ -2,7 +2,8 @@
 // mouse side of zoom and pan (the maths is in view.js, which sets the SVG viewBox directly).
 import { html, useState, useRef, useLayoutEffect } from '../lib.js';
 import { store, setState } from '../store.js';
-import { MARK_GAP, BADGE_R, BADGE_AT, REPLY_R, REPLY_AT, ASK_R, ASK_AT, SPIN_AT, SPIN_AT_CUR, GRID, LABEL_Y, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_LINE, HINT_DROP, MODE_CLS, MODE_LONG, ARROWS, FAMILY_COLORS } from '../constants.js';
+import { MARK_GAP, BADGE_R, BADGE_AT, REPLY_R, REPLY_AT, ASK_R, ASK_AT, SPIN_AT, SPIN_AT_CUR, GRID, LABEL_Y, LINE_H, LABEL_FONT, CHAR_W, HINT_H, HINT_W1, HINT_WN, HINT_LINE, HINT_DROP, MODE_CLS, MODE_LONG, ARROWS, FAMILY_COLORS } from '../constants.js';
+import { routeLinks, ARROW_L, ARROW_SINK } from '../edges.js';
 import { answerTime } from '../dates.js';
 import { attachView, flushView, layoutView, resetView, wheelZoom, panBy, hasView, sliding } from '../view.js';
 import { call, focusTopic } from '../api.js';
@@ -32,120 +33,18 @@ function wrapLabel(s) {          // the same rule as layout.py: long names with 
   return [s.slice(0, best), s.slice(best + 1)];
 }
 
-/* ---------- the links of the current topic: straight runs and a diagonal, with rounded corners ---------- */
-// A link leaves its source at the side that faces the target and enters the target at the side that faces the
-// source: left or right when the two are further apart across than up or down, else top or bottom (a line under a
-// dot passes behind its label, which keeps its outline). It runs straight out, crosses the whole difference the
-// other way in one 45-degree diagonal and runs straight in; the two runs are equal, so the diagonal sits in the
-// middle. Without room for two runs of MIN_RUN and that diagonal, the runs keep MIN_RUN and the middle part takes
-// the slope it needs; without room even for that (dots very close), a straight line joins the two circles. The
-// line starts LINE_OFF outside an ordinary source and at the edge of the current topic's halo (r + 13), which hides
-// what lies under it; the arrow's tip stops 6 beyond an ordinary target and outside the halo of the current topic,
-// or from below under its label, where there is room. A line beside the centre line starts and stops where it
-// really meets those circles, so its arrow's tip lies on them too. Dots are not avoided: another dot may lie on
-// the way.
-// When two topics link to each other, both lines take one way, each PAIR to its own right: side by side, 2 * PAIR
-// apart, and they do not swap places when the current topic changes. Links that meet a dot at the same side (the
-// current topic often has several there) do not meet in one point: they lie SPREAD apart along that side (a pair
-// counts as one, 2 * PAIR wide), in the order of the dots at their other ends, so they do not cross at the dot. The
-// spread stays within the dot: its outermost lines lie at most the circle's radius from the centre line, the
-// selection ring's (r + 6) at the current topic. With more links than fit, the spacing and the pairs' width shrink
-// together, so every arrow still points at its dot; their arrowheads (8 wide) then overlap.
-const LINE_OFF = 3, MIN_RUN = 16, PAIR = 4, SPREAD = 10, CORNER_R = 6;
-// The arrowhead is ARROW_L long and 8 wide; the line ends ARROW_SINK before the tip, inside the arrowhead, so its
-// width never blunts the point, and the marker's reference point is that end (refX = ARROW_L - ARROW_SINK).
-const ARROW_L = 10, ARROW_SINK = 6;
+/* ---------- the links of the current topic: edges.js routes them, this draws them ---------- */
+// Each drawn part is a path that runs towards its arrowhead, the SVG marker arr-out or arr-in (MapCanvas below):
+// ARROW_L long and 8 wide, its reference point ARROW_SINK before the tip, where the part's line ends, so the
+// line's width never blunts the point. Corners are rounded with a radius of CORNER_R, smaller where a part is
+// short (an arc takes at most a third of either part, so a short part never gets a loop).
+const CORNER_R = 6;
 
-// How far from a dot's centre an arrow into it stops; below: it comes from below. Into the current topic it
-// stops outside the halo, and from below under the label, whose bold letters would hide the arrowhead.
-function stopAt(t, below) {
-  if (t.id !== store.cur) return t.r + 6;
-  return below ? t.r + LABEL_Y + (wrapLabel(t.label).length - 1) * LINE_H + 8 : t.r + 16;
-}
-
-// How far from a dot's centre a line out of it starts (see above)
-function startAt(s) {
-  return s.id === store.cur ? s.r + 13 : s.r + LINE_OFF;
-}
-
-// How far from the centre line the links at one side of a dot may lie
-function sideRoom(t) {
-  return t.id === store.cur ? t.r + 6 : t.r;
-}
-
-// "along" is the axis of the runs (x when the dots are further apart across), "side" the other one; g is the
-// direction along it from s to t
-function axes(s, t) {
-  const dx = t.x - s.x, dy = t.y - s.y, across = Math.abs(dx) >= Math.abs(dy);
-  return { across: across, da: across ? dx : dy, db: across ? dy : dx, g: Math.sign(across ? dx : dy) };
-}
-
-// The way from s to t as points, from the level of s's centre to the level of t's, at the line's places os and ot
-// along their sides; its ends are cut back to the dots once a pair's line has moved to its side (edgePath). The
-// corners are measured from the arrow stops of both dots, whichever way the line goes, so the two lines of a pair
-// share them. null: one dot on the other.
-function edgeRoute(s, t, os, ot) {
-  const x = axes(s, t), g = x.g, ms = stopAt(s, !x.across && g > 0), mt = stopAt(t, !x.across && g < 0);
-  if (!x.da && !x.db) return null;
-  const at = function (a, b) { return x.across ? [s.x + a, s.y + b] : [s.x + b, s.y + a]; };
-  const room = Math.abs(x.da) - ms - mt, v = Math.abs(x.db + ot - os);   // along the runs, between the arrow stops
-  const run = room - v >= 2 * MIN_RUN ? (room - v) / 2 : (room >= 2 * MIN_RUN ? MIN_RUN : 0);
-  if (run) return [at(0, os), at(g * (ms + run), os), at(x.da - g * (mt + run), x.db + ot), at(x.da, x.db + ot)];
-  // straight, along the line between the two places (so both lines of a pair lie on it before they move apart)
-  return [at(0, os), at(x.da, x.db + ot)];
-}
-
-// Where the line from a towards b first meets the boundary round dot t: a circle of radius m or, flat, the level m
-// below its centre (under the current topic's label); null when it does not meet it ahead of a.
-function meet(a, b, t, m, flat) {
-  const l = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l;
-  const wx = a[0] - t.x, wy = a[1] - t.y, p = wx * ux + wy * uy;
-  const k = flat ? (t.y + m - a[1]) / uy : -p - Math.sqrt(p * p - wx * wx - wy * wy + m * m);
-  return k >= 0 ? [a[0] + ux * k, a[1] + uy * k] : null;
-}
-
-// The same way moved d to its right; the corners move along so that every part stays parallel to its original.
-function shiftRight(pts, d) {
-  const n = [];
-  for (let i = 1; i < pts.length; i++) {
-    const ux = pts[i][0] - pts[i - 1][0], uy = pts[i][1] - pts[i - 1][1], l = Math.hypot(ux, uy);
-    n.push([-uy / l, ux / l]);
-  }
-  return pts.map(function (p, i) {
-    const a = n[Math.max(i - 1, 0)], b = n[Math.min(i, n.length - 1)], k = d / (1 + a[0] * b[0] + a[1] * b[1]);
-    return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k];
-  });
-}
-
-// The drawn line of a link, or null; h: how far it lies to its own right, as one of a pair (0 for a link alone).
-function edgePath(s, t, os, ot, h) {
-  let pts = edgeRoute(s, t, os, ot);
-  if (!pts) return null;
-  pts = pts.filter(function (p, i) { return !i || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 0.01; });
-  if (h) pts = shiftRight(pts, h);
-  // Its ends are cut back to where it meets the dots: the start on the source's circle, the arrow's tip on the
-  // target's. A dot below the current topic and up against its label leaves no room for the tip under the label:
-  // the arrow then stops outside the halo, as from the other sides, and passes behind the label. With the tip still
-  // not beyond the start (the other dot almost touching the current topic's halo), no line.
-  const x = axes(s, t), flat = !x.across && x.g < 0 && t.id === store.cur, n = pts.length, a = pts[n - 2], b = pts[n - 1];
-  const start = meet(pts[1], pts[0], s, startAt(s));
-  if (!start) return null;
-  pts[0] = start;
-  const f = pts[n - 2];
-  const beyond = function (p) { return !!p && (p[0] - f[0]) * (b[0] - a[0]) + (p[1] - f[1]) * (b[1] - a[1]) > 0; };
-  let tip = meet(a, b, t, stopAt(t, flat), flat);
-  if (flat && !beyond(tip)) tip = meet(a, b, t, stopAt(t, false), false);
-  if (!beyond(tip)) return null;
-  const le = Math.hypot(tip[0] - f[0], tip[1] - f[1]), u = [(tip[0] - f[0]) / le, (tip[1] - f[1]) / le];
-  // Close dots leave the straight line between them shorter than its arrowhead (a run is longer): the line then
-  // starts ARROW_L before the tip, so the arrowhead is whole and points at its dot, and its base lies under the
-  // source dot or the current topic's halo, which are painted over the links.
-  if (le < ARROW_L) pts[n - 2] = [tip[0] - u[0] * ARROW_L, tip[1] - u[1] * ARROW_L];
-  pts[n - 1] = [tip[0] - u[0] * ARROW_SINK, tip[1] - u[1] * ARROW_SINK];
+// The SVG path of a drawn part (a polyline that ends where its arrowhead's marker goes)
+function pathOf(pts) {
   const xy = function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); };
   let d = 'M' + xy(pts[0]);
   for (let i = 1; i < pts.length - 1; i++) {
-    // a corner: an arc of radius CORNER_R, smaller where a part is short (it takes at most a third of either part)
     const a = pts[i - 1], p = pts[i], b = pts[i + 1];
     const la = Math.hypot(p[0] - a[0], p[1] - a[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
     const u = [(p[0] - a[0]) / la, (p[1] - a[1]) / la], w = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
@@ -158,39 +57,24 @@ function edgePath(s, t, os, ot, h) {
   return d + ' L' + xy(pts[pts.length - 1]);
 }
 
-// The drawn links' paths, in their order (null: no room for the line). The links between the same two dots (one,
-// or a pair) take one place at each dot; the places at one side of a dot are spread over that side.
-function edgePaths(links, byId) {
-  const ways = Object.create(null), sides = Object.create(null), fit = Object.create(null);
+// The current topic's neighbours on the map, each {id, out, in}: the mode of the current topic's link to it and of
+// its link to the current topic (null: none), and their routes (edges.js), in the same order. The map renders at
+// every poll (each second) and at every move of a dragged dot; the routes are worked out again only when what they
+// depend on changed: the current topic, its links, and the places, sizes and labels of the dots.
+let routed = { key: '', nbrs: [], routes: [] };
+function linkRoutes(cur, links, byId, topics) {
+  const nb = Object.create(null), nbrs = [];
   links.forEach(function (l) {
-    const s = byId[l.from], t = byId[l.to], key = l.from < l.to ? l.from + ' ' + l.to : l.to + ' ' + l.from;
-    if (ways[key]) { ways[key].n++; return; }
-    const x = axes(s, t), w = ways[key] = { n: 1, at: Object.create(null), fit: 1 };
-    [[s, t, x.g], [t, s, -x.g]].forEach(function (e) {
-      const side = e[0].id + ' ' + (x.across ? 'x' : 'y') + e[2];
-      (sides[side] = sides[side] || []).push({ w: w, dot: e[0].id, other: e[1], key: x.across ? e[1].y : e[1].x });
-    });
+    const id = l.from === cur ? l.to : l.from;
+    if (!nb[id]) nbrs.push(nb[id] = { id: id, out: null, in: null });
+    nb[id][l.from === cur ? 'out' : 'in'] = l.mode;
   });
-  // How much a side's spread shrinks to stay within its dot (1: not at all). A pair's two lines are side by side
-  // all the way, so a pair takes the narrower width of its two ends.
-  Object.keys(sides).forEach(function (k) {
-    const list = sides[k];
-    let span = (list.length - 1) * SPREAD;
-    list.forEach(function (p) { span += (p.w.n - 1) * 2 * PAIR; });
-    fit[k] = span > 0 ? Math.min(1, 2 * sideRoom(byId[list[0].dot]) / span) : 1;
-    list.forEach(function (p) { p.w.fit = Math.min(p.w.fit, fit[k]); });
-  });
-  Object.keys(sides).forEach(function (k) {
-    const list = sides[k].sort(function (p, q) { return p.key - q.key || (p.other.id < q.other.id ? -1 : 1); });
-    const gap = SPREAD * fit[k];
-    let c = 0;                    // from one end of the side: a pair is 2 * PAIR wide, then SPREAD, both shrunk to fit
-    list.forEach(function (p) { const h = (p.w.n - 1) * PAIR * p.w.fit; p.w.at[p.dot] = c + h; c += 2 * h + gap; });
-    list.forEach(function (p) { p.w.at[p.dot] -= (c - gap) / 2; });
-  });
-  return links.map(function (l) {
-    const w = ways[l.from < l.to ? l.from + ' ' + l.to : l.to + ' ' + l.from];
-    return edgePath(byId[l.from], byId[l.to], w.at[l.from], w.at[l.to], w.n > 1 ? PAIR * w.fit : 0);
-  });
+  const key = JSON.stringify([cur, nbrs, topics.map(function (t) { return [t.id, t.x, t.y, t.r, t.label]; })]);
+  if (key === routed.key) return routed;
+  const dot = function (t) { return { id: t.id, x: t.x, y: t.y, r: t.r, lines: wrapLabel(t.label) }; };
+  const routes = routeLinks(dot(byId[cur]), nbrs.map(function (n) { return Object.assign(dot(byId[n.id]), n); }),
+    topics.map(dot), { labelY: LABEL_Y, lineH: LINE_H, font: LABEL_FONT, charW: CHAR_W });
+  return (routed = { key: key, nbrs: nbrs, routes: routes });
 }
 
 /* ---------- the pointer over the map (one map per page) ---------- */
@@ -437,13 +321,19 @@ export function MapCanvas() {
     const links = (store.live.links || []).filter(function (l) {
       return (l.from === cur || l.to === cur) && byId[l.from] && byId[l.to] && MODE_CLS[l.mode];
     });
-    const paths = edgePaths(links, byId);
-    links.forEach(function (l, i) {
-      related[l.from] = related[l.to] = true;
-      if (!paths[i]) return;
-      edges.push(html`<g key=${l.from + ' ' + l.to} className=${'edge ' + MODE_CLS[l.mode][0] + (l.from === cur ? ' is-out' : ' is-in')}>
-        <title>${byId[l.from].label + ' → ' + byId[l.to].label + ': ' + MODE_LONG[l.mode]}</title>
-        <path className="edge-line" d=${paths[i]} />
+    const ways = linkRoutes(cur, links, byId, store.topics);
+    ways.nbrs.forEach(function (n, i) {
+      related[n.id] = true;
+      if (!ways.routes[i]) return;
+      // one line per neighbour; a pair's two halves are its two directions, and its tooltip names both
+      const label = byId[n.id].label, about = [];
+      if (n.out) about.push(t.label + ' → ' + label + ': ' + MODE_LONG[n.out]);
+      if (n.in) about.push(label + ' → ' + t.label + ': ' + MODE_LONG[n.in]);
+      edges.push(html`<g key=${n.id} className="edge">
+        <title>${about.join('\n')}</title>
+        ${ways.routes[i].parts.map(function (p) {
+          return html`<path className=${'edge-line ' + MODE_CLS[p.mode][0] + ' is-' + p.look} d=${pathOf(p.pts)} />`;
+        })}
       </g>`);
     });
   }

@@ -16,6 +16,7 @@ export function Legend() {
       <div className="row">
         <span className="lg"><svg width="30" height="12"><path className="out" d="M1,10 H7 L12,5 H23" /><path className="arr-out" d="M19,1 L29,5 L19,9 Z" /></svg>what the current topic looks at</span>
         <span className="lg"><svg width="30" height="12"><path className="in" d="M1,10 H7 L12,5 H23" /><path className="arr-in" d="M19,1 L29,5 L19,9 Z" /></svg>who looks at it</span>
+        <span className="lg"><svg width="46" height="12"><path className="in" d="M23,6 H7" /><path className="arr-in" d="M11,2 L1,6 L11,10 Z" /><path className="out" d="M23,6 H39" /><path className="arr-out" d="M35,2 L45,6 L35,10 Z" /></svg>both ways: each half is one direction</span>
         <span className="lg"><svg width="14" height="14"><circle className="ring" cx="7" cy="7" r="5.5" /></svg>current topic</span>
       </div>
       <div className="row">

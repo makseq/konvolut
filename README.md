@@ -467,6 +467,7 @@ src/konvolut/
     js/api.js           polling the map state and applying it; sending changes
     js/view.js          zoom, pan and the automatic view
     js/keys.js          keyboard (shortcuts follow the physical keys)
+    js/edges.js         the routes of the current topic's links on the map (plain geometry, tested with node)
     js/dates.js, constants.js, icons.js, marks.js   small shared parts (icons: the line icons of the
                         buttons; marks: the moving marks of a dot, for the map and the legend)
     js/theme.js         a classic script run before the stylesheet: the chosen colour scheme, so the
@@ -476,7 +477,8 @@ src/konvolut/
                         terminal in the map window (a frame per topic, the divider, hiding Konvolut)
 .claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
 tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, ttyd, browser or network;
-                        the tests that need tmux skip themselves without it)
+                        the tests that need tmux skip themselves without it, the link routing test
+                        (tests/js/) without node)
 ```
 
 The map folder holds `config.json`, `state.json` (topics, places, colours, links, session ids),

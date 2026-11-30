@@ -13,6 +13,9 @@ export const ASK_R = 7, ASK_AT = MARK_GAP + ASK_R + 1;              // outline 2
 // The label's first baseline lies LABEL_Y below the circle: its tallest letters (10 high at 13 px) with their 2 px
 // outline stay below the halo of the current topic (r + 13) and, on the smallest circle (r 10.4), the lower marks.
 export const LABEL_Y = 25;
+// The label's font size (style.css) and the width layout.py counts for one of its letters: edges.js keeps the
+// links off the labels' boxes with the same rule as layout.py.
+export const LABEL_FONT = 13, CHAR_W = 0.62 * LABEL_FONT;
 // The arrow-key cap of a neighbour (shown while Shift is held) sits at the upper left: its painted lower right
 // corner (half its 1.3 outline, and its shadow HINT_DROP lower) on the -135 degree diagonal, MARK_GAP from the circle.
 export const HINT_H = 18, HINT_W1 = 18, HINT_WN = 12, HINT_LINE = 1.3, HINT_DROP = 1.6;

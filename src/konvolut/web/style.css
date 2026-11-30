@@ -152,12 +152,14 @@ kbd {
 #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; -webkit-user-select: none; user-select: none; }
 #map.is-space, #map.is-space .node, #map.is-space .hint { cursor: grab; }
 #map.is-pan, #map.is-pan .node, #map.is-pan .hint { cursor: grabbing; }
+/* a link's line, or one half of a pair's line: its mode gives the stroke, its direction the colour and the
+   arrowhead at its end (each half of a pair runs from the middle to its own arrowhead) */
 .edge-line { fill: none; }
-.m-full .edge-line, .ls-full { stroke-width: 3.2; }
-.m-concl .edge-line, .ls-concl { stroke-width: 1.9; stroke-dasharray: 7 5; }
-.m-occ .edge-line, .ls-occ { stroke-width: 1.9; stroke-dasharray: 0.1 5; stroke-linecap: round; }
-.edge.is-out .edge-line { stroke: var(--c-accent); marker-end: url(#arr-out); }
-.edge.is-in .edge-line { stroke: var(--c-looker); marker-end: url(#arr-in); }
+.edge-line.m-full, .ls-full { stroke-width: 3.2; }
+.edge-line.m-concl, .ls-concl { stroke-width: 1.9; stroke-dasharray: 7 5; }
+.edge-line.m-occ, .ls-occ { stroke-width: 1.9; stroke-dasharray: 0.1 5; stroke-linecap: round; }
+.edge-line.is-out { stroke: var(--c-accent); marker-end: url(#arr-out); }
+.edge-line.is-in { stroke: var(--c-looker); marker-end: url(#arr-in); }
 .arr-out { fill: var(--c-accent); }
 .arr-in { fill: var(--c-looker); }
 
