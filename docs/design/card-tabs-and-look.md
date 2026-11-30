@@ -250,7 +250,8 @@ whichever marks a topic has, so a mark never moves when another one comes or goe
   beyond the circle;
 - the reply dot (radius 5.85, outline 2, 8.85 beyond) or, in its place, the "?" of a question (radius 7,
   outline 2, 10 beyond) at the lower left; the reply dot lies inside the circle kept for the "?". Both send
-  out a wave, two rings in the red that grow 7 beyond the mark's edge and fade: something here needs you;
+  out a wave, two rings in the red that grow 7 beyond the mark's edge and fade: something here needs you (on
+  the dark map in a lighter red at full strength, which a dull dark red was not);
 - the number of background tasks in the middle of the dot, which no mark covers any more, as big as the
   badge's digits and growing with the circle;
 - the arrow-key cap shown while Shift is held at the upper left, its painted lower right corner (outline and

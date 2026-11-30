@@ -21,6 +21,9 @@
   --c-looker: light-dark(#526071, #aab6c5);       /* who looks at the current topic */
   --c-reply: light-dark(#d9364d, #ff7387);        /* the agent answered or asks something; a failure */
   --c-reply-wash: light-dark(#fbe9ec, #3b2229);
+  /* the wave round a mark that needs the owner, at its strongest: the red at three quarters on the light map; on
+     the dark one that read as a dull dark red, so there a lighter red at full strength */
+  --c-wave: light-dark(rgb(217 54 77 / 0.75), #ff8a9b);
   --c-new: light-dark(#a4500f, #f0a35e);          /* new since the last visit; unread notes */
   --c-new-wash: light-dark(#fbecd9, #3a2a17);
   --col-0: light-dark(#3a74d4, #4f99f9);
@@ -217,15 +220,15 @@ kbd {
 @keyframes spin { to { transform: rotate(360deg); } }
 /* The "?" or the reply dot needs the owner: two rings in the reply colour, half a period apart, come out from under
    the mark and grow (to --wave-scale, set per mark); each fades in at the mark's edge and is gone again when it has
-   grown, so no ring is seen to start or stop. The line keeps its width as the ring grows. Weaker on a dimmed
-   topic */
+   grown, so no ring is seen to start or stop. The line keeps its width as the ring grows. Its colour (--c-wave)
+   holds its strength in each scheme; weaker on a dimmed topic */
 .wave {
-  fill: none; stroke: var(--c-reply); stroke-width: 2; opacity: 0; pointer-events: none; vector-effect: non-scaling-stroke;
-  transform-box: fill-box; transform-origin: center; --wave-peak: 0.75;
+  fill: none; stroke: var(--c-wave); stroke-width: 2; opacity: 0; pointer-events: none; vector-effect: non-scaling-stroke;
+  transform-box: fill-box; transform-origin: center; --wave-peak: 1;
   animation: wave 2.4s cubic-bezier(0.25, 0.1, 0.35, 1) infinite;
 }
 .wave-2 { animation-delay: -1.2s; }
-.node.is-dim .wave { --wave-peak: 0.4; }
+.node.is-dim .wave { --wave-peak: 0.53; }
 @keyframes wave {
   0% { transform: scale(1); opacity: 0; }
   22% { opacity: var(--wave-peak); }
