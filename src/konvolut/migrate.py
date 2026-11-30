@@ -44,7 +44,7 @@ Seeded sessions: apply also writes the imported messages of a topic into the top
 session, when that session does not exist yet, so that opening the topic resumes them (the newest
 messages up to SESSION_CHARS characters, between one opening note and one closing marker, under the
 topic's name; the file format is in sessions.py). A topic that already has a session keeps it
-untouched; its imported messages are in the panel and the transcript only.
+untouched; its imported messages are in the card's Conversation tab and the transcript only.
 """
 import datetime
 import glob
@@ -598,7 +598,7 @@ def card_plan(inst, ctx, spec):
 
 
 def messages(ctx):
-    """{topic id: [panel messages of this import]}."""
+    """{topic id: [messages of this import, as the card's Conversation tab shows them]}."""
     key, out = ctx['key'], {}
     for t in ctx['turns']:
         a = ctx['assign'].get(t['n'])
@@ -634,12 +634,12 @@ def transcript_section(ctx, tid, msgs):
          'Messages of that conversation that belong to this topic, oldest first: %d whose main topic is this one '
          'and %d whose main topic is another one but which also concern this topic (marked "main topic: ..."). The '
          'sorting into topics was made by an AI and can be wrong; uncertain cases are marked. "%s #12" is the 12th '
-         'message of the owner in that conversation, the same number as in the conversation panel of the map. The '
-         'answer is the final text of the agent after its last tool call; when the agent reported again later, '
-         'after background work had finished, that text follows under "[later HH:MM]". Tool calls and intermediate '
-         'steps are left out. Messages the owner sent while the agent was working are added to the message they '
-         'arrived with, marked "[sent while the agent was working, HH:MM]". Taken from the session file as it was '
-         'on %s; later messages of that conversation are not here.'
+         'message of the owner in that conversation, the same number as in the Conversation tab of the topic\'s '
+         'card on the map. The answer is the final text of the agent after its last tool call; when the agent '
+         'reported again later, after background work had finished, that text follows under "[later HH:MM]". Tool '
+         'calls and intermediate steps are left out. Messages the owner sent while the agent was working are added '
+         'to the message they arrived with, marked "[sent while the agent was working, HH:MM]". Taken from the '
+         'session file as it was on %s; later messages of that conversation are not here.'
          % (own, len(msgs) - own, label, _when(ctx['index'].get('extracted_at'))), '', '### Index', '']
     for m in msgs:
         mark = '' if m['own'] else ' (main topic: "%s" (%s))' % (labels.get(m['other'], m['other']), m['other'])
@@ -816,15 +816,16 @@ def session_line(item, budget, done=True):
         text = 'the session this import wrote is unchanged'
     elif what == 'continued':
         text = ('the session this import wrote has been continued since and is left as it is' +
-                ('; the new imported messages are in the panel and the transcript file only'
+                ('; the new imported messages are in the card\'s Conversation tab and the transcript file only'
                  if item.get('changed', True) else ''))
     elif what == 'first_thought':
         text = ('its session has not started yet and a first thought waits for it, so it is not seeded; its imported '
-                'conversation is in the panel and the transcript file')
+                'conversation is in the card\'s Conversation tab and the transcript file')
     elif what == 'appeared':
         text = 'its session file appeared while the import was writing it and is left as it is'
     else:
-        text = 'already has a session; its imported conversation is in the panel and the transcript file'
+        text = ('already has a session; its imported conversation is in the card\'s Conversation tab and the '
+                'transcript file')
     return '  %s: %s' % (item['id'], text)
 
 
@@ -1037,7 +1038,8 @@ def apply(inst, d, workdir=None, seed=True, session_chars=SESSION_CHARS):
         if seed:
             lines = seed_sessions(inst, ctx, msgs, rec, session_chars, save)
         else:
-            lines = ['  not written (--no-sessions): the imported messages are in the panel and the transcript files']
+            lines = ['  not written (--no-sessions): the imported messages are in the cards\' Conversation tabs '
+                     'and the transcript files']
         rec['turns'] = [{'n': t['n'], 'uuid': t['uuid'], 'hash': t['hash'], 'reply': _h(t['reply'])} for t in turns]
         if {k: v for k, v in rec.items() if k != 'last_applied'} != {k: v for k, v in orig.items()
                                                                         if k != 'last_applied'}:

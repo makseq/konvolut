@@ -353,19 +353,19 @@ middle, and the opening note says how many earlier ones are left out. The sessio
 topic, so Claude Code's own session list (`claude --resume`) shows the topic's name rather than the
 opening note. `--no-sessions` skips seeding. The written replies name no model, so a seeded topic opens
 on your default model.
-- A topic that already has a session keeps it untouched: its imported messages are in the panel and
-  the history file, and the session learns where they are when it starts again.
+- A topic that already has a session keeps it untouched: its imported messages are in the card's
+  Conversation tab and the history file, and the session learns where they are when it starts again.
 - A later apply writes a seeded session again with the new messages as long as you have not continued
   it (the file is still exactly as the import wrote it); a session you have continued is left alone and
-  the new messages are in the panel and the history file only.
+  the new messages are in the Conversation tab and the history file only.
 - The Conversation tab shows the imported messages once: their copies in the topic's own session
   are not repeated as new work (the import marks the lines it writes with a field Claude Code ignores;
   sessions seeded by older versions, with a note in front of every message, are recognised too).
 - This relies on Claude Code resuming a session file it did not write (tested with Claude Code
   2.1.332; the format is undocumented). If a later version refuses such a file, the topic's tab shows
   Claude Code's error; delete the seeded file (its path is in `data/migrations.json`) and the topic
-  starts an empty session, as without seeding. The panel and the history file still hold the imported
-  conversation either way.
+  starts an empty session, as without seeding. The Conversation tab and the history file still hold the
+  imported conversation either way.
 
 ## Card file
 

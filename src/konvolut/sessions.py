@@ -9,7 +9,7 @@ lives in this module, so a change has to be followed here only.
 What is read: what the owner typed in each turn and the agent's final text reply of that turn.
 Tool calls, tool results, meta entries, reminders, command echoes and side chains are skipped;
 an automatic summary of an earlier part of the conversation is marked as such. The same parser
-serves the conversation panel, `konvolut migrate extract` and `konvolut read`. The helpers
+serves the Conversation tab, `konvolut migrate extract` and `konvolut read`. The helpers
 (subagents) of a session have files of their own, read by a separate parser (see "Helpers" below).
 
 The shapes this relies on (as of Claude Code 2.1):

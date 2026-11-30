@@ -1,4 +1,4 @@
-"""What the reading panel shows for a topic: imported past messages, then the topic's own session.
+"""What the Conversation tab of a topic's card shows: imported past messages, then the topic's own session.
 
 Imported past messages are optional: data/past_messages.json in the home,
 
@@ -6,7 +6,7 @@ Imported past messages are optional: data/past_messages.json in the home,
    "sessions": {session key: {"short": "... {n}", "title": "... {n} ..."}}}
 
 where a message is {"msg", "session", "num", "ts", "gist", "unsure", "own", "other", "user",
-"asst", "summary"} exactly as the panel gets it, and "sessions" optionally names the earlier
+"asst", "summary"} exactly as the page gets it, and "sessions" optionally names the earlier
 sessions the messages came from ({n} is replaced with the message number).
 """
 import json
@@ -45,8 +45,8 @@ def load_past_messages(path):
 
 
 def own_session_messages(turns):
-    """The turns of the topic's own session as panel messages ("new 1", "new 2", ...). Turns an import wrote
-    into the session are left out: the panel shows them among the imported messages already."""
+    """The turns of the topic's own session as messages of the tab ("new 1", "new 2", ...). Turns an import
+    wrote into the session are left out: the tab shows them among the imported messages already."""
     out = []
     for i, r in enumerate([r for r in turns if not r.get('imported')], 1):
         first = next((s.strip() for s in r['user'].split('\n') if s.strip()), '')

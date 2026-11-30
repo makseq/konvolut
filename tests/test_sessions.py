@@ -30,7 +30,7 @@ def test_turns_of_a_session_file():
     assert turns[4]['summary']          # the summary prefix alone marks a summary
 
 
-def test_panel_messages_of_the_own_session():
+def test_conversation_tab_messages_of_the_own_session():
     msgs = history.own_session_messages(sessions.read_turns(FIXTURE))
     assert [m['msg'] for m in msgs] == ['new1', 'new2', 'new3', 'new4', 'new5']
     assert msgs[0]['gist'] == 'How deep should the beds be?'
@@ -120,7 +120,7 @@ def test_interrupted_at(tmp_path):
     assert sessions.interrupted_at(p, tail_bytes=10 ** 6) == epoch(esc['timestamp'])
 
 
-def test_an_image_only_message_is_a_turn_in_the_conversation_panel(tmp_path):
+def test_an_image_only_message_is_a_turn_in_the_conversation_tab(tmp_path):
     p = str(tmp_path / 's.jsonl')
     img = {'type': 'image', 'source': {}}
     entries = [

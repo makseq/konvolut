@@ -9,7 +9,7 @@ Modules, from the bottom up:
   layout     geometry of the canvas: arrow-key neighbours, free spots for new topics
   state      the map (state.json): topics, links, link modes, creating a topic
   sessions   everything known about Claude Code's own (undocumented) session files
-  history    what the reading panel shows: imported past messages and the topic's own session
+  history    what the Conversation tab shows: imported past messages and the topic's own session
   context    the texts a topic session receives: start-up text, session start, per-prompt changes
   claude     how a topic session is started: command line, hooks and permission settings
   commands   the commands a topic session calls (conclude, debt, done, ...)

@@ -297,7 +297,7 @@ def test_apply_creates_a_new_map_with_explicit_ids_and_only_the_planned_links(tm
         (1, 'done', '', '2026-03-01'), (2, 'deferred', '2026-04-01', '2026-03-01'), (3, 'open', '', '2026-03-01')]
     assert '- [2] deferred until 2026-04-01 · 2026-03-01 · Build a compost box.' in read(inst.card_path('soil'))
     assert cards.load_card(inst, 'herbs').items('debts')[0]['status'] == 'dropped'
-    # the archive for the panel and the transcripts
+    # the archive for the Conversation tab and the transcripts
     past = json.load(open(inst.past_messages_path))
     key = migrate.session_key(SID)
     assert past['sessions'][key]['short'] == 'spring talk #{n}'
@@ -796,11 +796,13 @@ def test_a_topic_that_has_a_session_keeps_it_untouched(tmp_path, src, inst):
     MapState(inst).update(lambda s: topics_by_id(s)['kitchen'].update(first_prompt='Plan the new shelves'))
     inst, out = work(tmp_path, src, plan_existing(), inst)
     summary = migrate.check(inst, out)
-    assert '  garden: already has a session; its imported conversation is in the panel and the transcript file' in summary
+    assert ('  garden: already has a session; its imported conversation is in the card\'s Conversation tab and the '
+            'transcript file') in summary
     assert '  soil: gets a session holding its 2 imported messages' in summary
     report = migrate.apply(inst, out)
     assert read(garden) == before
-    assert '  garden: already has a session; its imported conversation is in the panel and the transcript file' in report
+    assert ('  garden: already has a session; its imported conversation is in the card\'s Conversation tab and the '
+            'transcript file') in report
     assert '  kitchen: its session has not started yet and a first thought waits for it, so it is not seeded' in report
     assert not os.path.exists(session_file(inst, 'kitchen'))
     assert '  soil: a new session holds its 2 imported messages' in report and os.path.exists(session_file(inst, 'soil'))
@@ -889,7 +891,7 @@ def test_reapply_rewrites_only_the_seeded_sessions_nobody_continued(tmp_path, in
     report = migrate.apply(inst, out)
     assert read(kitchen) == continued
     assert ('  kitchen: the session this import wrote has been continued since and is left as it is; the new imported '
-            'messages are in the panel and the transcript file only') in report
+            'messages are in the card\'s Conversation tab and the transcript file only') in report
     assert '  garden: the session this import wrote, not continued since, now holds its 3 imported messages' in report
     assert imported_nums(garden) == [1, 3, 4]
     # the closing marker moved: it follows the newest imported message
@@ -903,7 +905,7 @@ def test_reapply_rewrites_only_the_seeded_sessions_nobody_continued(tmp_path, in
     assert rec['garden']['size'] == os.path.getsize(garden)
 
 
-def test_the_panel_shows_seeded_turns_once_and_the_continuation_as_new_work(tmp_path, src, inst):
+def test_the_conversation_tab_shows_seeded_turns_once_and_the_continuation_as_new_work(tmp_path, src, inst):
     inst, out = work(tmp_path, src, plan_existing(), inst)
     migrate.apply(inst, out)
     path = session_file(inst, 'garden')

@@ -121,7 +121,7 @@ a guess.
  "assignments": [{"n": 1, "uuid": "1f2e3d4c", "topic": "soil", "gist": "...", "unsure": false}]}
 ```
 
-`session_label` names the old conversation in the conversation panel ("spring talk #12"). For a new
+`session_label` names the old conversation in the card's Conversation tab ("spring talk #12"). For a new
 map, `default` (optional) is the topic shown first.
 
 ## 10. Check, show the owner, wait
@@ -144,11 +144,12 @@ konvolut --project PROJECT migrate apply DIR [--no-sessions] [--session-chars N]
 
 It creates the new topics with exactly the planned ids, labels and families, writes their cards,
 appends conclusions and debts to existing cards (keeping their dates and statuses; nothing already
-there is duplicated), adds the missing links, adds the messages to the conversation panel archive
-(`data/past_messages.json`) and writes `history/<topic id>.md` transcripts (an existing transcript
-not made by an import is kept; the import adds its own delimited part, and leaves a transcript alone
-once the owner has edited that part by hand). It records what it did in `data/migrations.json`. If its
-output lists files under "Not written" (changed during apply), run apply again.
+there is duplicated), adds the missing links, adds the messages to the archive of the card's
+Conversation tab (`data/past_messages.json`) and writes `history/<topic id>.md` transcripts (an
+existing transcript not made by an import is kept; the import adds its own delimited part, and leaves a
+transcript alone once the owner has edited that part by hand). It records what it did in
+`data/migrations.json`. If its output lists files under "Not written" (changed during apply), run apply
+again.
 
 It also **seeds topic sessions**: a topic that got imported messages and has no Claude Code session of
 its own yet gets a session file holding them, named after the topic: one opening note from Konvolut
@@ -159,10 +160,10 @@ At most 400 000 characters per topic (`--session-chars N`): the newest messages 
 note then says how many earlier ones are left out. The replies name no model: the topic opens on the
 owner's default model. A topic that already has a session is never touched. On a later apply, a seeded
 session the owner has not continued is written again with the new messages (the closing marker moves
-after them); a continued one is left alone (the new messages are then in the panel and the history file
-only). `--no-sessions` skips seeding. Caveat for the owner: this relies on
-Claude Code's undocumented session file format (tested with 2.1.332); the history file and the panel
-remain as the fallback.
+after them); a continued one is left alone (the new messages are then in the Conversation tab and the
+history file only). `--no-sessions` skips seeding. Caveat for the owner: this relies on
+Claude Code's undocumented session file format (tested with 2.1.332); the history file and the
+Conversation tab remain as the fallback.
 
 Then tell the owner, using the "Topic sessions" part of apply's output:
 - how to open the map: `cd PROJECT && konvolut start` (with `--home`: `konvolut --home HOME start` in the

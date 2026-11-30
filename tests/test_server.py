@@ -90,7 +90,7 @@ def test_history(home, inst):
 
 
 def test_imported_archive_is_reloaded_when_it_changes(home, inst):
-    """An import while the server runs: the panel shows the new archive without a restart."""
+    """An import while the server runs: the Conversation tab shows the new archive without a restart."""
     s = make(home)
     try:
         assert s.get('/api/history?id=garden')[1]['messages'] == []
