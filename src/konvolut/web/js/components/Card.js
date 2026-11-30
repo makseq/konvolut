@@ -286,8 +286,10 @@ function Sees({ c }) {
         value=${chosen} text=${text} inputRef=${field}
         onText=${function (v) { setText(v); if (to) setTo(''); }}
         onChoose=${function (id) { setTo(id); setText(store.byId[id] ? store.byId[id].label : id); }} />
-      <${ModeChooser} id="link-mode" label="What this topic will see" value=${mode} onChange=${setMode} />
-      <button type="submit" className="act">${icon('link')}Link</button>
+      <span className="lf-tail">
+        <${ModeChooser} id="link-mode" label="What this topic will see" value=${mode} onChange=${setMode} />
+        <button type="submit" className="act">${icon('link')}Link</button>
+      </span>
     </form>
     <ul id="sees" className="c-list" ...${busy(c)}>${c ? (list.length ? list.map(function (l) {
       return html`<li key=${l.to} className=${itemCls(l, 'lk')}>

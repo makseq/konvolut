@@ -4,8 +4,8 @@
 //
 // Their lists are drawn in the browser's top layer (the Popover API, popover="manual", shown and hidden here):
 // the card scrolls and has containment, which would clip them. A list is placed from its trigger's rectangle,
-// below it, or above it when there is more room there; it is at least as wide as the trigger, no higher than the
-// room on screen, and scrolls by itself. It closes when the card (or anything else on the page) scrolls, the
+// below it, or above it when there is more room there; it is at least as wide as the trigger (and as its own
+// least width), no higher than the room on screen, and scrolls by itself. It closes when the card (or anything else on the page) scrolls, the
 // window changes size, the card's tab or the current topic changes, on a press outside the trigger and the
 // list, and when the trigger loses the keyboard.
 //
@@ -20,6 +20,9 @@ import { MODES, MODE_CLS, MODE_SHORT, MODE_LONG } from '../constants.js';
 import { icon } from '../icons.js';
 
 const GAP = 4, MARGIN = 8;   // between a trigger and its list; the least room between a list and the window's edge
+// The least width of the lists: the topic field can be narrow (two columns in the card), and a long short name
+// would leave its full name, grey beside it, no room; a mode's line of what the session receives wants more.
+const TOPICS_W = 320, MODES_W = 380;
 
 // the sample line of a link mode (solid, dashed, dotted), in the colour of the text round it
 export function ModeLine({ mode }) {
@@ -133,7 +136,7 @@ export function TopicChooser({ id, label, placeholder, topics, value, text, onTe
   const list = !q || (chosen && chosen.label === text) ? topics : topics.filter(function (t) {
     return t.label.toLowerCase().indexOf(q) >= 0 || t.name.toLowerCase().indexOf(q) >= 0;
   });
-  const p = usePopup(inputRef, pop, list.length, 0);
+  const p = usePopup(inputRef, pop, list.length, TOPICS_W);
   const at = chosen ? list.indexOf(chosen) : -1;
 
   function choose(i) { onChoose(list[i].id); p.close(); }
@@ -171,7 +174,7 @@ export function TopicChooser({ id, label, placeholder, topics, value, text, onTe
 // Enter, Space and Down open the list; with the list open, Up and Down move, Enter (or Space) chooses, Esc closes.
 export function ModeChooser({ id, label, value, onChange }) {
   const btn = useRef(null), pop = useRef(null);
-  const p = usePopup(btn, pop, MODES.length, 380);
+  const p = usePopup(btn, pop, MODES.length, MODES_W);
   const at = MODES.indexOf(value);
 
   function choose(i) { onChange(MODES[i]); p.close(); }

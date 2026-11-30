@@ -418,8 +418,9 @@ details.sub > summary:hover { color: var(--c-ink); }
 .qadd .act { flex: none; min-height: 34px; padding: 0 12px; background: var(--c-wash); font-weight: 600; }
 .qadd .act:hover { background: var(--c-rule); }
 /* the link form: the topic field, the mode button and Link; in a narrow column the field takes a row of its own and
-   the mode button and Link share the next */
+   the mode button and Link share the next (they wrap together, as one group) */
 .link-form { flex-wrap: wrap; row-gap: 8px; }
+.lf-tail { flex: 1 1 auto; display: flex; gap: 8px; }
 .cb { position: relative; flex: 100 1 200px; min-width: 0; display: flex; }
 .cb input { padding-right: 30px; }
 .cb > .ico { position: absolute; top: 11px; right: 11px; color: var(--c-ink-2); pointer-events: none; }

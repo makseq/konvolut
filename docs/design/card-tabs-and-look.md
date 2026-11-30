@@ -152,19 +152,21 @@ wide as the longest word, so it does not jump); its list shows each mode's sampl
 topic's session receives in it, as `context.py` builds it: everything (its conclusions and open debts, and
 the way to read its conversation; new ones come with the owner's messages), only conclusions (new ones come
 with the owner's messages), or one line (what it is about and where its card is, nothing later). Enter, Space
-and Down open it. In a narrow column the field takes a row of its own, the mode button and Link the next.
+and Down open it. In a narrow column the field takes a row of its own, the mode button and Link the next
+(the two wrap together, as one group).
 
 **The lists are drawn in the browser's top layer** (the Popover API, `popover="manual"`), because the card is
 a scrolling container with containment and would clip them. A list is placed from its trigger's rectangle,
-below it or above it when there is more room there, at least as wide as the trigger (the mode list at least
-380), no higher than the room on screen, with its own scroll. It closes when the card or anything else on the
-page scrolls (its own scroll does not count), the window changes size, the card's tab or the current topic
-changes, on a press outside the trigger and the list, and when the trigger loses the keyboard. The keyboard
-stays on the trigger: a press on a list is cancelled and `aria-activedescendant` names the active option.
-While a list is open every key pressed on its trigger is the chooser's: Up and Down move (the active option
-is scrolled into the list's view), Enter chooses without submitting the form, Esc closes, and no key reaches
-`keys.js`, so the arrows never switch topics and letters never fire shortcuts. With the topic list closed,
-Enter in the field submits the form as before.
+below it or above it when there is more room there, at least as wide as the trigger (the topic list at least
+320, so a long short name leaves room for the full name; the mode list at least 380), no higher than the room
+on screen, with its own scroll. It closes when the card or anything else on the page scrolls (its own scroll
+does not count), the window changes size, the card's tab or the current topic changes, on a press outside the
+trigger and the list, and when the trigger loses the keyboard. The keyboard stays on the trigger: a press on a
+list is cancelled and `aria-activedescendant` names the active option. While a list is open every key pressed
+on its trigger is the chooser's: Up and Down move (the active option is scrolled into the list's view), Enter
+chooses without submitting the form, Esc closes, and no key reaches `keys.js`, so the arrows never switch
+topics and letters never fire shortcuts. With the topic list closed, Enter in the field submits the form as
+before.
 
 ### The expand button and "Hide"
 
