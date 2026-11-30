@@ -13,8 +13,9 @@ and excerpts are sorted by theme into bundles, each of them a *Konvolut*.
 - A card holds the topic's **conclusions**, its **debts** (what is left open) and an **inbox**
   of notes from other topics. Sessions write to their card with short commands; you can mark
   debts on the canvas or edit the card file by hand. The card's tabs: Debts (the inbox and the
-  debts side by side), Conclusions, Conversation (the topic's messages) and Settings (its links
-  and its description). "Hide map" at the end of the tabs gives the card the map's height.
+  debts side by side), Conclusions, Conversation (the topic's messages) and Settings (its links,
+  its colour and its description). "Hide map" at the end of the tabs gives the card the map's
+  height.
 - The page is light or dark as the system is set; the switch in the header (Auto, Light, Dark)
   fixes one of them, and the browser remembers the choice. The terminal stays dark in both.
 
@@ -463,7 +464,7 @@ tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, tt
                         the tests that need tmux skip themselves without it)
 ```
 
-The map folder holds `config.json`, `state.json` (topics, places, links, session ids),
+The map folder holds `config.json`, `state.json` (topics, places, colours, links, session ids),
 `cards/`, optional `history/` (an earlier conversation of a topic as one file the session may
 search), `data/visits.json`, optional `data/past_messages.json` (imported earlier messages for the
 Conversation tab), optional `data/migrations.json` (what each import did) and `migrate/` (work

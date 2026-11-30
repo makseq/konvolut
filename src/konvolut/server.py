@@ -16,6 +16,8 @@ POST /api/focus           {id, source}            make a topic current (start it
 POST /api/move            {dir, source}           move to the arrow-key neighbour
 POST /api/topic/create    {name, thought, mode, from}
 POST /api/topic/place     {id, x, y}
+POST /api/topic/color     {id, color}             the topic's own colour, an index into the page's palette;
+                                                  null: its family's colour again
 POST /api/link/set        {from, to, mode}
 POST /api/link/remove     {from, to}
 POST /api/debt/add        {id, text}
@@ -40,7 +42,7 @@ from . import cards, claude, context, sessions
 from .errors import KonvolutError
 from .history import TopicHistory
 from .launcher import Launcher
-from .state import MODE_ORDER, MODES, MapState, create_topic
+from .state import COLORS, MODE_ORDER, MODES, MapState, create_topic, own_color
 from .storage import file_sig
 from .terminal import KittyTerminal, TmuxTerminal, read_token
 from .visits import Visits, link_fp
@@ -129,10 +131,12 @@ class App:
                  for it in (cd.items('inbox') if cd else [])]
         links = self.map.current()['links']
         sees = [{'to': l['to'], 'label': by_id[l['to']]['label'], 'name': by_id[l['to']]['name'],
-                 'family': by_id[l['to']]['family'], 'mode': l['mode'], 'new': link_fp(l) not in seen}
+                 'family': by_id[l['to']]['family'], 'color': own_color(by_id[l['to']].get('color')),
+                 'mode': l['mode'], 'new': link_fp(l) not in seen}
                 for l in links if l['from'] == tid and l['to'] in by_id]
         seen_by = [{'from': l['from'], 'label': by_id[l['from']]['label'], 'name': by_id[l['from']]['name'],
-                    'family': by_id[l['from']]['family'], 'mode': l['mode'], 'new': link_fp(l) not in seen}
+                    'family': by_id[l['from']]['family'], 'color': own_color(by_id[l['from']].get('color')),
+                    'mode': l['mode'], 'new': link_fp(l) not in seen}
                    for l in links if l['to'] == tid and l['from'] in by_id]
         for lst in (sees, seen_by):
             lst.sort(key=lambda x: (MODE_ORDER[x['mode']], x['label']))
@@ -223,8 +227,9 @@ class App:
                 cd, sig = self.card(t['id'])
                 s = cards.card_summary(cd, day)
                 tlist.append({'id': t['id'], 'label': t['label'], 'name': t['name'], 'family': t['family'],
-                              'x': t['x'], 'y': t['y'], 'msg_count': t.get('msg_count') or 0,
-                              'neighbours': nb.get(t['id'], {}), 'open': s['open'], 'unread': s['unread'],
+                              'color': own_color(t.get('color')), 'x': t['x'], 'y': t['y'],
+                              'msg_count': t.get('msg_count') or 0, 'neighbours': nb.get(t['id'], {}),
+                              'open': s['open'], 'unread': s['unread'],
                               'card': sig, **self.agent(t, t['id'] in open_ids, L.current)})
             return {'version': version, 'default': st['default'], 'canvas': st['canvas'],
                     'families': st['families'], 'modes': MODES, 'topics': tlist, 'links': st['links'],
@@ -281,6 +286,26 @@ class App:
         pos = self.map.mutate(fn)
         log('placed %s at %s' % (tid, pos))
         return {'ok': True, 'id': tid, **pos}
+
+    def api_color(self, data):
+        """The topic's own colour, or (null) its family's again. The state file changes, so the page draws the map
+        anew with its next state answer, as after a move."""
+        tid = self.need_topic(data)
+        color = data.get('color', False)       # a request without it is refused, not taken as null
+        if color is not None and own_color(color) is None:
+            raise KonvolutError('A colour is a whole number from 0 to %d, or null for the family\'s colour.'
+                                % (COLORS - 1))
+
+        def fn(st):
+            for t in st['topics']:
+                if t['id'] == tid:
+                    if color is None:
+                        t.pop('color', None)
+                    else:
+                        t['color'] = color
+        self.map.mutate(fn)
+        log('colour of %s: %s' % (tid, 'the family\'s' if color is None else color))
+        return {'ok': True, 'id': tid, 'color': color}
 
     def api_link_set(self, data):
         a, b = self.need_topic(data, 'from'), self.need_topic(data, 'to')
@@ -344,6 +369,8 @@ class App:
             return self.api_create(data)
         if path == '/api/topic/place':
             return self.api_place(data)
+        if path == '/api/topic/color':
+            return self.api_color(data)
         if path == '/api/link/set':
             return self.api_link_set(data)
         if path == '/api/link/remove':

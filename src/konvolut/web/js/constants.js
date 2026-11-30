@@ -25,6 +25,12 @@ export const PULSE_GROW = 14;
 // The automatic view keeps the scale in this range: below MIN_SCALE the map pans instead of shrinking.
 export const MIN_SCALE = 0.8, MAX_SCALE = 1.15;
 
+// The palette of topic colours, by the names the Settings tab gives them; style.css defines them (--col-0 ...),
+// state.py counts them too (it checks the number the page sends). The families take the first FAMILY_COLORS, by
+// their order in state.json; a topic's own colour may be any of them.
+export const COLOR_NAMES = ['blue', 'orange', 'teal', 'lilac', 'grey', 'green', 'cyan', 'pink'];
+export const FAMILY_COLORS = 5;
+
 // Link modes: how much a topic sees of a topic it links to.
 export const MODES = ['full_history', 'conclusions_only', 'occasional_reference'];
 export const MODE_CLS = {   // [class of a map edge, class of a sample line in the legend and the card]

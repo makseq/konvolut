@@ -5,11 +5,12 @@ goes through MapState.update (one lock file, re-read, atomic replace). The serve
 through MapState.current(), which re-reads the file whenever it changed on disk.
 
   {"default": topic id, "canvas": {"width", "height"}, "families": {family id: label},
-   "topics": [{"id", "label", "name", "family", "x", "y", "session", "msg_count",
+   "topics": [{"id", "label", "name", "family", "color"?, "x", "y", "session", "msg_count",
                "history_count", "created"?, "first_prompt"?}],
    "links": [{"from", "to", "mode"}]}
 
-A link "from A to B" says how much topic A sees of topic B (see MODES).
+A link "from A to B" says how much topic A sees of topic B (see MODES). "color" is a colour the owner
+chose for the topic (see own_color); without it the topic has its family's colour.
 """
 import datetime
 import json
@@ -37,6 +38,15 @@ MODE_ARGS = {
     'sometimes': 'occasional_reference', 'occasional': 'occasional_reference',
     'none': None,
 }
+# The page's palette of topic colours (web/style.css, --col-0 to --col-7; web/js/constants.js counts them too): the
+# families take the first five, a topic's own colour may be any of them.
+COLORS = 8
+
+
+def own_color(v):
+    """v as a topic's own colour: an index into the page's palette, else None (the family's colour). Python counts
+    true and false as numbers; here they are not."""
+    return v if type(v) is int and 0 <= v < COLORS else None
 
 
 def topics_by_id(st):

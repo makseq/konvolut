@@ -84,7 +84,7 @@ export function NewTopicDialog() {
           return html`<label key=${m[0]}><input type="radio" name="nd-mode" value=${m[0]} checked=${mode === m[0]} onChange=${function () { setMode(m[0]); }} /> ${m[1]}</label>`;
         })}
       </fieldset>
-      <p className="hint-text">The topic appears next to the current one, in the same colour, and becomes current. Its session starts by itself; the first thought becomes its first message.</p>
+      <p className="hint-text">The topic appears next to the current one, in the same family and with the family's colour, and becomes current. Its session starts by itself; the first thought becomes its first message.</p>
       <div className="dlg-btns">
         <button type="submit" className="act is-primary" id="nd-ok" disabled=${busy}>Create</button>
         <button type="button" className="act" id="nd-cancel" onClick=${closeNew}>Cancel</button>

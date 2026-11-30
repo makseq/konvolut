@@ -1,6 +1,6 @@
 // The card of the current topic: its head, and under it four tabs: Debts (the inbox on the left, the
-// debts on the right), Conclusions, Conversation (HistoryPanel.js) and Settings (the links both ways and
-// the topic's description). The panels of all tabs stay drawn; the ones not selected are only hidden.
+// debts on the right), Conclusions, Conversation (HistoryPanel.js) and Settings (the links both ways, the
+// topic's colour and its description). The panels of all tabs stay drawn; the ones not selected are only hidden.
 //
 // What the owner is typing or choosing lives in the components (useState), not in the card data, so a
 // redraw of the card (a poll, an answer) never touches it: the quick-add fields and the link form keep
@@ -12,12 +12,12 @@
 // of their buttons acts on the topic that was left; the forms already work on the new topic.
 import { html, useState, useRef, useEffect, useLayoutEffect } from '../lib.js';
 import { store, setState, TABS, TAB_KEY } from '../store.js';
-import { MODES, MODE_CLS, MODE_SHORT, MODE_LONG } from '../constants.js';
+import { MODES, MODE_CLS, MODE_SHORT, MODE_LONG, COLOR_NAMES } from '../constants.js';
 import { shortDate, visitTime, addDays } from '../dates.js';
 import { call, focusTopic, loadCard } from '../api.js';
 import { askView } from '../view.js';
 import { icon } from '../icons.js';
-import { famClass } from './MapCanvas.js';
+import { colorClass } from './MapCanvas.js';
 import { toast } from './Toast.js';
 import { HistoryPanel, onConversationKey } from './HistoryPanel.js';
 
@@ -268,7 +268,7 @@ function Sees({ c }) {
     </form>
     <ul id="sees" className="c-list" ...${busy(c)}>${c ? (list.length ? list.map(function (l) {
       return html`<li key=${l.to} className=${itemCls(l, 'lk')}>
-        <span className=${'swatch ' + famClass(l.family)}></span>
+        <span className=${'swatch ' + colorClass(l)}></span>
         <${TopicButton} id=${l.to} label=${l.label} />
         <span className="seg" role="group" aria-label=${'What this topic sees in “' + l.label + '”'}>${MODES.map(function (m) {
           return html`<button key=${m} type="button" title=${MODE_LONG[m]} data-fkey=${'mode-' + l.to + '-' + m}
@@ -288,12 +288,46 @@ function SeenBy({ c }) {
     <h3 id="h-seenby">Who looks at this topic</h3>
     <ul id="seenby" className="c-list" ...${busy(c)}>${c ? (list.length ? list.map(function (l) {
       return html`<li key=${l.from} className=${itemCls(l, 'lk')}>
-        <span className=${'swatch ' + famClass(l.family)}></span>
+        <span className=${'swatch ' + colorClass(l)}></span>
         <${TopicButton} id=${l.from} label=${l.label} />
         <span className="mode-pill"><svg width="20" height="8" aria-hidden="true"><line className=${MODE_CLS[l.mode][1]} x1="2" y1="4" x2="19" y2="4" /></svg>${MODE_LONG[l.mode]}</span>
         <${NewMark} on=${l.new} />
       </li>`;
     }) : html`<li className="empty">No topic looks at this one.</li>`) : null}</ul>
+  </section>`;
+}
+
+// The topic's colour: its family's (no colour of its own, the default) or one of the palette. Radio buttons, one
+// group, drawn as swatches: Tab comes in at the chosen one, the arrows choose (keys.js leaves them to a field), and
+// the chosen one is ringed. It is the current topic's as the map has it, so it never waits for the card. The drawn
+// topic takes the choice at once, as a dragged dot takes its place (and gets its colour back if the server refuses
+// it); the state file's new version then brings it to the map, the card head and other topics' link lists.
+function ColorRow() {
+  const t = store.byId[store.cur];
+  if (!t) return null;
+  function choose(v) {
+    const was = t.color;
+    t.color = v;
+    setState({});
+    call('/api/topic/color', { id: t.id, color: v }).then(function (res) {
+      if (!res.ok) { t.color = was; setState({}); }
+    });
+  }
+  const own = t.color != null ? t.color : null;
+  return html`<section className="sec c-color-sec" aria-labelledby="h-color">
+    <h3 id="h-color">Colour</h3>
+    <div className="colors" role="radiogroup" aria-labelledby="h-color">
+      <label className="col-pick is-fam" title="The colour of the topic's family, which new topics next to it get too">
+        <input type="radio" name="topic-color" checked=${own === null} onChange=${function () { choose(null); }} />
+        <span className=${'swatch ' + colorClass({ family: t.family })}></span>As the family
+      </label>
+      ${COLOR_NAMES.map(function (name, i) {
+        return html`<label key=${i} className="col-pick" title=${name[0].toUpperCase() + name.slice(1)}>
+          <input type="radio" name="topic-color" aria-label=${name} checked=${own === i} onChange=${function () { choose(i); }} />
+          <span className=${'swatch col-' + i}></span>
+        </label>`;
+      })}
+    </div>
   </section>`;
 }
 
@@ -312,7 +346,7 @@ function CardHead({ c }) {
   // the description is the title's tooltip once the card on screen is the current topic's
   const about = c && c.id === store.cur && c.about ? c.about : undefined;
   return html`<div className="c-head">
-    <span className=${t ? 'swatch ' + famClass(t.family) : 'swatch'} id="c-swatch"></span>
+    <span className=${t ? 'swatch ' + colorClass(t) : 'swatch'} id="c-swatch"></span>
     <span className="fam" id="c-fam">${t ? (store.live.families || {})[t.family] || '' : ''}</span>
     <h2 className="c-name" id="c-name" title=${about}>${t ? t.name : '…'}</h2>
   </div>`;
@@ -423,6 +457,7 @@ export function Card() {
           <${Sees} c=${c} />
           <${SeenBy} c=${c} />
         </div>
+        <${ColorRow} />
         <${About} c=${c} />
       <//>
     </div>

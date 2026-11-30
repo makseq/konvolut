@@ -2,7 +2,7 @@
 // mouse side of zoom and pan (the maths is in view.js, which sets the SVG viewBox directly).
 import { html, useState, useRef, useLayoutEffect } from '../lib.js';
 import { store, setState } from '../store.js';
-import { MARK_GAP, BADGE_R, BADGE_AT, NOTE_R, NOTE_AT, REPLY_R, REPLY_AT, ASK_R, ASK_AT, LABEL_Y, PULSE_GROW, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_LINE, HINT_DROP, MODE_CLS, MODE_LONG, ARROWS } from '../constants.js';
+import { MARK_GAP, BADGE_R, BADGE_AT, NOTE_R, NOTE_AT, REPLY_R, REPLY_AT, ASK_R, ASK_AT, LABEL_Y, PULSE_GROW, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_LINE, HINT_DROP, MODE_CLS, MODE_LONG, ARROWS, FAMILY_COLORS } from '../constants.js';
 import { answerTime } from '../dates.js';
 import { attachView, flushView, layoutView, resetView, wheelZoom, panBy, hasView, sliding } from '../view.js';
 import { call, focusTopic } from '../api.js';
@@ -11,10 +11,14 @@ import { toast } from './Toast.js';
 import { Legend } from './Legend.js';
 import { pressOnMap } from './TerminalPane.js';
 
-// colour by the family's place in the map's list of families (5 colours, repeating)
-export function famClass(f) {
-  const i = Object.keys((store.live && store.live.families) || {}).indexOf(f);
-  return 'fam-' + (i < 0 ? 4 : i % 5);
+// A topic's colour, as the class of style.css that gives it: the colour the owner chose for the topic (its number
+// in the palette, "color", null for none), else its family's, by the family's place in the map's list of families
+// (the first FAMILY_COLORS of the palette, repeating; an unknown family gets the last of them). t is a topic of the
+// map or an entry of a card's link lists: both carry "family" and "color". Everything coloured by topic uses it.
+export function colorClass(t) {
+  if (t.color != null) return 'col-' + t.color;
+  const i = Object.keys((store.live && store.live.families) || {}).indexOf(t.family);
+  return 'col-' + (i < 0 ? FAMILY_COLORS - 1 : i % FAMILY_COLORS);
 }
 
 function wrapLabel(s) {          // the same rule as layout.py: long names with a space go on two lines
@@ -201,7 +205,7 @@ function TopicNode({ n, related, onDown }) {
   const openDebts = n.open !== undefined ? n.open : (n.open_count || 0);
   // the question is not marked on the current topic: its terminal shows it; it is marked again when the owner leaves
   const asks = !!n.waiting && n.id !== cur, bg = n.background || 0;
-  const cls = 'node ' + famClass(n.family) + (n.id === cur ? ' is-cur' : '') +
+  const cls = 'node ' + colorClass(n) + (n.id === cur ? ' is-cur' : '') +
     (!related || related[n.id] ? '' : ' is-dim') + (n.unread ? ' has-mail' : '') + (asks ? ' has-ask' : '') +
     (n.replied && !asks ? ' has-reply' : '') + (n.working || bg > 0 ? ' is-working' : '') + (bg > 0 ? ' has-bg' : '') +
     (d && d.t === n && d.moved ? ' is-drag' : '');

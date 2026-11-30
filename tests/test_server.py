@@ -12,7 +12,7 @@ import pytest
 
 from konvolut import cards, context, launcher, sessions
 from konvolut.config import Instance
-from konvolut.state import create_topic
+from konvolut.state import MapState, create_topic
 from konvolut.storage import atomic_write
 
 from conftest import (FakeTerminal, Server, bash_launch, clean_env, jsonl, monitor_launch, notice, tool_result,
@@ -21,7 +21,7 @@ from conftest import (FakeTerminal, Server, bash_launch, clean_env, jsonl, monit
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'session.jsonl')
 STATE_KEYS = {'version', 'default', 'canvas', 'families', 'modes', 'topics', 'links', 'current', 'history_count',
               'open', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui', 'term'}
-TOPIC_KEYS = {'id', 'label', 'name', 'family', 'x', 'y', 'msg_count', 'neighbours', 'open', 'unread', 'card',
+TOPIC_KEYS = {'id', 'label', 'name', 'family', 'color', 'x', 'y', 'msg_count', 'neighbours', 'open', 'unread', 'card',
               'working', 'waiting', 'background', 'replied', 'replied_at'}
 CARD_KEYS = {'ok', 'id', 'label', 'name', 'family', 'about', 'file', 'sig', 'last_visit', 'today', 'conclusions',
              'debts', 'notes', 'sees', 'seen_by'}
@@ -254,6 +254,51 @@ def test_create_place_and_links(server, terminal):
     assert not any(x['new'] for x in server.get('/api/card?id=attic')[1]['sees'])
     assert server.post('/api/link/remove', {'from': 'attic', 'to': 'shed'})[1]['ok']
     assert not [l for l in server.get('/api/state')[1]['links'] if l['from'] == 'attic']
+
+
+def test_topic_colour(server, inst):
+    """A topic's own colour: set, cleared, refused when it is no index into the page's palette; the map's topics
+    and both link lists of a card carry it, and the map version changes, so the page draws the map anew."""
+    def saved():
+        with open(inst.state_path, encoding='utf-8') as f:
+            return {t['id']: t for t in json.load(f)['topics']}
+
+    def colours():
+        return {t['id']: t['color'] for t in server.get('/api/state')[1]['topics']}
+
+    # the fixture's state.json has no colours: every topic keeps its family's
+    assert not any('color' in t for t in saved().values())
+    assert colours() == {'garden': None, 'kitchen': None, 'attic': None, 'shed': None}
+    v0 = server.get('/api/state')[1]['version']
+    assert server.post('/api/topic/color', {'id': 'garden', 'color': 6})[1] == {
+        'ok': True, 'id': 'garden', 'color': 6, 'current': 'kitchen'}
+    assert saved()['garden']['color'] == 6 and colours()['garden'] == 6
+    assert server.get('/api/state')[1]['version'] != v0
+    # kitchen sees garden, garden looks at kitchen
+    assert [(x['to'], x['color']) for x in server.get('/api/card?id=kitchen')[1]['sees']] == [
+        ('garden', 6), ('attic', None), ('shed', None)]
+    assert [(x['from'], x['color']) for x in server.get('/api/card?id=kitchen')[1]['seen_by']] == [('garden', 6)]
+    # a new topic next to it gets the family (and its colour), not the topic's own colour
+    pid = server.post('/api/topic/create', {'name': 'Meadow', 'mode': 'none', 'from': 'garden'})[1]['id']
+    meadow = next(t for t in server.get('/api/state')[1]['topics'] if t['id'] == pid)
+    assert (meadow['family'], meadow['color']) == ('outdoor', None) and 'color' not in saved()[pid]
+    assert server.post('/api/topic/color', {'id': 'garden', 'color': 0})[1]['ok']   # the first colour is one too
+    assert saved()['garden']['color'] == 0 and colours()['garden'] == 0
+    v1 = server.get('/api/state')[1]['version']
+    for bad in (True, False, '3', 3.0, 1.5, -1, 8, 100, [2], {'n': 2}):
+        r = server.post('/api/topic/color', {'id': 'garden', 'color': bad})[1]
+        assert r['ok'] is False, bad
+        assert r['message'] == 'A colour is a whole number from 0 to 7, or null for the family\'s colour.'
+    assert server.post('/api/topic/color', {'id': 'garden'})[1]['ok'] is False
+    assert server.post('/api/topic/color', {'id': 'pond', 'color': 1})[1]['message'] == 'No such topic: pond'
+    assert saved()['garden']['color'] == 0 and server.get('/api/state')[1]['version'] == v1
+    assert server.post('/api/topic/color', {'id': 'garden', 'color': None})[1]['ok']
+    assert 'color' not in saved()['garden'] and colours()['garden'] is None
+    assert server.get('/api/card?id=kitchen')[1]['sees'][0]['color'] is None
+    # one written into state.json by hand that is no index into the palette: the family's colour
+    MapState(inst).update(lambda st: st['topics'][0].update(color='red'))
+    assert saved()['garden']['color'] == 'red' and colours()['garden'] is None
+    assert server.get('/api/card?id=kitchen')[1]['sees'][0]['color'] is None
 
 
 def test_card_actions(server):

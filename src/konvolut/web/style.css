@@ -1,7 +1,11 @@
 /* The Konvolut page. Every colour is defined once for both schemes: light-dark(light, dark) gives the one of
    the scheme in use. Auto follows the system (color-scheme "light dark"); Light or Dark, chosen in the
    header, is set on <html> as data-theme (js/theme.js, before the first paint) and fixes the scheme.
-   Family colours are numbered by the order of the families in state.json. */
+   Topic colours (--col-N) are the palette js/constants.js names: the families take the first five by their order
+   in state.json, a topic's own colour (its "color" there) is the number of any of them. The last three are the
+   hues the first five lack, as far from them as their places allow: in each scheme a difference of 13 or more
+   (OKLab x 100, normal vision) from every other colour, 12 or more from the red and the accent, and 4.5:1 or more
+   against the map; for colour-blind eyes some pairs come closer, and the names beside the dots tell them apart. */
 :root {
   color-scheme: light dark;
   --c-paper: light-dark(#f7f6f2, #15181d);        /* the page under the card */
@@ -19,11 +23,14 @@
   --c-reply-wash: light-dark(#fbe9ec, #3b2229);
   --c-new: light-dark(#a4500f, #f0a35e);          /* new since the last visit; unread notes */
   --c-new-wash: light-dark(#fbecd9, #3a2a17);
-  --fam-0: light-dark(#3a74d4, #4f99f9);
-  --fam-1: light-dark(#ce761b, #d38416);
-  --fam-2: light-dark(#2ea584, #33a987);
-  --fam-3: light-dark(#cd8bd9, #ae59b4);
-  --fam-4: light-dark(#5b544c, #69625a);
+  --col-0: light-dark(#3a74d4, #4f99f9);
+  --col-1: light-dark(#ce761b, #d38416);
+  --col-2: light-dark(#2ea584, #33a987);
+  --col-3: light-dark(#cd8bd9, #ae59b4);
+  --col-4: light-dark(#5b544c, #69625a);
+  --col-5: light-dark(#3c740d, #8cc86e);
+  --col-6: light-dark(#077a88, #18cbf6);
+  --col-7: light-dark(#c044a4, #dea1cc);
   --font: system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
 }
 :root[data-theme="light"] { color-scheme: light; }
@@ -178,7 +185,7 @@ kbd {
 .node .bg { display: none; }
 .node.has-bg .bg { display: inline; }
 .node.is-dim .bg { opacity: 0.75; }
-/* the agent is working, or background tasks run: two rings in the family colour, half a period apart, come out
+/* the agent is working, or background tasks run: two rings in the topic's colour, half a period apart, come out
    from under the dot and grow (to --pulse-scale, set per topic); each fades in at the dot's edge and is gone
    again when it has grown, so no ring is seen to start or stop. The line keeps its width as the ring grows,
    the dot keeps its size. Weaker on a dimmed topic, but still there */
@@ -217,22 +224,18 @@ kbd {
 .badge text { fill: var(--c-panel); font: 700 10.5px var(--font); text-anchor: middle; dominant-baseline: central; }
 .badge.is-zero circle { fill: var(--c-panel); stroke: var(--c-ink-2); }
 .badge.is-zero text { fill: var(--c-ink-2); }
-.fam-0 .dot { fill: var(--fam-0); }
-.fam-0 .pulse { stroke: var(--fam-0); }
-.fam-1 .dot { fill: var(--fam-1); }
-.fam-1 .pulse { stroke: var(--fam-1); }
-.fam-2 .dot { fill: var(--fam-2); }
-.fam-2 .pulse { stroke: var(--fam-2); }
-.fam-3 .dot { fill: var(--fam-3); }
-.fam-3 .pulse { stroke: var(--fam-3); }
-.fam-4 .dot { fill: var(--fam-4); }
-.fam-4 .pulse { stroke: var(--fam-4); }
-.swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; }
-.swatch.fam-0 { background: var(--fam-0); }
-.swatch.fam-1 { background: var(--fam-1); }
-.swatch.fam-2 { background: var(--fam-2); }
-.swatch.fam-3 { background: var(--fam-3); }
-.swatch.fam-4 { background: var(--fam-4); }
+/* a topic's colour (colorClass in MapCanvas.js) on its dot, the rings of its working agent and its swatches */
+.col-0 { --c-topic: var(--col-0); }
+.col-1 { --c-topic: var(--col-1); }
+.col-2 { --c-topic: var(--col-2); }
+.col-3 { --c-topic: var(--col-3); }
+.col-4 { --c-topic: var(--col-4); }
+.col-5 { --c-topic: var(--col-5); }
+.col-6 { --c-topic: var(--col-6); }
+.col-7 { --c-topic: var(--col-7); }
+.node .dot { fill: var(--c-topic); }
+.node .pulse { stroke: var(--c-topic); }
+.swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c-topic); }
 
 /* legend: collapsed in the corner of the map; "Reset view" next to it while the view is zoomed or moved by
    hand. Both are quiet: an icon and a word on the map's own colour, a wash under the pointer */
@@ -306,7 +309,21 @@ kbd {
   .c-cols > .sec:first-child { padding-right: 0; }
   .c-cols > .sec + .sec { margin-top: 16px; padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--c-rule); }
 }
-.c-about-sec { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--c-rule); }
+.c-color-sec, .c-about-sec { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--c-rule); }
+/* the topic's colour: "As the family" and the palette, radio buttons drawn as swatches (the button itself is an
+   invisible layer over its swatch, so it takes the clicks and the keys); the chosen colour is ringed, "As the family"
+   chosen is a pill in the accent, as a pressed switch is */
+.colors { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.col-pick { position: relative; display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; cursor: pointer; }
+.col-pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.col-pick:has(input:focus-visible) { outline: 2px solid var(--c-accent); outline-offset: 4px; }
+.col-pick .swatch { width: 20px; height: 20px; }
+.col-pick:hover .swatch { box-shadow: 0 0 0 2px var(--c-paper), 0 0 0 4px var(--c-field); }
+.col-pick input:checked + .swatch { box-shadow: 0 0 0 2px var(--c-paper), 0 0 0 4px var(--c-ink); }
+.col-pick.is-fam { min-height: 28px; padding: 0 10px 0 7px; border: 1px solid var(--c-rule); font-size: 13px; }
+.col-pick.is-fam:hover { background: var(--c-wash); }
+.col-pick.is-fam .swatch, .col-pick.is-fam input:checked + .swatch { width: 12px; height: 12px; box-shadow: none; }
+.col-pick.is-fam:has(input:checked) { border-color: var(--c-accent); background: var(--c-accent-wash); color: var(--c-accent); font-weight: 600; }
 .c-about { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* the lists of the previous topic's card while the new one is on its way: they take no clicks (Card.js) */
 .c-list[inert], .sec:has(> .c-list[inert]) h3 .cnt { opacity: 0.5; }
