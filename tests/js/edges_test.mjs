@@ -192,6 +192,27 @@ if (blocked.routes[0]) {
 // (e) three neighbours whose preferred shapes cross: the search finds lines that do not
 checkRoutes('(e)', route(hub, [dot('n0', 300, -120), dot('n1', 160, -60), dot('n2', 160, -180)]));
 
+// (f) a dot right in the way of a line along the hub's axis, with its label: the line steps round it (a detour)
+const hub2 = Object.assign(dot('hub', 0, 0, SMALL), { lines: ['Hub with', 'two lines'] });
+const inWay = Object.assign(dot('n1', -5, 175, SMALL), { lines: ['A topic in', 'the way'], in: null });
+const behind = route(hub2, [inWay, Object.assign(dot('n2', -6, 318, SMALL), { out: null })]);
+checkRoutes('(f)', behind);
+if (behind.routes[1]) {
+  check(behind.routes[1].kind === 'detour', '(f): the line behind the dot is a ' + behind.routes[1].kind + ', not a detour');
+  segments(behind.routes[1]).forEach(function (s) {
+    const dx = s[1][0] - s[0][0], dy = s[1][1] - s[0][1];
+    const t = Math.max(0, Math.min(1, ((-5 - s[0][0]) * dx + (175 - s[0][1]) * dy) / (dx * dx + dy * dy)));
+    check(Math.hypot(s[0][0] + dx * t + 5, s[0][1] + dy * t - 175) > SMALL + 5, '(f): the line runs over the dot in its way');
+  });
+}
+
+// (g) neighbours near the hub's diagonal, where a bend has no room: elbows, at 0, 45 or 90 degrees, not straight
+const diag = route(hub2, [dot('n1', 169, 132), dot('n2', 172, 195, SMALL, 'x'), dot('n3', -150, -180)]);
+checkRoutes('(g)', diag);
+diag.routes.forEach(function (rt, i) {
+  check(!rt || rt.kind === 'elbow', '(g) ' + diag.nbrs[i].id + ': a ' + (rt && rt.kind) + ', not an elbow');
+});
+
 // no line where T lies on the hub
 check(route(hub, [dot('n1', 0, 0)]).routes[0] === null, '(same place): a line where T lies on the hub');
 

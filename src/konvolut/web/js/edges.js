@@ -4,28 +4,41 @@
 // then take the colour and stroke of their own direction. Pure geometry on plain numbers, with no imports, so
 // node can test it (tests/js/edges_test.mjs); components/MapCanvas.js draws what routeLinks returns.
 //
-// The shape. A line leaves the side of the hub its dominant axis points to: left or right when T is further away
+// The shapes. A line leaves the side of the hub its dominant axis points to: left or right when T is further away
 // across than up or down, else top or bottom. In that side's frame ("along" the dominant axis away from the hub,
-// "across" it) the hub is at (0, 0) and T at (L, b). The line runs from its port (0, o) to (R + q, o), crosses
-// B = b - o in one 45-degree diagonal (|B| along) and runs on to (L, b), so it meets T in the middle of T's side.
-// R is the hub's arrow stop on that side, R_T is T's; q may be anything from 0 to q_max = L - R - R_T - |B|, and
-// q_max / 2 gives equal runs. A run that ends in an arrowhead keeps ARROW_L beyond the stop, so the arrowhead
-// lies on the run and points at its dot. Without room for that (T near the hub's diagonal, or close to the hub)
-// the line is straight, from the hub's centre to T's: straight lines never cross each other.
+// "across" it) the hub is at (0, 0) and T at (L, b), and every part of a line runs along, across or at 45 degrees:
+//   a bend runs from its port (0, o) to (R + q, o), crosses B = b - o in one 45-degree diagonal (|B| along) and
+//     runs on to (L, b), so it meets T in the middle of T's side. R is the hub's arrow stop on that side, R_T is
+//     T's; q may be anything from 0 to q_max = L - R - R_T - |B|, and q_max / 2 gives equal runs (the usual look);
+//   an elbow runs from its port to (L - d, o), crosses d along and d across in its diagonal and runs across into
+//     T, meeting T on the side that faces the hub's axis. It serves a T near the hub's diagonal, where a bend has
+//     no room. An elbow may also leave the hub by the side its smaller axis points to, from a port beyond that
+//     side's others towards T (the other way, otherWay());
+//   a detour is a bend that steps aside to a middle run at c, beyond both o and b, and back, round a dot that
+//     lies in the way of every bend (two more corners);
+//   a straight line runs from the hub's centre to T's: the last resort, where nothing else fits or every other
+//     shape runs over a dot or another line.
+// A run that ends in an arrowhead keeps ARROW_L beyond the stop, so the arrowhead lies on the run and points at
+// its dot.
 //
-// The ports. The routed lines of one side lie SPREAD apart along it, centred, in the order of their neighbours'
-// bearings as seen from the hub (ties by id), so they do not cross where they leave it; with many lines the
-// spacing shrinks so that all of them stay within the hub's selection ring (r + SIDE_ROOM). A straight line near
+// The ports. The lines of one side lie SPREAD apart along it, centred, in the order of their neighbours' bearings
+// as seen from the hub (ties by id), so they do not cross where they leave it; with many lines the spacing shrinks
+// so that all of them stay within the hub's selection ring (r + SIDE_ROOM). A line that can only be straight near
 // the side's axis keeps a place among them, so they do not lie on it where they leave the hub.
 //
-// The search. Each routed line gets candidates for q (its preferred value and one every STEP over its range),
-// and each candidate a cost: COST.cross for every crossing with another line, COST.dot for every other dot whose
-// circle (r + DOT_CLEAR) it passes through, COST.label for every other label it crosses, COST.parallel when it
-// lies along another line closer than PARALLEL_GAP for more than PARALLEL_RUN, and COST.shift for every unit
-// away from the preferred value. The lines are placed tightest first (straight ones have no choice), each
-// taking its cheapest candidate against the lines placed so far; then every line is placed again against all
-// the others, PASSES - 1 more times. The same map always gives the same lines; nothing is guaranteed: a map can
-// be arranged so that a crossing or a line over a dot remains.
+// The search. Each line gets candidates (the bends' q every STEP over its range, the elbows' d likewise, a few
+// detours, the straight line), and each candidate a cost: COST.cross for every crossing with another line,
+// COST.dot for every other dot whose circle (r + DOT_CLEAR) it passes through, COST.label for every other label it
+// crosses, COST.parallel when it lies along another line closer than PARALLEL_GAP for more than PARALLEL_RUN, and
+// what its shape costs: COST.shift for every unit away from the preferred q or d, COST.elbow, COST.detour or
+// COST.straight. A line over a dot costs more than any shape, since it reads as a link to that dot. The search
+// starts twice, from the lines placed one by one, those with the fewest candidates first, each taking its cheapest
+// candidate against the lines placed so far, and from every line straight (straight lines never cross each other);
+// each time every line is placed again against all the others, PASSES - 1 more times, and the cheaper result is
+// kept. Then a line that
+// still costs more than UNHAPPY is moved together with each other line, all pairs of their candidates, since one
+// line alone cannot leave a place where each blocks the other's better way. The same map always gives the same
+// lines; nothing is guaranteed: a map can be arranged so that a crossing or a line over a dot remains.
 
 export const ARROW_L = 10, ARROW_SINK = 6;   // the arrowhead's length; the line ends ARROW_SINK before its tip
 const HALO = 13;            // a line out of the hub starts at the edge of its halo, which hides what lies under it
@@ -35,8 +48,10 @@ const DOT_STOP = 6;         // an arrow into T stops this far beyond T's circle
 const LINE_OFF = 3;         // a line out of T starts this far beyond T's circle
 const SIDE_ROOM = 6, SPREAD = 10;
 const STEP = 8, MAX_CANDIDATES = 40, PASSES = 3;
-const COST = { cross: 1000, dot: 300, label: 100, parallel: 50, shift: 0.5 };
+const COST = { cross: 1000, dot: 600, label: 100, parallel: 50, shift: 0.5, elbow: 30, detour: 120, straight: 150 };
 const DOT_CLEAR = 5, PARALLEL_GAP = 5, PARALLEL_RUN = 10;
+const DETOURS = [20, 40, 60, 80];   // how far a detour's middle run lies beyond o and b
+const UNHAPPY = 60;                 // a line that costs more is moved together with each other line
 const EPS = 1e-9;
 
 /* ---------- small helpers on points [x, y] ---------- */
@@ -182,21 +197,21 @@ function halves(line, n) {
   return [part(toT, 'out', n.out), part(toHub, 'in', n.in)];
 }
 
-// What is drawn of the polyline pts (from the hub to T) of the line l: {line, parts}, where line is everything
-// drawn as one polyline from the hub's end to T's (the search measures it) and parts are the drawn pieces; null
-// when nothing is left. A pair's line runs from arrow stop to arrow stop; when it is too short for two arrowheads,
-// only "the hub looks at T" is drawn, as a single link.
-function drawn(pts, l, hub) {
+// What is drawn of the polyline pts (from the hub to T) of the line l leaving the hub by the way w (its frame f
+// and stop R): {line, parts}, where line is everything drawn as one polyline from the hub's end to T's (the search
+// measures it) and parts are the drawn pieces; null when nothing is left. A pair's line runs from arrow stop to
+// arrow stop; when it is too short for two arrowheads, only "the hub looks at T" is drawn, as a single link.
+function drawn(pts, l, hub, w) {
   const n = l.n;
   if (n.out && n.in) {
-    const line = cutLine(pts, hub, l.R, l.f.below, n, n.r + DOT_STOP);
+    const line = cutLine(pts, hub, w.R, w.f.below, n, n.r + DOT_STOP);
     if (line && lengthOf(line) >= 2 * ARROW_L + 4) return { line: line, parts: halves(line, n) };
   }
   if (n.out) {
     const line = cutLine(pts, hub, hub.r + HALO, false, n, n.r + DOT_STOP);
     return line && { line: line, parts: [part(line, 'out', n.out)] };
   }
-  const line = cutLine(pts, hub, l.R, l.f.below, n, n.r + LINE_OFF);
+  const line = cutLine(pts, hub, w.R, w.f.below, n, n.r + LINE_OFF);
   return line && { line: line, parts: [part(line.slice().reverse(), 'in', n.in)] };
 }
 
@@ -221,18 +236,46 @@ function hubStop(hub, f, k) {
 }
 
 // q's range for the line l with its port: an arrowhead at the hub needs ARROW_L of the first run beyond the stop,
-// one at T as much of the last run; empty (lo > hi): the line is straight
+// one at T as much of the last run; empty (lo > hi): no bend. With no elbow either, the line can only be straight.
 function setRange(l) {
   l.qmax = l.f.L - l.R - l.RT - Math.abs(l.f.b - l.o);
   l.lo = l.n.in ? ARROW_L : 0;
   l.hi = l.qmax - (l.n.out ? ARROW_L : 0);
-  l.straight = l.hi < l.lo;
+  l.straight = l.hi < l.lo && elbowMax(l, l) < 0;
 }
 
-// The ports of a side, handed out in the order of the lines' bearings. A straight line is drawn from the hub's
-// centre and needs no port, but one that leaves the halo within the ports' reach (near the side's axis) keeps a
-// place among them, so the routed lines beside it leave room for it instead of lying on it. A line whose range
-// its port leaves empty goes straight, and the ports of its side are handed out again.
+// The largest d of an elbow of the line l leaving by the way w ({f, o, R}: a frame, a port, the hub's stop; l
+// itself is its usual way), under the same rule for its runs; below 0: no elbow
+function elbowMax(l, w) {
+  return Math.min(w.f.L - w.R - l.lo, Math.abs(w.f.b - w.o) - l.RT - (l.n.out ? ARROW_L : 0));
+}
+
+// The other way out of the hub for T in frame f: by the side its smaller axis points to, SPREAD beyond that side's
+// last port towards T (where its bearing would put it among them anyway), within r + SIDE_ROOM; reach holds how
+// far each side's ports go either way (portReach()). null: T on an axis of the hub.
+function otherWay(hub, f, k, reach) {
+  if (!f.b) return null;
+  const g = { across: !f.across, g: Math.sign(f.b), L: Math.abs(f.b), b: f.g * f.L }, s = Math.sign(g.b);
+  const r = reach[(g.across ? 'x' : 'y') + g.g] || [0, 0];
+  g.below = !g.across && g.g > 0;
+  return { f: g, o: s * Math.min(hub.r + SIDE_ROOM, (s > 0 ? r[1] : -r[0]) + SPREAD), R: hubStop(hub, g, k) };
+}
+
+// How far the ports of each side reach: {side: [lowest o, highest o]}
+function portReach(lines) {
+  const reach = Object.create(null);
+  lines.forEach(function (l) {
+    const k = (l.f.across ? 'x' : 'y') + l.f.g, r = reach[k] = reach[k] || [0, 0];
+    r[0] = Math.min(r[0], l.o);
+    r[1] = Math.max(r[1], l.o);
+  });
+  return reach;
+}
+
+// The ports of a side, handed out in the order of the lines' bearings. A line that can only be straight is drawn
+// from the hub's centre and needs no port, but one that leaves the halo within the ports' reach (near the side's
+// axis) keeps a place among them, so the routed lines beside it leave room for it instead of lying on it. A line
+// whose port leaves it no bend and no elbow can only be straight, and the ports of its side are handed out again.
 function setPorts(lines, hub) {
   for (let again = true; again;) {
     const sides = Object.create(null);
@@ -257,12 +300,21 @@ function setPorts(lines, hub) {
   }
 }
 
-// The uncut polyline of the line l for the choice q (null: straight)
-function shapeOf(l, hub, q) {
-  const f = l.f;
-  if (q === null) return [[hub.x, hub.y], toWorld(hub, f, f.L, f.b)];
-  const a = l.R + q, B = Math.abs(f.b - l.o);
-  return dedupe([toWorld(hub, f, 0, l.o), toWorld(hub, f, a, l.o), toWorld(hub, f, a + B, f.b), toWorld(hub, f, f.L, f.b)]);
+// The uncut polyline of the line l for the candidate c: {kind: 'bend', v: q}, {kind: 'elbow', v: d, way}, {kind:
+// 'detour', v: the across of its middle run} or {kind: 'straight'}
+function shapeOf(l, hub, c) {
+  const f = l.f, o = l.o, at = function (a, x) { return toWorld(hub, f, a, x); };
+  if (c.kind === 'straight') return [[hub.x, hub.y], at(f.L, f.b)];
+  if (c.kind === 'elbow') {
+    const w = c.way, s = Math.sign(w.f.b - w.o), on = function (a, x) { return toWorld(hub, w.f, a, x); };
+    return dedupe([on(0, w.o), on(w.f.L - c.v, w.o), on(w.f.L, w.o + s * c.v), on(w.f.L, w.f.b)]);
+  }
+  if (c.kind === 'detour') {
+    const a1 = l.R + l.lo, a2 = f.L - l.RT - ARROW_L;
+    return dedupe([at(0, o), at(a1, o), at(a1 + Math.abs(c.v - o), c.v), at(a2 - Math.abs(f.b - c.v), c.v), at(a2, f.b), at(f.L, f.b)]);
+  }
+  const a = l.R + c.v, B = Math.abs(f.b - o);
+  return dedupe([at(0, o), at(a, o), at(a + B, f.b), at(f.L, f.b)]);
 }
 
 /* ---------- costs ---------- */
@@ -343,46 +395,106 @@ function pairCost(p, q, hub) {
 }
 
 /* ---------- the search ---------- */
-// The candidates of the line l, each {q, geo, base}: geo is what is drawn (drawn()), base its cost against the
-// map and its distance from the preferred q
+// pref and the values every STEP over [lo, hi] (at most about MAX_CANDIDATES of them), hi included
+function spread(lo, hi, pref) {
+  const step = Math.max(STEP, (hi - lo) / MAX_CANDIDATES), vs = [pref];
+  for (let v = lo; v < hi; v += step) vs.push(v);
+  vs.push(hi);
+  return vs.filter(function (v, i) { return vs.indexOf(v) === i; });
+}
+
+// The candidates of the line l, each {kind, v, geo, base}: geo is what is drawn (drawn()), base its cost against
+// the map and the cost of its shape. The straight line comes first.
 function candidatesOf(l, hub, obstacles) {
-  let qs = [null];
-  if (!l.straight) {
-    l.pref = Math.min(Math.max(l.qmax / 2, l.lo), l.hi);
-    const step = Math.max(STEP, (l.hi - l.lo) / MAX_CANDIDATES);
-    qs = [l.pref];
-    for (let q = l.lo; q < l.hi; q += step) qs.push(q);
-    qs.push(l.hi);
-    qs = qs.filter(function (q, i) { return qs.indexOf(q) === i; });
+  const main = { f: l.f, o: l.o, R: l.R }, cs = [{ kind: 'straight', v: null, way: main, own: COST.straight }];
+  if (l.hi >= l.lo) {
+    const pref = Math.min(Math.max(l.qmax / 2, l.lo), l.hi);
+    spread(l.lo, l.hi, pref).forEach(function (q) { cs.push({ kind: 'bend', v: q, way: main, own: COST.shift * Math.abs(q - pref) }); });
+    // a detour's diagonals cross |c - o| and |b - c| between the first run's ARROW_L-room and a run of ARROW_L at T
+    const room = l.f.L - l.R - l.lo - l.RT - ARROW_L, lo = Math.min(l.o, l.f.b), hi = Math.max(l.o, l.f.b);
+    DETOURS.forEach(function (e) {
+      if (hi - lo + 2 * e > room) return;
+      cs.push({ kind: 'detour', v: hi + e, way: main, own: COST.detour + COST.shift * e });
+      cs.push({ kind: 'detour', v: lo - e, way: main, own: COST.detour + COST.shift * e });
+    });
   }
+  [main, l.other].forEach(function (way) {
+    const dmax = way ? elbowMax(l, way) : -1;
+    if (dmax < 0) return;
+    spread(0, dmax, dmax / 2).forEach(function (d) {
+      cs.push({ kind: 'elbow', v: d, way: way, own: COST.elbow + COST.shift * Math.abs(d - dmax / 2) });
+    });
+  });
   const out = [];
-  qs.forEach(function (q) {
-    const geo = drawn(shapeOf(l, hub, q), l, hub);
-    if (geo) out.push({ q: q, geo: geo, base: mapCost(geo.line, obstacles) + (q === null ? 0 : COST.shift * Math.abs(q - l.pref)) });
+  cs.forEach(function (c) {
+    const geo = drawn(shapeOf(l, hub, c), l, hub, c.way);
+    if (geo) out.push({ kind: c.kind, v: c.v, geo: geo, base: mapCost(geo.line, obstacles) + c.own });
   });
   return out;
 }
 
-// The cheapest candidate of l against the chosen lines of the others (ties: the one nearer the preferred q, then
-// the smaller q)
+// What the candidate c of the line l costs against the map and the picks of the lines ls, other than l and skip
+function costOf(l, c, ls, hub, skip) {
+  let cost = c.base;
+  ls.forEach(function (o) { if (o !== l && o !== skip && o.pick) cost += pairCost(c.geo.line, o.pick.geo.line, hub); });
+  return cost;
+}
+
+// The cheapest candidate of l against the chosen lines of the others (ties: the first in its list)
 function choose(l, others, hub) {
   let best = null, bestCost = 0;
   l.cands.forEach(function (c) {
-    let cost = c.base;
-    others.forEach(function (o) { if (o !== l && o.pick) cost += pairCost(c.geo.line, o.pick.geo.line, hub); });
-    if (!best || cost < bestCost - EPS || (cost < bestCost + EPS && better(c, best, l.pref))) { best = c; bestCost = cost; }
+    const cost = costOf(l, c, others, hub, null);
+    if (!best || cost < bestCost - EPS) { best = c; bestCost = cost; }
   });
   l.pick = best;
 }
 
-function better(c, d, pref) {
-  if (c.q === null || d.q === null) return false;
-  const e = Math.abs(c.q - pref) - Math.abs(d.q - pref);
-  return e < -EPS || (e < EPS && c.q < d.q);
+// One start of the search: the lines placed in their order, each against those placed before it, or all straight
+// (each its straight line, else its cheapest candidate); then every line placed again against all the others,
+// PASSES - 1 times. Returns the total cost of the picks.
+function settle(order, hub, straight) {
+  const done = [];
+  order.forEach(function (l) {
+    l.pick = null;
+    if (straight) l.pick = l.cands[0].kind === 'straight' ? l.cands[0] : null;
+  });
+  order.forEach(function (l) { if (!l.pick) choose(l, done, hub); done.push(l); });
+  for (let pass = 1; pass < PASSES; pass++) order.forEach(function (l) { if (l.cands.length > 1) choose(l, order, hub); });
+  let total = 0;
+  order.forEach(function (l, i) {
+    total += l.pick.base;
+    for (let j = i + 1; j < order.length; j++) total += pairCost(l.pick.geo.line, order[j].pick.geo.line, hub);
+  });
+  return total;
 }
 
-// The routes of the hub's links, one for each neighbour, in their order: {id, straight, q, line, parts} (see
-// drawn()), or null where no line is drawn (T on the hub or almost touching its halo).
+// Each line that costs more than UNHAPPY is moved together with each other line: the cheapest pair of their
+// candidates against the picks of the rest (sums that cannot beat the present pair skip the pair's own cost)
+function pairMoves(ls, hub) {
+  ls.forEach(function (a) {
+    if (costOf(a, a.pick, ls, hub, null) <= UNHAPPY) return;
+    ls.forEach(function (b) {
+      if (b === a) return;
+      const ca = a.cands.map(function (c) { return costOf(a, c, ls, hub, b); });
+      const cb = b.cands.map(function (c) { return costOf(b, c, ls, hub, a); });
+      let best = ca[a.cands.indexOf(a.pick)] + cb[b.cands.indexOf(b.pick)] + pairCost(a.pick.geo.line, b.pick.geo.line, hub);
+      let pa = a.pick, pb = b.pick;
+      a.cands.forEach(function (x, i) {
+        b.cands.forEach(function (y, j) {
+          if (ca[i] + cb[j] >= best - EPS) return;
+          const cost = ca[i] + cb[j] + pairCost(x.geo.line, y.geo.line, hub);
+          if (cost < best - EPS) { best = cost; pa = x; pb = y; }
+        });
+      });
+      a.pick = pa; b.pick = pb;
+    });
+  });
+}
+
+// The routes of the hub's links, one for each neighbour, in their order: {id, kind, straight, line, parts} (kind:
+// 'bend', 'elbow', 'detour' or 'straight'; line and parts: see drawn()), or null where no line is drawn (T on the
+// hub or almost touching its halo).
 //   hub:  {id, x, y, r, lines}, lines being its label's lines (MapCanvas.js wrapLabel)
 //   nbrs: [{id, x, y, r, lines, out, in}], out the mode of the hub's link to T, in that of T's link to the hub
 //         (null: none)
@@ -399,19 +511,18 @@ export function routeLinks(hub, nbrs, dots, k) {
   });
   const live = lines.filter(Boolean);
   setPorts(live, hub);
+  const reach = portReach(live);
   live.forEach(function (l) {
+    l.other = otherWay(hub, l.f, k, reach);
     l.cands = candidatesOf(l, hub, boxes.filter(function (o) { return o.id !== hub.id && o.id !== l.n.id; }));
-    l.room = l.straight ? -Infinity : l.hi - l.lo;
   });
   const placed = live.filter(function (l) { return l.cands.length; }).sort(function (p, q) {
-    return p.room - q.room || (p.n.id < q.n.id ? -1 : p.n.id > q.n.id ? 1 : 0);
+    return p.cands.length - q.cands.length || (p.n.id < q.n.id ? -1 : p.n.id > q.n.id ? 1 : 0);
   });
-  const done = [];
-  placed.forEach(function (l) { choose(l, done, hub); done.push(l); });
-  for (let pass = 1; pass < PASSES; pass++) {
-    placed.forEach(function (l) { if (!l.straight) choose(l, placed, hub); });
-  }
+  const first = settle(placed, hub, false), picks = placed.map(function (l) { return l.pick; });
+  if (settle(placed, hub, true) > first - EPS) placed.forEach(function (l, i) { l.pick = picks[i]; });
+  pairMoves(placed, hub);
   return lines.map(function (l) {
-    return l && l.pick ? { id: l.n.id, straight: l.straight, q: l.pick.q, line: l.pick.geo.line, parts: l.pick.geo.parts } : null;
+    return l && l.pick ? { id: l.n.id, kind: l.pick.kind, straight: l.pick.kind === 'straight', line: l.pick.geo.line, parts: l.pick.geo.parts } : null;
   });
 }

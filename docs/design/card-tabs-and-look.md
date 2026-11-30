@@ -297,27 +297,43 @@ the legend shows a sample.
 further away across than up or down, else top or bottom) and meets T in the middle of T's side. The lines of
 one side of the hub lie 10 apart, centred, in the order of their neighbours' bearings as seen from the hub
 (ties by id), so they do not cross where they leave it; with many lines the spacing shrinks so that all of
-them stay within the selection ring (r + 6). A straight line (below) needs no port, but one that leaves the
-halo near the side's axis keeps a place in that order, so the routed lines beside it do not lie on it.
+them stay within the selection ring (r + 6). A line that can only be straight (below) needs no port, but one
+that leaves the halo near the side's axis keeps a place in that order, so the routed lines beside it do not lie
+on it.
 
-**Shape.** In the side's frame a line runs from its port to R + q, crosses the whole sideways difference in
-one 45-degree diagonal and runs on to T. R is the hub's arrow stop on that side, q anything from 0 to the
-room left (`q_max`); `q_max / 2` gives equal runs, the earlier look. A run that ends in an arrowhead keeps 10
-(the arrowhead's length) beyond its stop, so the arrowhead lies on the run and points at its dot. Without
-room for that (T near the hub's diagonal, or close), the line is straight, from the hub's centre to T's.
-Corners are rounded with a radius of 6, at most a third of either part. There is no steeper middle part any
-more.
+**Shape.** Every part of a line runs across, up or down, or at 45 degrees. In the side's frame a *bend* runs
+from its port to R + q, crosses the whole sideways difference in one 45-degree diagonal and runs on to T. R is
+the hub's arrow stop on that side, q anything from 0 to the room left (`q_max`); `q_max / 2` gives equal runs,
+the earlier look. A run that ends in an arrowhead keeps 10 (the arrowhead's length) beyond its stop, so the
+arrowhead lies on the run and points at its dot. A T near the hub's diagonal leaves a bend no room; it gets an
+*elbow*: a run, a diagonal and a run at right angles to the first, which meets T on the side that faces the
+hub's axis. An elbow may also leave the hub by the side its smaller axis points to, from a port 10 beyond that
+side's own ports towards T (at most r + 6 from the axis). A dot in the way of every bend (straight between the
+hub and T, say) gets a *detour*: a bend that steps aside 20 to 80 beyond both ends' places across, runs past
+the dot and steps back (two more corners). A straight line from the hub's centre to T's is the last resort,
+where nothing else fits or every other shape runs over a dot or another line. Corners are rounded with a
+radius of 6, at most a third of either part. There is no steeper middle part any more.
 
-**Choosing q.** A small deterministic search: each routed line gets candidates (its preferred q and one every
-8, at most about 40) and each candidate a cost: 1000 for every crossing with another line outside the hub's
-halo, 300 for every other dot whose circle (r + 5) it passes through, 100 for every other label box it crosses
-(the same box as `layout.py`, without the empty tag line), 50 when it runs along another line closer than 5
-for more than 10, and 0.5 for every unit away from the preferred q. Straight lines go first (they have no
-choice), then the others from the tightest; each takes its cheapest candidate, then every line is placed
-again against all the others, twice. The same map gives the same lines. The result is remembered while the
-current topic, its links and the dots' places, sizes and labels stay the same, so the render each poll
-causes every second does not route again; with 14 neighbours (22 links) the routing takes about 1 ms in
-Chromium.
+**Choosing the shapes.** A small deterministic search: each line gets candidates (its bends every 8 of q, its
+elbows every 8 of their diagonal, a few detours, the straight line) and each candidate a cost: 1000 for every
+crossing with another line outside the hub's halo, 600 for every other dot whose circle (r + 5) it passes
+through (a line over a dot reads as a link to it, so this costs more than any shape), 100 for every other label
+box it crosses (the same box as `layout.py`, without the empty tag line), 50 when it runs along another line
+closer than 5 for more than 10, and what its shape costs: 0.5 for every unit away from the preferred q or
+diagonal, 30 for an elbow, 120 for a detour, 150 for a straight line. The search starts twice: from the lines
+placed one by one, the ones with the fewest candidates first, each taking its cheapest candidate against those
+placed before it; and from every line straight (straight lines never cross each other). Each time every line is
+then placed again against all the others, twice, and the cheaper result is kept. A line that still costs more
+than 60 is then moved together with each other line, all pairs of their candidates, since one line alone cannot
+leave a place where each blocks the other's better way. The same map gives the same lines. The result is
+remembered while the current topic, its links and the dots' places, sizes and labels stay the same, so the
+render each poll causes every second does not route again; with 14 neighbours (22 links) the routing takes
+about 10 ms.
+
+On the owner's two maps (25 topics with links) the search left no crossings and no line over another dot; 11
+of 76 lines stayed straight and 14 crossed a label, against 25 and 20 with bends alone. A crowded corner
+(five dots in two rows below the current topic, each with its label) still gets two straight lines: every
+45-degree way to them runs over a dot or another line.
 
 **Ends.** A line out of the hub starts at the edge of its halo (r + 13), which hides what lies under it; a
 line out of T starts 3 beyond T's circle. An arrowhead at T has its tip 6 beyond T's circle; one at the hub
