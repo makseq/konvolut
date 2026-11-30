@@ -15,6 +15,8 @@ and excerpts are sorted by theme into bundles, each of them a *Konvolut*.
   debts on the canvas or edit the card file by hand. The card's tabs: Debts (the inbox and the
   debts side by side), Conclusions, Conversation (the topic's messages) and Settings (its links
   and its description). "Hide map" at the end of the tabs gives the card the map's height.
+- The page is light or dark as the system is set; the switch in the header (Auto, Light, Dark)
+  fixes one of them, and the browser remembers the choice. The terminal stays dark in both.
 
 ## Three link modes
 
@@ -450,7 +452,9 @@ src/konvolut/
     js/api.js           polling the map state and applying it; sending changes
     js/view.js          zoom, pan and the automatic view
     js/keys.js          keyboard (shortcuts follow the physical keys)
-    js/dates.js, constants.js   small shared parts
+    js/dates.js, constants.js, icons.js   small shared parts (icons: the line icons of the buttons)
+    js/theme.js         a classic script run before the stylesheet: the chosen colour scheme, so the
+                        page never shows the other one first
     js/components/      App, Header (with the message bar), MapCanvas (+ Legend), Card (its tabs; the
                         Conversation tab is HistoryPanel), NewTopicDialog, Toast, and TerminalPane: the
                         terminal in the map window (a frame per topic, the divider, hiding Konvolut)

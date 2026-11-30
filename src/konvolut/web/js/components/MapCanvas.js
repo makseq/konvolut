@@ -6,6 +6,7 @@ import { BADGE_R, NOTE_R, REPLY_R, REPLY_OUT, ASK_R, ASK_OUT, PULSE_GROW, LINE_H
 import { answerTime } from '../dates.js';
 import { attachView, flushView, layoutView, resetView, wheelZoom, panBy, hasView, sliding } from '../view.js';
 import { call, focusTopic } from '../api.js';
+import { icon } from '../icons.js';
 import { toast } from './Toast.js';
 import { Legend } from './Legend.js';
 import { pressOnMap } from './TerminalPane.js';
@@ -298,7 +299,7 @@ export function MapCanvas() {
     <div className="map-ctl">
       <${Legend} />
       <button type="button" className="vbtn" id="view-reset" hidden=${!store.manualView} onClick=${resetView}
-        title="Back to the automatic view: the map fits the window and follows the current topic again (key 0, or double-click an empty spot of the map)">Reset view</button>
+        title="Back to the automatic view: the map fits the window and follows the current topic again (key 0, or double-click an empty spot of the map)">${icon('back')}Reset view</button>
     </div>
   </main>`;
 }

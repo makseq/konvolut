@@ -1,10 +1,11 @@
 // The legend in the corner of the map (collapsed; opened and closed by the browser itself).
 import { html } from '../lib.js';
 import { store } from '../store.js';
+import { icon } from '../icons.js';
 
 export function Legend() {
   return html`<details className="legend" id="legend">
-    <summary>Legend</summary>
+    <summary>${icon('list')}Legend</summary>
     <div className="lg-box">
       <div className="row">
         <span className="lg"><svg width="26" height="8"><line className="ls-full" x1="1" y1="4" x2="25" y2="4" /></svg>sees everything</span>

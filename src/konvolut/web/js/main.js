@@ -4,6 +4,8 @@
 //   store.js      the state the components are drawn from        api.js     the server calls and their order
 //   view.js       zoom, pan and the automatic view (maths)        keys.js    keyboard
 //   constants.js  drawing sizes (in sync with layout.py)          dates.js   how dates are shown
+//   icons.js      the line icons of the buttons                  theme.js   the colour scheme before the
+//                                                                           first paint (a classic script)
 //   components/   App, Header (with the message bar), MapCanvas (+ Legend), Card (with its tabs; the
 //                 Conversation tab is HistoryPanel), NewTopicDialog, Toast, TerminalPane (the terminal in
 //                 the map window)

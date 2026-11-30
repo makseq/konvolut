@@ -5,6 +5,7 @@ import { html, useState, useLayoutEffect } from '../lib.js';
 import { store } from '../store.js';
 import { dateTime } from '../dates.js';
 import { focusTopic, historyShown, loadHistory } from '../api.js';
+import { icon } from '../icons.js';
 
 const ARROWS = { ArrowUp: true, ArrowDown: true, ArrowLeft: true, ArrowRight: true };
 
@@ -98,7 +99,7 @@ export function HistoryPanel() {
   return html`<div className="h-head">
       <p className="h-sub" id="h-sub">${sub}</p>
       <button type="button" className="act" id="h-refresh" title="Load the conversation of this topic again"
-        onClick=${function () { loadHistory(); }}>Refresh</button>
+        onClick=${function () { loadHistory(); }}>${icon('refresh')}Refresh</button>
     </div>
     <ol className="h-list" id="h-list" tabIndex="0" aria-label="Messages of the topic in time order">
       ${h && h.res ? html`<${Messages} key=${h.id} res=${h.res} />` : null}

@@ -16,6 +16,7 @@ import { MODES, MODE_CLS, MODE_SHORT, MODE_LONG } from '../constants.js';
 import { shortDate, visitTime, addDays } from '../dates.js';
 import { call, focusTopic, loadCard } from '../api.js';
 import { askView } from '../view.js';
+import { icon } from '../icons.js';
 import { famClass } from './MapCanvas.js';
 import { toast } from './Toast.js';
 import { HistoryPanel, onConversationKey } from './HistoryPanel.js';
@@ -54,8 +55,9 @@ function TopicButton({ id, label }) {
     onClick=${function () { if (store.byId[id]) focusTopic(id); }}>${'“' + (t ? t.label : label || id) + '”'}</button>`;
 }
 
-function Act({ cls, title, fkey, onClick, children }) {
-  return html`<button type="button" className=${cls || 'act'} title=${title || undefined} data-fkey=${fkey} onClick=${onClick}>${children}</button>`;
+// a button of an item (done, drop, mark read...): its icon (icons.js), if it has one, before its word
+function Act({ cls, title, fkey, ico, onClick, children }) {
+  return html`<button type="button" className=${cls || 'act'} title=${title || undefined} data-fkey=${fkey} onClick=${onClick}>${ico ? icon(ico) : null}${children}</button>`;
 }
 
 // a quick-add field (new debt, new conclusion): a successful answer clears it only if it was not edited
@@ -78,7 +80,7 @@ function QuickAdd({ formId, inputId, path, done, placeholder, label }) {
   return html`<form className="qadd" id=${formId} autoComplete="off" onSubmit=${submit}>
     <input type="text" id=${inputId} placeholder=${placeholder} aria-label=${label} ref=${input} value=${text}
       onInput=${function (e) { edits.current++; setText(e.currentTarget.value); }} />
-    <button type="submit" className="act">Add</button>
+    <button type="submit" className="act">${icon('plus')}Add</button>
   </form>`;
 }
 
@@ -126,17 +128,17 @@ function Debts({ c }) {
         html`<${Act} cls="act is-primary" title="Defer until the chosen date" fkey=${'defer-ok-' + d.num}
           onClick=${function () { if (!defer.date) { toast('Pick a date'); return; } setStatus(d, 'deferred', defer.date); }}>defer<//>`,
         html`<${Act} fkey=${'defer-cancel-' + d.num} onClick=${function () { setDefer(null); }}>cancel<//>`,
-      ] : html`<${Act} title="Defer until a date" fkey=${'defer-' + d.num}
+      ] : html`<${Act} title="Defer until a date" fkey=${'defer-' + d.num} ico="clock"
           onClick=${function () { focusDate.current = true; setDefer({ id: c.id, num: d.num, date: addDays(c.today, 7) }); }}>defer until…<//>`;
       acts = [
-        html`<${Act} title="Mark the debt as done" fkey=${'done-' + d.num} onClick=${function () { setStatus(d, 'done'); }}>done<//>`,
-        html`<${Act} title="No longer needed: mark it as dropped" fkey=${'drop-' + d.num} onClick=${function () { setStatus(d, 'dropped'); }}>drop<//>`,
+        html`<${Act} title="Mark the debt as done" fkey=${'done-' + d.num} ico="check" onClick=${function () { setStatus(d, 'done'); }}>done<//>`,
+        html`<${Act} title="No longer needed: mark it as dropped" fkey=${'drop-' + d.num} ico="x" onClick=${function () { setStatus(d, 'dropped'); }}>drop<//>`,
         picker,
       ];
     } else {
       meta = d.state === 'deferred' ? 'deferred until ' + d.until : (d.state === 'done' ? 'done' : 'dropped') + (d.date ? ' ' + d.date : '');
       stamp = d.state !== 'deferred' && !!d.date;
-      acts = html`<${Act} title="Make the debt open again" fkey=${'reopen-' + d.num} onClick=${function () { setStatus(d, 'open'); }}>reopen<//>`;
+      acts = html`<${Act} title="Make the debt open again" fkey=${'reopen-' + d.num} ico="back" onClick=${function () { setStatus(d, 'open'); }}>reopen<//>`;
     }
     return html`<li key=${d.num} className=${itemCls(d)} data-ikey=${'debt-' + d.num}>
       <div className="it-text"><span className="it-num">${'[' + d.num + ']'}</span>${d.text}<${NewMark} on=${d.new} /></div>
@@ -175,9 +177,9 @@ function Inbox({ c }) {
     return html`<li key=${n.key} className=${itemCls(n)} data-ikey=${'note-' + n.key}>
       <div className="it-text"><span className="it-meta">${shortDate(n.date) + ' from'}</span>${n.from ? html`<${TopicButton} id=${n.from} label=${n.from_label} />` : html`<span>an unknown topic</span>`}${': ' + n.text}<${NewMark} on=${n.new} /></div>
       <div className="acts">
-        ${n.status === 'new' ? html`<${Act} title="Mark the note as read" fkey=${'read-' + n.key}
+        ${n.status === 'new' ? html`<${Act} title="Mark the note as read" fkey=${'read-' + n.key} ico="read"
           onClick=${function () { call('/api/note/read', { id: c.id, key: n.key }); }}>mark read<//>` : null}
-        <${Act} title="Turn the note into an open debt of this topic" fkey=${'todebt-' + n.key}
+        <${Act} title="Turn the note into an open debt of this topic" fkey=${'todebt-' + n.key} ico="todebt"
           onClick=${function () { call('/api/note/debt', { id: c.id, key: n.key }).then(function (res) { if (res.ok) toast('The note is now a debt'); }); }}>make a debt<//>
       </div>
     </li>`;
@@ -262,7 +264,7 @@ function Sees({ c }) {
         <option value="conclusions_only">only conclusions</option>
         <option value="occasional_reference">looks in sometimes</option>
       </select>
-      <button type="submit" className="act">Link</button>
+      <button type="submit" className="act">${icon('link')}Link</button>
     </form>
     <ul id="sees" className="c-list" ...${busy(c)}>${c ? (list.length ? list.map(function (l) {
       return html`<li key=${l.to} className=${itemCls(l, 'lk')}>
@@ -272,8 +274,8 @@ function Sees({ c }) {
           return html`<button key=${m} type="button" title=${MODE_LONG[m]} data-fkey=${'mode-' + l.to + '-' + m}
             aria-pressed=${String(m === l.mode)} onClick=${function () { setLink(l, m); }}>${MODE_SHORT[m]}</button>`;
         })}</span>
-        <${Act} cls="x" title=${'Remove the link: this topic stops seeing “' + l.label + '”'} fkey=${'unlink-' + l.to}
-          onClick=${function () { unlink(l); }}>×<//>
+        <${Act} cls="x" title=${'Remove the link: this topic stops seeing “' + l.label + '”'} fkey=${'unlink-' + l.to} ico="x"
+          onClick=${function () { unlink(l); }} />
         <${NewMark} on=${l.new} />
       </li>`;
     }) : html`<li className="empty">This topic sees no other topics.</li>`) : null}</ul>
@@ -406,7 +408,7 @@ export function Card() {
       <div className="c-tabbar">
         <${TabStrip} c=${c} />
         <button type="button" className="vbtn c-full" id="card-full" aria-controls="stage" onClick=${toggleCardFull}
-          title=${store.cardFull ? 'Show the map again, with the view it had' : 'Hide the map: the card takes the whole height'}>${store.cardFull ? 'Show map' : 'Hide map'}</button>
+          title=${store.cardFull ? 'Show the map again, with the view it had' : 'Hide the map: the card takes the whole height'}>${icon(store.cardFull ? 'down' : 'up')}${store.cardFull ? 'Show map' : 'Hide map'}</button>
       </div>
       <${Panel} tab="debts">
         <div className="c-cols">

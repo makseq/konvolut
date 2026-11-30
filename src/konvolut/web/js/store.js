@@ -7,6 +7,9 @@ import { useState, useLayoutEffect } from './lib.js';
 // a saved value that is not one of these is ignored.
 export const TABS = ['debts', 'conclusions', 'conversation', 'settings'];
 export const TAB_KEY = 'konvolut.tab';
+// The colour scheme, 'light' or 'dark'; not stored: Auto. js/theme.js reads it before the first paint and
+// sets it on <html> (data-theme), where the store takes it from.
+export const THEME_KEY = 'konvolut.theme';
 
 function savedTab() {
   try {
@@ -29,6 +32,7 @@ export const store = {
   card: null,        // the card on screen: the last /api/card answer or card-change answer applied
   cardMsg: null,     // a message line above the card (null: none; '' shows an empty line, as before)
   tab: savedTab(),   // the card's selected tab, one of TABS; kept when the current topic changes
+  theme: document.documentElement.getAttribute('data-theme') || 'auto',   // the colour scheme: auto, light or dark
   hist: null,        // the Conversation tab: {id, req} while loading (with the previous `res` of the same
                      // topic while it is loaded again), then {id, req, res}, or {..., error}
   newOpen: false,    // the new-topic dialog is open

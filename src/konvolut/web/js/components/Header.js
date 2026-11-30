@@ -1,7 +1,9 @@
-// The header (session counter, "New topic"; "Hide" with the terminal in the window: it hides Konvolut,
-// the header, the map and the card, not the map alone) and the message bar under it.
+// The header (the app's name; "Hide" with the terminal in the window: it hides Konvolut, the header, the
+// map and the card, not the map alone; "New topic"; the colour scheme; the session counter) and the
+// message bar under it.
 import { html } from '../lib.js';
-import { store } from '../store.js';
+import { store, setState, THEME_KEY } from '../store.js';
+import { icon } from '../icons.js';
 import { openNew } from './NewTopicDialog.js';
 import { toggleSide } from './TerminalPane.js';
 
@@ -17,11 +19,37 @@ function Status() {
   return html`<span className=${bad ? 'status is-bad' : 'status'} id="status" title=${title}>${text}</span>`;
 }
 
+// [scheme, its name, its tooltip, its icon]
+const THEMES = [
+  ['auto', 'Auto', 'Colours: light or dark as the system is set', 'auto'],
+  ['light', 'Light', 'Colours: always light', 'sun'],
+  ['dark', 'Dark', 'Colours: always dark', 'moon'],
+];
+
+// The scheme is remembered by the browser and set on <html>, where the stylesheet picks it up; Auto leaves
+// it to the system (the stylesheet alone follows a change there). The terminal pane stays dark in all three.
+function setTheme(theme) {
+  try {
+    if (theme === 'auto') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, theme);
+  } catch (e) {}
+  if (theme === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', theme);
+  setState({ theme: theme });
+}
+
+function ThemeSwitch() {
+  return html`<div className="theme" role="group" aria-label="Colour scheme">${THEMES.map(function (m) {
+    return html`<button key=${m[0]} type="button" id=${'theme-' + m[0]} aria-label=${m[1]} title=${m[2]}
+      aria-pressed=${String(store.theme === m[0])} onClick=${function () { setTheme(m[0]); }}>${icon(m[3], 16)}</button>`;
+  })}</div>`;
+}
+
 export function Header() {
   return html`<header className="bar">
     <h1 className="app">Konvolut</h1>
     ${store.embedded ? html`<button type="button" className="hbtn" id="side-hide" title="Hide Konvolut, the map and the card: the terminal takes the whole window (key M; Ctrl+Alt+Space in the terminal, or the bar at the right edge, shows Konvolut again)" onClick=${toggleSide}>Hide<kbd>M</kbd></button>` : null}
-    <button type="button" className="hbtn" id="new-btn" title="Create a new topic next to the current one (key N; in the terminal Ctrl+Alt+N)" onClick=${openNew}>New topic<kbd>N</kbd></button>
+    <button type="button" className="hbtn is-primary" id="new-btn" title="Create a new topic next to the current one (key N; in the terminal Ctrl+Alt+N)" onClick=${openNew}>${icon('plus', 16)}New topic<kbd>N</kbd></button>
+    <${ThemeSwitch} />
     <${Status} />
   </header>`;
 }
