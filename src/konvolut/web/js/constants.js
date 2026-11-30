@@ -1,16 +1,24 @@
-// Drawing sizes: keep them in sync with src/konvolut/layout.py, which places new topics so that
-// the shapes drawn with these sizes do not overlap.
-export const R_K = 6, MIN_MSGS = 3, BADGE_R = 8.5, NOTE_R = 6, LINE_H = 14;
-export const HINT_H = 18, HINT_W1 = 18, HINT_WN = 12, HINT_MIN_R = 18;
-// The "agent answered, not read yet" dot sits at the lower left of the circle, its centre REPLY_OUT beyond the
-// circle's edge. With its 2 px outline it reaches r + REPLY_OUT + REPLY_R + 1 = r + 10 from the centre, inside
-// the halo of the current topic (r + 13), so layout.py needs no change for it. At the smallest circle (r 10.4)
-// its lowest point, outline included, is 16.6 below the centre: above the top of the label as layout.py counts
-// it (17.0) and clear of the letters.
-export const REPLY_R = 6.5, REPLY_OUT = 2.5;
-// The "agent asks you something" dot (a "?") takes the same place, a little bigger so the "?" reads and a little
-// closer in: it also reaches r + 10, and at the smallest circle its lowest point is 16.8 below the centre.
-export const ASK_R = 7, ASK_OUT = 2;
+// Drawing sizes in canvas units. src/konvolut/layout.py holds the same numbers (it places new topics so that the
+// shapes drawn with them do not overlap): a change here is a change there, and the other way round.
+export const R_K = 6, MIN_MSGS = 3, LINE_H = 14;
+// The marks of a dot lie outside its circle, MARK_GAP between the circle and the mark's painted edge (its outline,
+// style.css, included), so the circle stays whole: the debts badge at the upper right (-45 degrees), the reply dot
+// or the "?" in its place at the lower left (135 degrees), the unread-notes diamond at the lower right (45
+// degrees). Each *_AT is how far beyond the circle's edge the mark's centre lies; the places are the same whichever
+// marks a topic has, so a mark never moves when another one comes or goes.
+export const MARK_GAP = 2;
+export const BADGE_R = 8.5, BADGE_AT = MARK_GAP + BADGE_R + 0.75;   // outline 1.5
+export const REPLY_R = 6.5, REPLY_AT = MARK_GAP + REPLY_R + 1;      // outline 2
+export const ASK_R = 7, ASK_AT = MARK_GAP + ASK_R + 1;              // outline 2; a little bigger, so the "?" reads
+// the diamond is a square of side 1.4 * NOTE_R turned 45 degrees; with its 1.6 outline a square of side 10, whose
+// side towards the dot is 5 from its centre (its corners 7.07)
+export const NOTE_R = 6, NOTE_AT = MARK_GAP + (NOTE_R * 1.4 + 1.6) / 2;
+// The label's first baseline lies LABEL_Y below the circle: its tallest letters (10 high at 13 px) with their 2 px
+// outline stay below the halo of the current topic (r + 13) and, on the smallest circle (r 10.4), the lower marks.
+export const LABEL_Y = 25;
+// The arrow-key cap of a neighbour (shown while Shift is held) sits at the upper left: its painted lower right
+// corner (half its 1.3 outline, and its shadow HINT_DROP lower) on the -135 degree diagonal, MARK_GAP from the circle.
+export const HINT_H = 18, HINT_W1 = 18, HINT_WN = 12, HINT_LINE = 1.3, HINT_DROP = 1.6;
 // "the agent is working": rings grow from the circle's edge to this far beyond it (drawn only, no room kept)
 export const PULSE_GROW = 14;
 

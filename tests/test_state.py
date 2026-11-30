@@ -77,8 +77,9 @@ def test_placement_is_free_on_canvas_and_reachable(inst):
     st = state.MapState(inst).load()
     assert layout.check_layout(st['topics'], st['canvas']) == []
     assert layout.all_reachable(layout.compute_neighbours(st['topics']))
-    # placement is deterministic: the first new topic goes right below kitchen
-    assert (made[0]['x'], made[0]['y']) == (450, 300)
+    # placement is deterministic: the first new topic goes below kitchen, one step round from straight below
+    # (straight below, its arrow-key cap would come a hair closer to kitchen's label than the free space kept)
+    assert (made[0]['x'], made[0]['y']) == (424, 297)
 
 
 def test_canvas_grows_when_full(inst):
@@ -86,12 +87,32 @@ def test_canvas_grows_when_full(inst):
     st = ms.load()
     st['canvas'] = {'width': 520, 'height': 520}
     ms.save(st)
-    for i in range(16):
+    for i in range(24):
         state.create_topic(inst, 'Box %d' % i, '', 'conclusions_only', 'kitchen')
     st = ms.load()
     assert st['canvas']['width'] > 520 or st['canvas']['height'] > 520
     assert layout.check_layout(st['topics'], st['canvas']) == []
     assert layout.all_reachable(layout.compute_neighbours(st['topics']))
+
+
+@pytest.mark.parametrize('msgs', [0, 60])
+@pytest.mark.parametrize('label', ['Shed', 'Terminal and macOS'])
+def test_shapes_of_one_topic_keep_apart(msgs, label):
+    # on the smallest circle and a large one, with a label of one line and of two: the marks, the label with its
+    # tag line and the arrow-key cap (one key or all four) do not overlap each other, the label keeps off the halo
+    # (the marks lie on it by design), and the badge, the "?" and the cap keep the mark gap to the circle
+    t = {'id': 'a', 'label': label, 'x': 300, 'y': 300, 'msg_count': msgs}
+    circle = ('c', 300, 300, layout.radius(t))
+    assert len(layout.wrap_label(label)) == (1 if label == 'Shed' else 2)
+    for glyphs in (1, 4):
+        halo, *parts = layout.shapes(t, glyphs)
+        label_box, badge, ask, note, cap = parts
+        for i, p in enumerate(parts):
+            for q in parts[i + 1:]:
+                assert layout.gap(p, q) > 0, (p, q)
+        assert layout.gap(halo, label_box) > 0
+        for mark in (badge, ask, cap):
+            assert layout.gap(circle, mark) == pytest.approx(layout.MARK_GAP)
 
 
 def test_init_home_makes_a_working_map(tmp_path):

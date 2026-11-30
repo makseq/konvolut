@@ -1,20 +1,31 @@
 """Geometry of the canvas: arrow-key neighbours and free spots for new topics.
 
-The sizes are those the web page draws (keep them in sync with web/index.html).
+The sizes are those the web page draws: web/js/constants.js holds the same numbers (the shapes themselves
+are drawn in web/js/components/MapCanvas.js, the outlines set in web/style.css). A change on one side is
+a change on the other.
 """
 import math
 
 R_K = 6.0            # radius = R_K * sqrt(messages), at least as for MIN_MSGS messages (new topics stay clickable)
 MIN_MSGS = 3
 HALO = 13.0          # pale halo around the current topic
-BADGE_R = 8.5        # badge with the number of open debts, top-right of the circle
-NOTE_R = 6.0         # mark for unread notes, bottom-right of the circle
+# The marks lie outside the circle, MARK_GAP between the circle and their painted edge (outline included), on
+# its diagonals; *_AT is how far beyond the circle's edge a mark's centre lies. Their places are kept free
+# whether a topic has the mark or not, as the page never moves them.
+MARK_GAP = 2.0
+BADGE_OUT = 8.5 + 0.75          # the open-debts badge, upper right: radius 8.5, outline 1.5
+BADGE_AT = MARK_GAP + BADGE_OUT
+ASK_OUT = 7.0 + 1               # the "?", lower left: radius 7, outline 2; the reply dot in the same place
+ASK_AT = MARK_GAP + ASK_OUT     # (radius 6.5, outline 2, centre MARK_GAP + 7.5 out) lies inside it
+NOTE_HALF = (6.0 * 1.4 + 1.6) / 2   # the unread-notes diamond, lower right: a square of side 10 turned 45 degrees,
+NOTE_AT = MARK_GAP + NOTE_HALF      # its side towards the dot 5 from its centre, its corners 5 * sqrt(2)
 FONT = 13.0
 CHAR_W = 0.62 * FONT
 LINE_H = 14.0
+LABEL_Y = 25.0       # the label's first baseline, below the circle's edge (clear of the halo)
 TAG_H = 14.0         # line under the label: "starting..." / "queued"
-HINT_H, HINT_W1, HINT_WN = 18.0, 18.0, 12.0   # arrow-key badge, top-left of the circle
-HINT_MIN_R = 18.0    # the badge is placed as if the circle were at least this big
+HINT_H, HINT_W1, HINT_WN = 18.0, 18.0, 12.0   # arrow-key cap, upper left of the circle
+HINT_LINE, HINT_DROP = 1.3, 1.6               # its outline, and its shadow this much lower
 GAP = 4.0            # minimal free space between shapes of different topics
 EDGE = 4.0           # minimal free space to the canvas edge
 
@@ -82,21 +93,25 @@ def hint_glyphs(topics, neighbours):
 
 
 def shapes(t, glyphs):
-    """What the page draws for a topic: ('c', x, y, r) circles and ('r', x0, y0, x1, y1) boxes."""
+    """What the page draws for a topic: ('c', x, y, r) circles and ('r', x0, y0, x1, y1) boxes, in this order:
+    the halo of the current topic, the label with its tag line, the debts badge, the "?" (or reply dot),
+    the unread-notes diamond (as the circle round it) and, with glyphs, the widest arrow-key cap it gets."""
     x, y = t['x'], t['y']
     r = radius(t)
     lines = wrap_label(t['label'])
     half = max(len(s) for s in lines) * CHAR_W / 2 + 2
-    top = y + r + 17 - FONT * 0.8
-    bottom = y + r + 17 + (len(lines) - 1) * LINE_H + 4 + TAG_H
-    out = [('c', x, y, r + HALO), ('r', x - half, top, x + half, bottom),
-           ('c', x + r * 0.72, y - r * 0.72, BADGE_R + 1.5), ('c', x + r * 0.72, y + r * 0.72, NOTE_R + 1)]
+    base = y + r + LABEL_Y
+    top = base - FONT * 0.8
+    bottom = base + (len(lines) - 1) * LINE_H + 4 + TAG_H
+    b, q, n = ((r + at) * math.sqrt(0.5) for at in (BADGE_AT, ASK_AT, NOTE_AT))
+    out = [('c', x, y, r + HALO), ('r', x - half, top, x + half, bottom), ('c', x + b, y - b, BADGE_OUT),
+           ('c', x - q, y + q, ASK_OUT), ('c', x + n, y + n, NOTE_HALF * math.sqrt(2))]
     if glyphs:
+        # the cap's painted lower right corner (outline and shadow included) on the diagonal, MARK_GAP from the
+        # circle; a cap of several keys grows to the left
         w = HINT_W1 + HINT_WN * (glyphs - 1)
-        off = max(r, HINT_MIN_R) * 0.72
-        cx = x - off - (w / 2 - HINT_W1 / 2)
-        cy = y - off
-        out.append(('r', cx - w / 2, cy - HINT_H / 2, cx + w / 2, cy + HINT_H / 2))
+        c = (r + MARK_GAP) * math.sqrt(0.5)
+        out.append(('r', x - c - w - HINT_LINE, y - c - HINT_DROP - HINT_H - HINT_LINE / 2, x - c, y - c))
     return out
 
 

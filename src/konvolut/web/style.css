@@ -169,8 +169,8 @@ kbd {
 .node .ask circle, .lg .askdot { fill: var(--c-reply); stroke: var(--c-panel); stroke-width: 2; }
 .node .ask text, .lg .askt { fill: var(--c-on-accent); font: 800 11px var(--font); text-anchor: middle; dominant-baseline: central; }
 .node.has-ask .ask { opacity: 1; }
-/* how many background tasks run: white on the dot (its size is set per topic), with a dark edge so it reads on
-   light colours and over the debts badge */
+/* how many background tasks run: white in the middle of the dot (its size is set per topic), with a dark edge so
+   it reads on light colours */
 .node .bg, .lg .bgt {
   fill: #fff; font: 700 11px var(--font); text-anchor: middle; dominant-baseline: central; pointer-events: none;
   paint-order: stroke; stroke: rgba(10, 14, 20, 0.55); stroke-width: 2.5px; stroke-linejoin: round;
@@ -257,8 +257,8 @@ kbd {
 .lg { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .lg svg { flex: none; overflow: visible; }
 .lg line { stroke: var(--c-ink); }
-.lg .out { stroke: var(--c-accent); stroke-width: 3; }
-.lg .in { stroke: var(--c-looker); stroke-width: 3; }
+.lg .out { fill: none; stroke: var(--c-accent); stroke-width: 3; stroke-linejoin: round; }
+.lg .in { fill: none; stroke: var(--c-looker); stroke-width: 3; stroke-linejoin: round; }
 .lg .ring { fill: none; stroke: var(--c-accent); stroke-width: 2.5; }
 .lg .replydot { fill: var(--c-reply); }
 .lg .askdot { stroke-width: 1; }

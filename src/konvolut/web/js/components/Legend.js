@@ -13,8 +13,8 @@ export function Legend() {
         <span className="lg"><svg width="26" height="8"><line className="ls-occ" x1="2" y1="4" x2="25" y2="4" /></svg>occasionally looks into the data</span>
       </div>
       <div className="row">
-        <span className="lg"><svg width="22" height="8"><line className="out" x1="1" y1="4" x2="21" y2="4" /></svg>what the current topic looks at</span>
-        <span className="lg"><svg width="22" height="8"><line className="in" x1="1" y1="4" x2="21" y2="4" /></svg>who looks at it</span>
+        <span className="lg"><svg width="30" height="12"><path className="out" d="M1,10 H7 L12,5 H23" /><path className="arr-out" d="M19,1 L29,5 L19,9 Z" /></svg>what the current topic looks at</span>
+        <span className="lg"><svg width="30" height="12"><path className="in" d="M1,10 H7 L12,5 H23" /><path className="arr-in" d="M19,1 L29,5 L19,9 Z" /></svg>who looks at it</span>
         <span className="lg"><svg width="14" height="14"><circle className="ring" cx="7" cy="7" r="5.5" /></svg>current topic</span>
       </div>
       <div className="row">

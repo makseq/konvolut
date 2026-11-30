@@ -2,7 +2,7 @@
 // mouse side of zoom and pan (the maths is in view.js, which sets the SVG viewBox directly).
 import { html, useState, useRef, useLayoutEffect } from '../lib.js';
 import { store, setState } from '../store.js';
-import { BADGE_R, NOTE_R, REPLY_R, REPLY_OUT, ASK_R, ASK_OUT, PULSE_GROW, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_MIN_R, MODE_CLS, MODE_LONG, ARROWS } from '../constants.js';
+import { MARK_GAP, BADGE_R, BADGE_AT, NOTE_R, NOTE_AT, REPLY_R, REPLY_AT, ASK_R, ASK_AT, LABEL_Y, PULSE_GROW, LINE_H, HINT_H, HINT_W1, HINT_WN, HINT_LINE, HINT_DROP, MODE_CLS, MODE_LONG, ARROWS } from '../constants.js';
 import { answerTime } from '../dates.js';
 import { attachView, flushView, layoutView, resetView, wheelZoom, panBy, hasView, sliding } from '../view.js';
 import { call, focusTopic } from '../api.js';
@@ -27,15 +27,116 @@ function wrapLabel(s) {          // the same rule as layout.py: long names with 
   return [s.slice(0, best), s.slice(best + 1)];
 }
 
-function edgePath(s, t) {
-  const dx = t.x - s.x, dy = t.y - s.y, dist = Math.hypot(dx, dy) || 1;
-  const nx = -dy / dist, ny = dx / dist, bend = Math.min(110, dist * 0.28);
-  const cx = (s.x + t.x) / 2 + nx * bend, cy = (s.y + t.y) / 2 + ny * bend;
-  const a = Math.atan2(cy - s.y, cx - s.x), b = Math.atan2(cy - t.y, cx - t.x);
-  const tEnd = t.r + (t.id === store.cur ? 16 : 6);   // arrows into the current topic stop outside its halo
-  const sx = s.x + Math.cos(a) * (s.r + 3), sy = s.y + Math.sin(a) * (s.r + 3);
-  const ex = t.x + Math.cos(b) * tEnd, ey = t.y + Math.sin(b) * tEnd;
-  return 'M' + sx.toFixed(1) + ',' + sy.toFixed(1) + ' Q' + cx.toFixed(1) + ',' + cy.toFixed(1) + ' ' + ex.toFixed(1) + ',' + ey.toFixed(1);
+/* ---------- the links of the current topic: straight runs and a diagonal, with rounded corners ---------- */
+// A link leaves its source at the side that faces the target and enters the target at the side that faces the
+// source: left or right when the two are further apart across than up or down, else top or bottom (a line under a
+// dot passes behind its label, which keeps its outline). It runs straight out, crosses the whole difference the
+// other way in one 45-degree diagonal and runs straight in; the two runs are equal, so the diagonal sits in the
+// middle. Without room for two runs of MIN_RUN and that diagonal, the runs keep MIN_RUN and the middle part takes
+// the slope it needs; without room even for that (dots very close), a straight line joins the two circles. The
+// line starts LINE_OFF outside its source; the arrow's tip stops 6 beyond an ordinary target and outside the halo
+// (r + 13) of the current topic, or under its label. Dots are not avoided: another dot may lie on the way.
+// When two topics link to each other, both lines take one way, each PAIR to its own right: side by side, 2 * PAIR
+// apart, and they do not swap places when the current topic changes. Links that meet a dot at the same side (the
+// current topic often has several there) do not meet in one point: they lie SPREAD apart along that side (a pair
+// counts as one, 2 * PAIR wide), in the order of the dots at their other ends, so they do not cross at the dot, and
+// their arrowheads (8 wide) do not touch.
+const LINE_OFF = 3, MIN_RUN = 16, PAIR = 4, SPREAD = 10, CORNER_R = 6;
+// The arrowhead is ARROW_L long and 8 wide; the line ends ARROW_SINK before the tip, inside the arrowhead, so its
+// width never blunts the point, and the marker's reference point is that end (refX = ARROW_L - ARROW_SINK).
+const ARROW_L = 10, ARROW_SINK = 6;
+
+// How far from a dot's centre an arrow into it stops; below: it comes from below. Into the current topic it
+// stops outside the halo, and from below under the label, whose bold letters would hide the arrowhead.
+function stopAt(t, below) {
+  if (t.id !== store.cur) return t.r + 6;
+  return below ? t.r + LABEL_Y + (wrapLabel(t.label).length - 1) * LINE_H + 8 : t.r + 16;
+}
+
+// "along" is the axis of the runs (x when the dots are further apart across), "side" the other one; g is the
+// direction along it from s to t
+function axes(s, t) {
+  const dx = t.x - s.x, dy = t.y - s.y, across = Math.abs(dx) >= Math.abs(dy);
+  return { across: across, da: across ? dx : dy, db: across ? dy : dx, g: Math.sign(across ? dx : dy) };
+}
+
+// The way from s to t as points (the arrow's tip last), or null when there is no room for an arrow. os and ot
+// are the line's places along the sides of s and t where it meets them. The corners are measured from the arrow
+// stops of both dots, whichever way the line goes, so the two lines of a pair share them.
+function edgeRoute(s, t, os, ot) {
+  const x = axes(s, t), g = x.g, ms = stopAt(s, !x.across && g > 0), mt = stopAt(t, !x.across && g < 0);
+  if (!x.da && !x.db) return null;                          // one dot on the other
+  const at = function (a, b) { return x.across ? [s.x + a, s.y + b] : [s.x + b, s.y + a]; };
+  const room = Math.abs(x.da) - ms - mt, v = Math.abs(x.db + ot - os);   // along the runs, between the arrow stops
+  const run = room - v >= 2 * MIN_RUN ? (room - v) / 2 : (room >= 2 * MIN_RUN ? MIN_RUN : 0);
+  if (run) {
+    return [at(g * (s.r + LINE_OFF), os), at(g * (ms + run), os), at(x.da - g * (mt + run), x.db + ot), at(x.da - g * mt, x.db + ot)];
+  }
+  // straight, along the line between the two places (so both lines of a pair lie on it before they move apart)
+  const dist = Math.hypot(x.da, x.db + ot - os), ua = x.da / dist, ub = (x.db + ot - os) / dist;
+  if (!(dist - s.r - LINE_OFF - mt >= ARROW_L)) return null;   // the dots almost on each other: no room
+  return [at(ua * (s.r + LINE_OFF), os + ub * (s.r + LINE_OFF)), at(x.da - ua * mt, x.db + ot - ub * mt)];
+}
+
+// The same way moved d to its right; the corners move along so that every part stays parallel to its original.
+function shiftRight(pts, d) {
+  const n = [];
+  for (let i = 1; i < pts.length; i++) {
+    const ux = pts[i][0] - pts[i - 1][0], uy = pts[i][1] - pts[i - 1][1], l = Math.hypot(ux, uy);
+    n.push([-uy / l, ux / l]);
+  }
+  return pts.map(function (p, i) {
+    const a = n[Math.max(i - 1, 0)], b = n[Math.min(i, n.length - 1)], k = d / (1 + a[0] * b[0] + a[1] * b[1]);
+    return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k];
+  });
+}
+
+function edgePath(s, t, os, ot, pair) {
+  let pts = edgeRoute(s, t, os, ot);
+  if (!pts) return null;
+  pts = pts.filter(function (p, i) { return !i || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 0.01; });
+  if (pair) pts = shiftRight(pts, PAIR);
+  const e = pts[pts.length - 1], f = pts[pts.length - 2], le = Math.hypot(e[0] - f[0], e[1] - f[1]);
+  pts[pts.length - 1] = [e[0] - (e[0] - f[0]) / le * ARROW_SINK, e[1] - (e[1] - f[1]) / le * ARROW_SINK];
+  const xy = function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); };
+  let d = 'M' + xy(pts[0]);
+  for (let i = 1; i < pts.length - 1; i++) {
+    // a corner: an arc of radius CORNER_R, smaller where a part is short (it takes at most a third of either part)
+    const a = pts[i - 1], p = pts[i], b = pts[i + 1];
+    const la = Math.hypot(p[0] - a[0], p[1] - a[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const u = [(p[0] - a[0]) / la, (p[1] - a[1]) / la], w = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+    const half = Math.tan(Math.acos(Math.max(-1, Math.min(1, u[0] * w[0] + u[1] * w[1]))) / 2);
+    const c = Math.min(CORNER_R * half, la / 3, lb / 3);
+    if (c < 0.05) { d += ' L' + xy(p); continue; }
+    d += ' L' + xy([p[0] - u[0] * c, p[1] - u[1] * c]) + ' A' + (c / half).toFixed(1) + ',' + (c / half).toFixed(1) +
+      ' 0 0 ' + (u[0] * w[1] - u[1] * w[0] > 0 ? 1 : 0) + ' ' + xy([p[0] + w[0] * c, p[1] + w[1] * c]);
+  }
+  return d + ' L' + xy(pts[pts.length - 1]);
+}
+
+// The drawn links' paths, in their order (null: no room for the line). The links between the same two dots (one,
+// or a pair) take one place at each dot; the places at one side of a dot are spread over that side.
+function edgePaths(links, byId) {
+  const ways = Object.create(null), sides = Object.create(null);
+  links.forEach(function (l) {
+    const s = byId[l.from], t = byId[l.to], key = l.from < l.to ? l.from + ' ' + l.to : l.to + ' ' + l.from;
+    if (ways[key]) { ways[key].n++; return; }
+    const x = axes(s, t), w = ways[key] = { n: 1, at: Object.create(null) };
+    [[s, t, x.g], [t, s, -x.g]].forEach(function (e) {
+      const side = e[0].id + ' ' + (x.across ? 'x' : 'y') + e[2];
+      (sides[side] = sides[side] || []).push({ w: w, dot: e[0].id, other: e[1], key: x.across ? e[1].y : e[1].x });
+    });
+  });
+  Object.keys(sides).forEach(function (k) {
+    const list = sides[k].sort(function (p, q) { return p.key - q.key || (p.other.id < q.other.id ? -1 : 1); });
+    let c = 0;                                 // from one end of the side: a pair is 2 * PAIR wide, then SPREAD
+    list.forEach(function (p) { p.w.at[p.dot] = c + (p.w.n - 1) * PAIR; c += (p.w.n - 1) * 2 * PAIR + SPREAD; });
+    list.forEach(function (p) { p.w.at[p.dot] -= (c - SPREAD) / 2; });
+  });
+  return links.map(function (l) {
+    const w = ways[l.from < l.to ? l.from + ' ' + l.to : l.to + ' ' + l.from];
+    return edgePath(byId[l.from], byId[l.to], w.at[l.from], w.at[l.to], w.n > 1);
+  });
 }
 
 /* ---------- the pointer over the map (one map per page) ---------- */
@@ -79,13 +180,15 @@ function Hints({ t }) {          // a key cap at each neighbour: which arrow key
   return order.map(function (id) {
     const n = byId[id], k = glyphs[id].length;
     const w = HINT_W1 + HINT_WN * (k - 1);
-    const off = Math.max(n.r, HINT_MIN_R) * 0.72;
-    const cx = n.x - off - (w / 2 - HINT_W1 / 2), cy = n.y - off;
+    // the cap's painted lower right corner (outline and shadow included) on the -135 degree diagonal, MARK_GAP
+    // from the circle; a cap of several keys grows to the left
+    const c = (n.r + MARK_GAP) * Math.SQRT1_2;
+    const x = n.x - c - HINT_LINE / 2 - w, y = n.y - c - HINT_DROP - HINT_H;
     const title = (k > 1 ? 'Keys ' : 'Key ') + glyphs[id].split('').join(' ') + (k > 1 ? ' lead here: ' : ' leads here: ') + n.label;
-    return html`<g key=${id} className="hint" transform=${'translate(' + (cx - w / 2).toFixed(1) + ',' + (cy - HINT_H / 2).toFixed(1) + ')'}
+    return html`<g key=${id} className="hint" transform=${'translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ')'}
         onClick=${function () { focusTopic(id); }}>
       <title>${title}</title>
-      <rect className="cap-shadow" x="0" y="1.6" width=${w} height=${HINT_H} rx="5" />
+      <rect className="cap-shadow" x="0" y=${HINT_DROP} width=${w} height=${HINT_H} rx="5" />
       <rect className="cap" x="0" y="0" width=${w} height=${HINT_H} rx="5" />
       <text x=${(w / 2).toFixed(1)} y=${(HINT_H / 2).toFixed(1)}>${glyphs[id]}</text>
     </g>`;
@@ -111,16 +214,15 @@ function TopicNode({ n, related, onDown }) {
   if (bg) about.push(bg + (bg === 1 ? ' background task running' : ' background tasks running'));
   if (n.replied) about.push('the agent answered' + (at ? ' ' + at : '') + ', not read yet');
   const title = n.name + ' (' + about.join(', ') + ')';
-  const r = n.r.toFixed(1), a = Math.PI * 0.75, mx = n.r * 0.72, my = n.r * 0.72;
+  const r = n.r.toFixed(1);
   // the agent is working: two rings, half a period apart, come out from under the dot and grow to PULSE_GROW beyond
   // its edge; above the halo, below the current-topic ring, so they never hide that ring
   const grow = { '--pulse-scale': ((n.r + PULSE_GROW) / n.r).toFixed(3) };
-  // at the lower left, a little out, so most of it lies off the circle: the reply dot, or the "?" in its place.
-  // The number of running background tasks is on the dot, a little to the lower left of its centre: the debts
-  // badge (upper right) and the reply or "?" dot (lower left) both scale with the circle, and the free gap between
-  // them is always centred about 2 units that way. The number is as big as the badge's digits, so it reads as
-  // well; on the smallest circle (r 10.4) that gap is only 6.7 units across, so the number is drawn on top and
-  // its dark edge overlaps the two dots' outlines a little. It grows with the circle
+  // the marks outside the circle, on its diagonals (constants.js): their centres, as offsets along x and y
+  const badge = ((n.r + BADGE_AT) * Math.SQRT1_2).toFixed(1), note = (n.r + NOTE_AT) * Math.SQRT1_2;
+  const reply = ((n.r + REPLY_AT) * Math.SQRT1_2).toFixed(1), ask = ((n.r + ASK_AT) * Math.SQRT1_2).toFixed(1);
+  // The number of running background tasks is in the middle of the dot, which no mark covers. It is as big as the
+  // badge's digits, so it reads as well, and grows with the circle
   const bgSize = { fontSize: Math.max(10.5, Math.min(14, n.r * 0.8)).toFixed(1) + 'px' };
   const lines = wrapLabel(n.label);
   return html`<g className=${cls} transform=${'translate(' + n.x + ',' + n.y + ')'} ref=${nodeRef(n.id)}
@@ -132,20 +234,20 @@ function TopicNode({ n, related, onDown }) {
     <circle className="sel-ring" r=${(n.r + 6).toFixed(1)} />
     <circle className="back" r=${r} />
     <circle className="dot" r=${r} />
-    <circle className="reply" r=${String(REPLY_R)} cx=${(Math.cos(a) * (n.r + REPLY_OUT)).toFixed(1)} cy=${(Math.sin(a) * (n.r + REPLY_OUT)).toFixed(1)} />
-    <g className="ask" transform=${'translate(' + (Math.cos(a) * (n.r + ASK_OUT)).toFixed(1) + ',' + (Math.sin(a) * (n.r + ASK_OUT)).toFixed(1) + ')'}>
+    <circle className="reply" r=${String(REPLY_R)} cx=${'-' + reply} cy=${reply} />
+    <g className="ask" transform=${'translate(-' + ask + ',' + ask + ')'}>
       <circle r=${String(ASK_R)} />
       <text y="0.5">?</text>
     </g>
-    <rect className="mail" x=${(mx - NOTE_R * 0.7).toFixed(1)} y=${(my - NOTE_R * 0.7).toFixed(1)} width=${(NOTE_R * 1.4).toFixed(1)} height=${(NOTE_R * 1.4).toFixed(1)}
-      transform=${'rotate(45 ' + mx.toFixed(1) + ' ' + my.toFixed(1) + ')'} />
-    <g className=${openDebts ? 'badge' : 'badge is-zero'} transform=${'translate(' + (n.r * 0.72).toFixed(1) + ',' + (-n.r * 0.72).toFixed(1) + ')'}>
+    <rect className="mail" x=${(note - NOTE_R * 0.7).toFixed(1)} y=${(note - NOTE_R * 0.7).toFixed(1)} width=${(NOTE_R * 1.4).toFixed(1)} height=${(NOTE_R * 1.4).toFixed(1)}
+      transform=${'rotate(45 ' + note.toFixed(1) + ' ' + note.toFixed(1) + ')'} />
+    <g className=${openDebts ? 'badge' : 'badge is-zero'} transform=${'translate(' + badge + ',-' + badge + ')'}>
       <circle r=${BADGE_R} />
       <text>${String(openDebts)}</text>
     </g>
-    <text className="bg" x="-1.5" y="2" style=${bgSize}>${bg > 9 ? '9+' : String(bg)}</text>
-    <text className="label" y=${(n.r + 17).toFixed(1)}>${lines.map(function (line, k) { return html`<tspan x="0" dy=${k ? String(LINE_H) : '0'}>${line}</tspan>`; })}</text>
-    <text className="tag" y=${(n.r + 17 + lines.length * LINE_H).toFixed(1)}>${n.id === live.launching ? 'starting…' : (q.indexOf(n.id) >= 0 ? 'queued' : '')}</text>
+    <text className="bg" style=${bgSize}>${bg > 9 ? '9+' : String(bg)}</text>
+    <text className="label" y=${(n.r + LABEL_Y).toFixed(1)}>${lines.map(function (line, k) { return html`<tspan x="0" dy=${k ? String(LINE_H) : '0'}>${line}</tspan>`; })}</text>
+    <text className="tag" y=${(n.r + LABEL_Y + lines.length * LINE_H).toFixed(1)}>${n.id === live.launching ? 'starting…' : (q.indexOf(n.id) >= 0 ? 'queued' : '')}</text>
   </g>`;
 }
 
@@ -270,13 +372,16 @@ export function MapCanvas() {
   const related = t ? {} : null, edges = [];   // without a current topic nothing is dimmed
   if (t) {
     related[cur] = true;
-    (store.live.links || []).forEach(function (l) {
-      const isOut = l.from === cur, isIn = l.to === cur;
-      if ((!isOut && !isIn) || !byId[l.from] || !byId[l.to] || !MODE_CLS[l.mode]) return;
+    const links = (store.live.links || []).filter(function (l) {
+      return (l.from === cur || l.to === cur) && byId[l.from] && byId[l.to] && MODE_CLS[l.mode];
+    });
+    const paths = edgePaths(links, byId);
+    links.forEach(function (l, i) {
       related[l.from] = related[l.to] = true;
-      edges.push(html`<g key=${l.from + ' ' + l.to} className=${'edge ' + MODE_CLS[l.mode][0] + (isOut ? ' is-out' : ' is-in')}>
+      if (!paths[i]) return;
+      edges.push(html`<g key=${l.from + ' ' + l.to} className=${'edge ' + MODE_CLS[l.mode][0] + (l.from === cur ? ' is-out' : ' is-in')}>
         <title>${byId[l.from].label + ' → ' + byId[l.to].label + ': ' + MODE_LONG[l.mode]}</title>
-        <path className="edge-line" d=${edgePath(byId[l.from], byId[l.to])} />
+        <path className="edge-line" d=${paths[i]} />
       </g>`);
     });
   }
@@ -289,8 +394,8 @@ export function MapCanvas() {
         onPointerDownCapture=${onPointerDownCapture} onPointerMove=${onPointerMove} onPointerUp=${onPointerEnd}
         onPointerCancel=${onPointerEnd} onLostPointerCapture=${onPointerEnd} onClickCapture=${onClickCapture} onDblClick=${onDblClick}>
       <defs>
-        <marker id="arr-out" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path className="arr-out" d="M0,1 L10,5 L0,9 Z" /></marker>
-        <marker id="arr-in" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path className="arr-in" d="M0,1 L10,5 L0,9 Z" /></marker>
+        <marker id="arr-out" viewBox="0 0 10 10" refX=${ARROW_L - ARROW_SINK} refY="5" markerWidth=${ARROW_L} markerHeight=${ARROW_L} markerUnits="userSpaceOnUse" orient="auto"><path className="arr-out" d="M0,1 L10,5 L0,9 Z" /></marker>
+        <marker id="arr-in" viewBox="0 0 10 10" refX=${ARROW_L - ARROW_SINK} refY="5" markerWidth=${ARROW_L} markerHeight=${ARROW_L} markerUnits="userSpaceOnUse" orient="auto"><path className="arr-in" d="M0,1 L10,5 L0,9 Z" /></marker>
       </defs>
       <g id="edges">${edges}</g>
       <g id="nodes">${store.topics.map(function (n) { return html`<${TopicNode} key=${n.id} n=${n} related=${related} onDown=${startDrag} />`; })}</g>
