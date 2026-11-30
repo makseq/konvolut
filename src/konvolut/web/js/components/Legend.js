@@ -29,7 +29,7 @@ export function Legend() {
       </div>
       <div className="row"><span><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> neighbouring topic; click a dot to open it, drag a dot to move it. <kbd>N</kbd> new topic. In the terminal <kbd>Ctrl+Alt</kbd>+arrows and <kbd>Ctrl+Alt+N</kbd>.</span></div>
       ${store.embedded ? html`<div className="row"><span><kbd>Ctrl+Alt+Space</kbd> keyboard from the map to the terminal and back. <kbd>M</kbd> hide or show Konvolut (the map and the card). Drag the bar between the terminal and the map to change their widths.</span></div>` : null}
-      <div className="row"><span>Mouse wheel: zoom. Drag an empty spot: move the map (<kbd>Space</kbd> + drag: also from a dot). Reset view: double-click an empty spot or press <kbd>0</kbd>.</span></div>
+      <div className="row"><span>Mouse wheel: zoom. Drag an empty spot: move the map (<kbd>Space</kbd> + drag: also from a dot). Reset view: double-click an empty spot or press <kbd>0</kbd>. Drag the bar under the map to change the heights of the map and the card.</span></div>
     </div>
   </details>`;
 }

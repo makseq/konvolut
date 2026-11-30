@@ -127,15 +127,30 @@ kbd {
 }
 .term-msg[hidden] { display: none; }
 .term-msg:focus, .stage:focus, .card:focus { outline: none; }
+/* The two bars that are dragged: .split between the terminal and Konvolut (TerminalPane.js), .msplit between the
+   map and the card (MapSplit.js). Each has a small grip in its middle, drawn by the bar itself (::before), so a
+   press on the grip is a press on the bar */
 .split { position: relative; flex: none; width: 6px; background: var(--c-rule); cursor: col-resize; touch-action: none; }
-.split:hover, .is-resizing .split { background: var(--c-ink-2); }
+.msplit { position: relative; height: 6px; background: var(--c-rule); cursor: row-resize; touch-action: none; }
+.split::before, .msplit::before {
+  content: ""; position: absolute; left: 50%; top: 50%; border-radius: 1px; pointer-events: none;
+  background: color-mix(in srgb, var(--c-ink-2) 60%, var(--c-rule));
+}
+.split::before { width: 2px; height: 28px; margin: -14px 0 0 -1px; }
+.msplit::before { width: 28px; height: 2px; margin: -1px 0 0 -14px; }
+.split:hover, .is-resizing .split, .msplit:hover, .is-resizing-map .msplit { background: var(--c-ink-2); }
+.split:hover::before, .is-resizing .split::before, .msplit:hover::before, .is-resizing-map .msplit::before { background: var(--c-panel); }
 .split-show { display: none; }
-.is-resizing { cursor: col-resize; -webkit-user-select: none; user-select: none; }
-.is-resizing iframe { pointer-events: none; }   /* else the frames take the mouse while the divider is dragged */
+.is-resizing, .is-resizing-map { -webkit-user-select: none; user-select: none; }
+.is-resizing { cursor: col-resize; }
+.is-resizing-map { cursor: row-resize; }
+/* else the frames take the mouse while a bar is dragged */
+.is-resizing iframe, .is-resizing-map iframe { pointer-events: none; }
 /* "Hide": Konvolut (header, map, card) gives the window to the terminal; the divider becomes the button back */
 .is-side-hidden .side { display: none; }
 .is-side-hidden .term { flex: 1 1 auto; }
 .is-side-hidden .split { width: 26px; cursor: default; }
+.is-side-hidden .split::before { display: none; }
 .is-side-hidden .split-show {
   display: block; position: absolute; inset: 0; width: 100%; padding: 0; border: 0;
   background: var(--c-panel); color: var(--c-ink); font: 700 13px var(--font); cursor: pointer;
@@ -143,12 +158,16 @@ kbd {
 }
 .is-side-hidden .split-show:hover { background: var(--c-wash); }
 
-/* map on top, card of the current topic below; "Hide map" in the card's tab strip gives the card the map's
-   height (the map stays in the page, hidden) */
-.main { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(140px, 46fr) minmax(0, 54fr); }
+/* map on top, the bar, card of the current topic below. Dragging the bar sets the shares of the map and the card
+   (--map-fr, --card-fr on .main; MapSplit.js keeps the map's 140 px and the card's title in view); "Hide map" in
+   the card's tab strip gives the card the map's height (the map stays in the page, hidden, and the bar goes) */
+.main {
+  position: relative; min-height: 0; display: grid;
+  grid-template-rows: minmax(140px, var(--map-fr, 46fr)) auto minmax(0, var(--card-fr, 54fr));
+}
 .main.is-card-full { grid-template-rows: minmax(0, 1fr); }
-.main.is-card-full > .stage { display: none; }
-.stage { position: relative; min-height: 0; background: var(--c-panel); border-bottom: 1px solid var(--c-rule); overflow: hidden; }
+.main.is-card-full > .stage, .main.is-card-full > .msplit { display: none; }
+.stage { position: relative; min-height: 0; background: var(--c-panel); overflow: hidden; }
 #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; -webkit-user-select: none; user-select: none; }
 #map.is-space, #map.is-space .node, #map.is-space .hint { cursor: grab; }
 #map.is-pan, #map.is-pan .node, #map.is-pan .hint { cursor: grabbing; }

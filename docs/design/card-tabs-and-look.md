@@ -12,7 +12,7 @@
 - **Code:** `src/konvolut/web/` (`style.css`; `js/theme.js`, `js/store.js`, `js/api.js`, `js/keys.js`,
   `js/constants.js`, `js/edges.js` (the link routing), `js/rich.js` (paths and code in card texts);
   `js/components/Card.js`, `Choosers.js` (the link form's choosers), `HistoryPanel.js`, `MapCanvas.js`,
-  `Header.js`, `Legend.js`), `src/konvolut/cards.py` (stamps), `src/konvolut/layout.py` (the
+  `MapSplit.js` (the bar between the map and the card), `Header.js`, `Legend.js`), `src/konvolut/cards.py` (stamps), `src/konvolut/layout.py` (the
   shapes new topics must not overlap), `src/konvolut/state.py` and `src/konvolut/server.py` (the topic's
   colour). Tests: `tests/test_cards.py`, `tests/test_state.py`, `tests/test_server.py`, `tests/test_edges.py`
   and `tests/test_rich.py` (they run `tests/js/edges_test.mjs` and `tests/js/rich_test.mjs` with node). The page itself was checked with scripted headless Chromium
@@ -176,6 +176,17 @@ where the map would (Ctrl+Alt+Space from the terminal).
 **The header's "Hide map" became "Hide"** (key M, with the terminal in the window). It always hid the whole
 Konvolut side (header, map and card) and gave the window to the terminal, so its old name was wrong, and
 "Hide map" now names the card's button. The bar that brings the side back says "Show Konvolut".
+
+**The bar between the map and the card is dragged** (pointer capture) to share the height between them.
+The stylesheet lays out the rows of `.main` with two custom properties as the shares (`--map-fr`,
+`--card-fr`, 46 and 54 by default); the bar (`MapSplit.js`) only sets those, so "Hide map" (one row)
+works as before and the share is back when the map shows again. The share is kept between limits that
+leave the map 140 px and the card 96 px (its title and tab strip) when there is room for both, worked out
+again whenever the height changes, and remembered by the browser (`konvolut.mapSplit`). The map follows
+its new size; while the bar is dragged a view zoomed or moved by hand moves the least needed to keep the
+current topic in sight. Both bars, this one and the one between the terminal and Konvolut, have a small
+grip in their middle, drawn by the bar itself, so a press on the grip drags the bar and "Show Konvolut"
+still takes the whole strip.
 
 ### The look and the scheme switch
 
@@ -454,7 +465,6 @@ keeps the swatches responsive.
 - keep the scroll position of each tab;
 - hide the zero-debt badges of topics unrelated to the current one;
 - emphasise one relationship on hover or keyboard focus, dimming the other links;
-- a resizable split between the map and the card;
 - automatic refresh of the conversation, without losing the place being read;
 - keys 1 to 4 for the tabs;
 - a cap on the line length of card text in wide windows;

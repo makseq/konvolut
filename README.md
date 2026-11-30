@@ -14,8 +14,9 @@ and excerpts are sorted by theme into bundles, each of them a *Konvolut*.
   of notes from other topics. Sessions write to their card with short commands; you can mark
   debts on the canvas or edit the card file by hand. The card's tabs: Debts (the inbox and the
   debts side by side), Conclusions, Conversation (the topic's messages) and Settings (its links,
-  its colour and its description). "Hide map" at the end of the tabs gives the card the map's
-  height.
+  its colour and its description). The bar between the map and the card is dragged to share
+  the height between them (the browser remembers it); "Hide map" at the end of the tabs gives
+  the card the map's height.
 - The page is light or dark as the system is set; the switch in the header (Auto, Light, Dark)
   fixes one of them, and the browser remembers the choice. The terminal stays dark in both.
 
@@ -473,9 +474,10 @@ src/konvolut/
                         buttons; marks: the moving marks of a dot, for the map and the legend)
     js/theme.js         a classic script run before the stylesheet: the chosen colour scheme, so the
                         page never shows the other one first
-    js/components/      App, Header (with the message bar), MapCanvas (+ Legend), Card (its tabs; the
-                        Conversation tab is HistoryPanel, the link form's topic and mode choosers are
-                        Choosers), NewTopicDialog, Toast, and TerminalPane: the terminal in the map window
+    js/components/      App, Header (with the message bar), MapCanvas (+ Legend), MapSplit (the bar
+                        between the map and the card), Card (its tabs; the Conversation tab is
+                        HistoryPanel, the link form's topic and mode choosers are Choosers),
+                        NewTopicDialog, Toast, and TerminalPane: the terminal in the map window
                         (a frame per topic, the divider, hiding Konvolut)
 .claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
 tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, ttyd, browser or network;
