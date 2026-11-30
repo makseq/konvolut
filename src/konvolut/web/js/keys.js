@@ -6,6 +6,8 @@
 // A control of the card that handles a key itself keeps it from the handler here: the tab strip cancels
 // the arrows it uses (Left, Right, Home, End), the Conversation tab stops the arrows that scroll it, and the
 // choosers of the link form keep every key while their list is open (Choosers.js).
+// While the settings panel takes the place of the map and the card, the map's keys do nothing, except N (a new
+// topic) and M (hide Konvolut); Esc closes the panel. Its radio buttons keep their arrows.
 import { store, setState } from './store.js';
 import { resetView } from './view.js';
 import { moveTo, moveFromTerminal } from './api.js';
@@ -13,6 +15,7 @@ import { toast } from './components/Toast.js';
 import { setSpace, spaceForMap } from './components/MapCanvas.js';
 import { openNew, closeNew, submitNew } from './components/NewTopicDialog.js';
 import { embedded, keyboardInTerminal, focusTerminal, focusMap, toggleSide, switchTab } from './components/TerminalPane.js';
+import { closeSettings } from './settings.js';
 
 const DIRS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
@@ -33,6 +36,19 @@ function inField(e) {
   return !!e && (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.tagName === 'SELECT' || e.isContentEditable);
 }
 
+// a field that letters are typed into (a radio button or a checkbox takes none)
+function typing(e) {
+  return inField(e) && !(e.tagName === 'INPUT' && (e.type === 'radio' || e.type === 'checkbox'));
+}
+
+function settingsKey(e) {
+  const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+  if (e.key === 'Escape') { e.preventDefault(); closeSettings(true); }
+  else if (!plain || typing(e.target)) return;
+  else if (e.code === 'KeyN') { e.preventDefault(); openNew(); }
+  else if (e.code === 'KeyM' && embedded()) { e.preventDefault(); toggleSide(); }
+}
+
 function onKeyDown(e) {
   if (store.newOpen) {
     if (e.key === 'Escape') { e.preventDefault(); closeNew(); }
@@ -51,6 +67,7 @@ function onKeyDown(e) {
   }
   if (ctrlAlt && e.code === 'Space' && embedded()) { e.preventDefault(); focusTerminal(); return; }
   if (e.defaultPrevented) return;          // a control of the page has handled the key already
+  if (store.settingsOpen) { settingsKey(e); return; }
   if (inField(e.target)) {                 // typing: arrows and letters belong to the field
     if (e.key === 'Escape') e.target.blur();
     return;

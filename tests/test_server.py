@@ -20,7 +20,7 @@ from conftest import (FakeTerminal, Server, bash_launch, clean_env, jsonl, monit
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'session.jsonl')
 STATE_KEYS = {'version', 'default', 'canvas', 'families', 'modes', 'topics', 'links', 'current', 'history_count',
-              'open', 'open_in_order', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui', 'term'}
+              'open', 'open_in_order', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui', 'term', 'settings'}
 TOPIC_KEYS = {'id', 'label', 'name', 'family', 'color', 'x', 'y', 'msg_count', 'neighbours', 'open', 'unread', 'card',
               'working', 'waiting', 'background', 'replied', 'replied_at'}
 CARD_KEYS = {'ok', 'id', 'label', 'name', 'family', 'about', 'file', 'sig', 'last_visit', 'today', 'conclusions',
@@ -644,12 +644,13 @@ def test_static_files(server, inst):
 
 
 # a relative module import or re-export, also minified (import{a as b}from"./x.js") and over several lines
+FETCHED_FILE = re.compile(r'''\bfetch\(['"](/[\w./-]+\.json)['"]''')    # a data file of the web folder a script reads
 MODULE_IMPORT = re.compile(r'''(?:^|[\s;}])(?:import|export)\s*(?:[\w$*{},\s]*?\bfrom\s*)?['"](\.{1,2}/[^'"]+)['"]''', re.M)
 
 
 def test_page_files_resolve(server):
-    """Every script and style the page refers to, and every module those scripts import, is served; the
-    page loads nothing from elsewhere, and only js/lib.js imports the vendored libraries."""
+    """Every script and style the page refers to, every module those scripts import and every data file they
+    fetch is served; the page loads nothing from elsewhere, and only js/lib.js imports the vendored libraries."""
     page = server.raw('/')[2].decode()
     assert not re.search(r'<script(?![^>]*\bsrc=)[^>]*>', page), 'inline script'
     todo = ['/' + p for p in re.findall(r'(?:src|href)="([^":]+\.(?:js|css))"', page)]
@@ -665,7 +666,10 @@ def test_page_files_resolve(server):
             assert ctype.startswith('text/javascript'), path
             base = posixpath.dirname(path)
             imports[path] = [posixpath.normpath(posixpath.join(base, m)) for m in MODULE_IMPORT.findall(body.decode())]
-            todo += imports[path]
+            todo += imports[path] + FETCHED_FILE.findall(body.decode())
+        elif path.endswith('.json'):
+            assert ctype.startswith('application/json'), path
+            json.loads(body)
         else:
             assert ctype.startswith('text/css'), path
     assert {'/style.css', '/js/main.js', '/js/keys.js', '/js/lib.js', '/vendor/preact.js',

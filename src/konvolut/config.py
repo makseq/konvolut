@@ -7,7 +7,8 @@ in a folder named after the project's path (map_name): the map of /p/myproject i
 the current folder. A map found from a project folder must belong to it (open_map): when the names of
 two paths coincide, the second one gets an error instead of the first one's map. Topic sessions, their
 hooks and the terminal are always given the home itself ($KONVOLUT_HOME or --home). A new map gets a
-port that no other map in BASE uses (new_port).
+port that no other map in BASE uses (new_port). BASE also holds settings.json, the settings all maps share
+(the look of the terminal in the map window, chosen in the page; see settings.py).
 
 The home holds:
 
@@ -34,6 +35,8 @@ Environment (overrides config.json):
   KONVOLUT_TERMINAL_PORT port of ttyd, the embedded terminal (default: the map server's port + 1)
   KONVOLUT_DWELL         seconds the owner has to stay on a topic before its session starts
   KONVOLUT_SOCK          kitty remote-control socket
+  KONVOLUT_SETTINGS      the file of the settings shared by all maps, instead of BASE/settings.json (tests and
+                         throwaway servers set it, so they never change the real one)
   KONVOLUT_CMD           test mode: run this shell command in a topic tab instead of claude
                          (TOPIC_ID and TOPIC_TITLE are set, the would-be claude command is "$@")
 """
@@ -177,6 +180,7 @@ class Instance:
         self.tmux_sock = os.path.join(self.run_dir, 'tmux.sock')
         self.tmux_conf = os.path.join(self.run_dir, 'tmux.conf')
         self.token_path = os.path.join(self.run_dir, 'terminal.token')
+        self.settings_path = _abs(env.get('KONVOLUT_SETTINGS') or os.path.join(BASE, 'settings.json'))
         self.web_dir = WEB_DIR
         self.executable = executable()
 

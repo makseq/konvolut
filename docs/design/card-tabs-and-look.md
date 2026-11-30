@@ -229,9 +229,9 @@ and Dark set `data-theme` on `<html>`, which fixes `color-scheme`. Every colour 
 `light-dark(light value, dark value)`, which takes the value of the scheme in use, so there is one token list
 and no second stylesheet. The choice is stored by the browser (`konvolut.theme`; nothing stored means Auto),
 and a small classic script, `js/theme.js`, loaded before the stylesheet, sets it before the first paint, so
-the page never shows the other scheme first. The terminal pane stays dark in all three; the bar of session
-tabs above it follows the page's scheme, as the header beside it does (see
-[session-tabs-and-settings.md](session-tabs-and-settings.md)).
+the page never shows the other scheme first. The terminal pane keeps its own colours in all three (ttyd's
+dark ones unless another theme is chosen in the settings panel); the bar of session tabs above it follows the
+page's scheme, as the header beside it does (see [session-tabs-and-settings.md](session-tabs-and-settings.md)).
 
 The tokens (`style.css`, `:root`):
 

@@ -1,0 +1,129 @@
+"""Konvolut's own settings, the same for every map on the computer: for now the look of the terminal in the map
+window (its colour theme, font, size and line height), chosen in the page's settings panel (the gear in the
+header).
+
+They are kept in one file, settings.json in BASE (config.py; the folder of all maps), or in the file
+$KONVOLUT_SETTINGS names (tests and throwaway servers set it): Instance.settings_path. Every map server reads it,
+again whenever it changed (Cached), and gives it to its page with the map's state, so a change made in one map
+window reaches the pages of the other maps with their next poll. POST /api/settings writes it. A ttyd started
+later starts with the look it keeps (ttyd_options, used by desktop.ttyd_argv).
+
+  {"terminal": {"theme": "<the id of a theme of web/terminal-themes.json>", "fontFamily": "<a font family>",
+                "fontSize": <11 to 24>, "lineHeight": <1.0 to 1.6>}}
+
+Every key is optional (missing: the default, that is config.json's terminal_options over config.TERMINAL_OPTIONS,
+and ttyd's own theme); unknown keys and bad values are dropped when the file is read. The page sends the theme's
+id, never its colours: the colours are kept once, in web/terminal-themes.json, which the page reads too.
+"""
+import json
+import math
+import os
+import re
+
+from .config import WEB_DIR
+from .storage import atomic_write, file_sig
+
+THEMES_PATH = os.path.join(WEB_DIR, 'terminal-themes.json')
+FONT_SIZES = (11, 24)          # the panel's stepper, in px
+LINE_HEIGHTS = (1.0, 1.6)      # in steps of 0.1 in the panel
+# a family's name as the panel lists it (no quotes, no commas: the terminal gets it as '"<name>", monospace')
+FAMILY = re.compile(r'[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}\Z')
+KEYS = ('theme', 'fontFamily', 'fontSize', 'lineHeight')
+
+_themes = None
+
+
+def themes():
+    """(the id of the default theme, {theme id: its colours}) from web/terminal-themes.json, read once."""
+    global _themes
+    if _themes is None:
+        with open(THEMES_PATH, encoding='utf-8') as f:
+            data = json.load(f)
+        _themes = (data['default'], {t['id']: dict(t['colors']) for t in data['themes']})
+    return _themes
+
+
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _good(key, v):
+    if key == 'theme':
+        return isinstance(v, str) and v in themes()[1]
+    if key == 'fontFamily':
+        return isinstance(v, str) and bool(FAMILY.match(v))
+    if key == 'fontSize':
+        return _number(v) and v == int(v) and FONT_SIZES[0] <= v <= FONT_SIZES[1]
+    return _number(v) and LINE_HEIGHTS[0] <= round(v, 2) <= LINE_HEIGHTS[1]
+
+
+def _value(key, v):
+    if key == 'fontSize':
+        return int(v)
+    if key == 'lineHeight':
+        return round(float(v), 2)
+    return v
+
+
+def bad_keys(terminal):
+    """The known keys of a terminal object whose values are not good."""
+    return [k for k in KEYS if k in terminal and not _good(k, terminal[k])]
+
+
+def clean(data):
+    """The settings with only the known keys whose values are good: {'terminal': {...}}."""
+    term = data.get('terminal') if isinstance(data, dict) else None
+    if not isinstance(term, dict):
+        return {'terminal': {}}
+    return {'terminal': {k: _value(k, term[k]) for k in KEYS if k in term and _good(k, term[k])}}
+
+
+def read(path):
+    """The settings kept in the file, cleaned; none ({'terminal': {}}) when it is missing or cannot be read."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {'terminal': {}}
+    return clean(data)
+
+
+def write(path, data):
+    """Writes the settings, cleaned, in one step (a temporary file renamed over the old one). Returns them."""
+    s = clean(data)
+    atomic_write(path, json.dumps(s, indent=1) + '\n')
+    return s
+
+
+def font_css(name):
+    """The terminal's fontFamily for a family of the panel: the family, then the system's monospace font."""
+    return name if name == 'monospace' else '"%s", monospace' % name
+
+
+def ttyd_options(s):
+    """The ttyd client options of the kept look, for a ttyd that starts now: the theme as its colours."""
+    term = s['terminal']
+    opts = {}
+    if 'theme' in term:
+        opts['theme'] = themes()[1][term['theme']]
+    if 'fontFamily' in term:
+        opts['fontFamily'] = font_css(term['fontFamily'])
+    for key in ('fontSize', 'lineHeight'):
+        if key in term:
+            opts[key] = term[key]
+    return opts
+
+
+class Cached:
+    """The settings of one file, read again only when the file changed (the server reads them on every poll)."""
+
+    def __init__(self, path):
+        self.path = path
+        self._sig = None
+        self._value = None
+
+    def get(self):
+        sig = file_sig(self.path)
+        if sig != self._sig or self._value is None:
+            self._value, self._sig = read(self.path), sig
+        return self._value

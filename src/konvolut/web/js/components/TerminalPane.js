@@ -10,6 +10,11 @@
 // keys.js catches them on the page, the script added to the terminal page (ttyd_page.js) inside a frame, which
 // tells the page by a message. The tabs never take the keyboard themselves (see switchTab and pickTab).
 //
+// The terminals' look (settings.js): every frame is sent it when it changes, and a frame again whenever its
+// terminal says it has connected ({konvolut: 'terminal-ready'}, after ttyd has set its own start options), so a
+// frame made, loaded again or reconnected ends with the owner's look. The pane under the frames takes the theme's
+// background (--term-bg, style.css).
+//
 // The keyboard: the page can focus a frame but not the terminal inside it, and the browser takes the
 // focus away from that terminal whenever the keyboard leaves its frame. A terminal page takes the
 // keyboard by itself when it connects, so a frame the keyboard has to go into is loaded again (tmux keeps
@@ -29,6 +34,7 @@
 import { html, useEffect, useLayoutEffect } from '../lib.js';
 import { store, setState } from '../store.js';
 import { focusTopic } from '../api.js';
+import { currentLook, closeSettings } from '../settings.js';
 import { colorClass } from './MapCanvas.js';
 
 // the key of the hidden side keeps its old name, so a choice saved before the button was renamed still holds
@@ -55,7 +61,8 @@ function save(key, value) {
 }
 
 // the element of the page that takes the keyboard when no other one has it: the map, or the card while the
-// card takes the map's place (a hidden map cannot take it)
+// card takes the map's place (a hidden map cannot take it; neither can the map or the card while the settings
+// panel takes their place: whatever focuses them closes the panel first)
 function stage() { return document.getElementById(store.cardFull ? 'card' : 'stage'); }
 
 export function embedded() { return store.embedded; }
@@ -132,6 +139,7 @@ export function focusMap() {
   if (!store.embedded || !msgRef.current) return;
   wait = null;
   showFrames();
+  closeSettings(false);
   if (store.sideHidden) setSideHidden(false);
   const s = stage();
   if (s) { outside = s; s.focus({ preventScroll: true }); }
@@ -317,11 +325,41 @@ function pickTab(id) {
   if (!(keyboardInTerminal() && document.activeElement === frames.get(id))) focusTerminal();
 }
 
-// a tab chord typed in a terminal frame (ttyd_page.js): taken only from the frame that shows, in the shapes it
-// sends, and not while the new-topic form is open (the form is modal)
+/* ---------- the terminals' look ---------- */
+
+function frameOrigin() {
+  return location.protocol + '//' + location.hostname + ':' + store.live.term.port;
+}
+
+function sendLook(f, look) {
+  // a frame whose page is still loading has another origin for a moment: the browser drops the message, and
+  // the frame asks once its terminal has connected
+  if (look && f.contentWindow) f.contentWindow.postMessage({ konvolut: 'terminal-options', options: look }, frameOrigin());
+}
+
+export function lookToFrames(look) {
+  if (store.embedded && store.live) frames.forEach(function (f) { sendLook(f, look); });
+}
+
+function frameOf(win) {
+  let found = null;
+  frames.forEach(function (f) { if (f.contentWindow === win) found = f; });
+  return found;
+}
+
+// A message of a terminal frame (ttyd_page.js), taken only from one of the frames, in the shapes they send. Its
+// terminal has connected: it is sent the look. A tab chord: taken only from the frame that shows, and not while
+// the new-topic form is open (the form is modal).
 function onMessage(e) {
-  const d = e.data, f = wait ? null : frames.get(store.cur);
-  if (!f || e.source !== f.contentWindow || store.newOpen || !d || typeof d !== 'object' || d.konvolut !== 'tab') return;
+  const d = e.data;
+  if (!d || typeof d !== 'object') return;
+  if (d.konvolut === 'terminal-ready') {
+    const from = frameOf(e.source);
+    if (from) sendLook(from, currentLook());
+    return;
+  }
+  const f = wait ? null : frames.get(store.cur);
+  if (!f || e.source !== f.contentWindow || store.newOpen || d.konvolut !== 'tab') return;
   if (d.step === 1 || d.step === -1) switchTab({ step: d.step });
   else if (Number.isInteger(d.index) && d.index >= 1 && d.index <= 9) switchTab({ index: d.index });
 }

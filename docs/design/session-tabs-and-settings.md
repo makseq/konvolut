@@ -1,9 +1,11 @@
 # Session tabs above the terminal, and the settings panel
 
-- **Status:** the session tabs are implemented; the settings panel is not built yet.
+- **Status:** implemented: the session tabs, and the settings panel with the terminal's look.
 - **Date:** 2026-11-30.
 - **Commits** (made on the branch `canvas-round3`): "Tabs of the open sessions above the terminal, switched
-  with Ctrl+Tab and Ctrl+Alt+digit" (the tabs, the server's order of open sessions, this record).
+  with Ctrl+Tab and Ctrl+Alt+digit" (the tabs, the server's order of open sessions, this record); "A gear in
+  the header opens the settings: the terminal's colour theme, font, size and line height" (the panel, the
+  settings file, the terminal page's part, the second half of this record).
 - **Code:** `src/konvolut/terminal.py` (`TmuxTerminal.tabs`: the order of the sessions),
   `src/konvolut/server.py` (`open` and `open_in_order` in the state answer), `src/konvolut/ttyd_page.js` (the
   tab keys typed in a terminal), `src/konvolut/web/js/components/TerminalPane.js` (the bar, a press on a tab,
@@ -12,6 +14,14 @@
   tmux), `tests/test_server.py` (the state answer). The page was checked with scripted headless Chromium on a
   throwaway copy of a map, outside the test suite. User-facing description: the README, "The map window with
   the terminal" and the keys paragraph.
+- **Code of the settings panel:** `src/konvolut/settings.py` (the file, its checks, the options a ttyd started
+  now gets), `src/konvolut/web/terminal-themes.json` (the palettes), `src/konvolut/server.py` (`settings` in
+  the state answer, `POST /api/settings`), `src/konvolut/desktop.py` (`ttyd_argv`), `src/konvolut/config.py`
+  (`settings_path`, `$KONVOLUT_SETTINGS`), `src/konvolut/ttyd_page.js` (the look in a running terminal),
+  `src/konvolut/web/js/settings.js`, `js/look.js`, `js/components/SettingsPanel.js`, and small parts of
+  `Header.js`, `App.js`, `TerminalPane.js`, `keys.js`, `api.js` and `style.css`. Tests: `tests/test_settings.py`
+  (with `tests/js/look_test.mjs` and `tests/js/ttyd_page_test.mjs`, run by node). User-facing description: the
+  README, "Settings" under "The map window with the terminal", and "Configuration".
 
 ## Problem
 
@@ -41,8 +51,8 @@ the pane's line of text now sit in a box under the bar. The bar is `--bar-h` hig
 included), the same custom property as the header's, so the two bars' top and bottom edges line up across the
 window and the divider between them is not shifted.
 
-**The look follows the page's scheme, not the terminal's.** The pane under the bar stays dark in both schemes,
-but the bar is the left half of the window's top row, next to the header: it takes the header's surface and
+**The look follows the page's scheme, not the terminal's.** The pane under the bar keeps the terminal's own
+colours in both schemes (dark unless a light theme is chosen in the settings panel, below), but the bar is the left half of the window's top row, next to the header: it takes the header's surface and
 rule colours (light or dark with the page), the topic's colour as a small dot, its short name in the
 secondary ink, and the current topic's name in full ink with a 2 px underline in the accent colour. Plain
 words, no boxes, no close buttons. All tabs have the same weight, so switching does not shift them. Tabs that
@@ -102,9 +112,110 @@ switches; messages of another shape, from a hidden frame or from the page itself
 match the header's at 0 and 40 px at several divider positions, in the light and the dark scheme; the kitty
 layout draws no bar and leaves the keys alone.
 
+# The settings panel
+
+## Problem
+
+The owner asked for a gear in the header for Konvolut's own settings: pressed, the map and the card slide away
+to the left and a tidy settings panel slides in in their place; pressed again, they come back. Its first
+content: the terminal's colour theme and fonts. Until then the terminal's look was fixed by ttyd's own theme
+and by `terminal_options` in each map's `config.json`, read only when the terminal started.
+
+## Decisions and reasons
+
+**One file for all maps.** The look of the terminal is a matter of taste, not of a project, so it is kept once
+for the computer: `settings.json` in the folder of all maps (`~/.local/share/konvolut`), or the file
+`$KONVOLUT_SETTINGS` names (the tests and throwaway servers set it, so they never touch the real one). Its
+content is `{"terminal": {"theme", "fontFamily", "fontSize", "lineHeight"}}`, every key optional. Reading
+drops unknown keys and bad values (a theme that does not exist, a size outside 11 to 24, a line height outside
+1.0 to 1.6, a family name with anything but letters, digits, spaces, dots, dashes and underscores). Every map
+server reads it again when it changed and gives it to its page in the state answer, with the defaults (what
+the map's own `terminal_options` and ttyd's theme give), so a change made in one map window reaches the other
+maps' windows with their next poll. `POST /api/settings` takes the whole `terminal` object, refuses a bad value
+and writes the file in one step (a temporary file renamed over it).
+
+**The page sends a theme's name, never its colours.** The palettes are kept once, in
+`web/terminal-themes.json`, which the page fetches and the server reads for a ttyd it starts (`ttyd_argv`
+gives the kept look as ttyd's client options, the theme as JSON, over `terminal_options`). The presets: ttyd's
+own theme (the look the terminal had, copied from ttyd 1.7.7's source), Solarized Dark and Solarized Light
+(the light one), Dracula, Nord and Gruvbox Dark, each with the published values of its source, named in the
+file; all under the MIT licence. A cursor colour a source does not name is the text colour.
+
+**The real terminal is the preview.** Every change is sent at once to every terminal frame, those under the
+current one too, as a message (`{konvolut: 'terminal-options', options}`) to the frame's origin. The script
+added to ttyd's page takes it only from the map page and only with known keys and good values, sets them on
+the terminal and fits it again after a font change, and paints the few pixels round the terminal's grid with
+the theme's background; the pane under the frames takes it too. ttyd sets its own start options every time
+its socket connects (a frame made, loaded again whenever the keyboard has to go into it, or reconnected), so
+the script watches ttyd's socket for the message that carries them and then tells the map page
+(`{konvolut: 'terminal-ready'}`), which answers with the latest look. A terminal opened later, after a reload
+of the page or after a reconnection, so always ends with the owner's choice; until the map is restarted, ttyd
+still starts each terminal with the look it was started with, which shows for a few hundredths of a second.
+
+**Saves one at a time, the page's edit wins.** A save on its way holds back newer edits; when it is answered,
+only the latest one is sent. The page counts its edits and the answers of its saves: a poll answer sent
+before the latest of them (it may have read the file before the save) or while a save is on its way never
+replaces what the page shows. Between two map windows the last save wins.
+
+**The map stays where it is.** The panel shares the map's and the card's place; they slide out by a
+transform and stay drawn at their size, so the map is not laid out anew, and are out of reach (`inert`,
+hidden from screen readers) while the panel shows; the panel is out of reach while hidden. The slide takes
+0.2 s, none with reduced motion. Opening puts the keyboard on the panel's first control (the chosen theme),
+closing gives it back to where it was. Every way that gives the keyboard to the map (Ctrl+Alt+Space in the
+terminal) closes the panel first. The map's keys do nothing meanwhile, except N (a new topic) and M (hide
+Konvolut); "Hide map" is kept as it was when the panel closes, and Konvolut hidden while the panel shows
+comes back with it.
+
+**Only with the terminal in the window.** The panel's only settings are those of that terminal, so neither the
+gear nor the panel is drawn with the kitty terminal, nor with a map server older than the page (no settings in
+its state answer).
+
+**Fonts that are there.** A list of common monospace families is offered, each written in its own face, and
+only those the browser has: each is measured on a canvas against the system's monospace font and against a
+serif font (a family that is missing falls back and changes neither width). The system's monospace is
+always listed. The font marked when none is kept is the first family of the default list the browser has.
+
+## Rejected options
+
+- "Match the page" (a theme that follows the page's light or dark scheme): not asked for this round.
+- The look given to a frame in its address (ttyd reads options from the address too): ttyd reads numbers from
+  it as whole numbers, so a line height of 1.2 would arrive as 1, and the address would change with every
+  edit.
+- A setting per map: the look is the owner's, not a project's.
+- The palettes copied into the Python code: two copies would drift apart.
+
+## What review changed
+
+The plan review (Codex) made the readiness message come after ttyd has set its own start options and on every
+connection, with the page sending the look again each time (instead of once when a frame loads); made saves
+go one at a time with the local edit counter; made the map and the card stay mounted but out of reach while
+the panel shows, with every way to the map closing the panel first; replaced a font check the browser answers
+for any name with the measurement; and dropped "Match the page".
+
+## How it was checked
+
+On a throwaway copy of a map with four open sessions (their programs printing the 16 colours and a few lines
+of text): the gear opens and closes the panel with the slide; Dracula, Solarized Light, Nord, Gruvbox Dark and
+Solarized Dark, a font, the sizes 13 and 18 and a line height of 1.3 change the terminal at once, and the
+hidden terminals too (switching tabs shows them changed); after a reload of the page the look stays (ttyd's
+start look shows for less than a tenth of a second); after a restart of the map server and ttyd, ttyd starts
+with the kept look; a session opened after a change has it; a terminal whose connection was closed and opened
+again keeps it; two and three quick size clicks, each save held back for 0.4 s, end with the last one in the
+file, the middle one never sent; a poll answer held back for 1.5 s does not undo an edit; another window's save
+reaches the page and its terminals within a second; "Reset to defaults" brings back ttyd's look and the map's
+font and size; Ctrl+Alt+Space in a terminal with the panel open shows the map with the keyboard on it; Esc
+closes and gives the keyboard back to the gear; with "Hide map" the card still takes the whole height after
+the panel closes, and Konvolut hidden (M) while the panel shows comes back with the panel; Tab never reaches the map or the card while the panel shows, nor the panel while it is
+hidden; light and dark page; a side 600 px wide; a state answer without settings draws no gear and logs no
+error; the kitty layout draws neither. The node tests check the script of the terminal page in a stand-in page
+and the order of the saves.
+
 ## Open items
 
 - Ctrl+Tab in the map's app window is believed to reach the page (Chromium reserves no keys in app windows);
   synthesised key events cannot show that, so it is for the owner to try on the live map.
-- The settings panel (the gear in the header) is the next step of the same round and is described here once
-  it is built.
+- Until a map is restarted after a change of the look, each terminal shows ttyd's start look for a moment when
+  it is loaded, together with ttyd's size note (columns x rows) when the font differs. A restart of the map
+  (its server and ttyd) makes the kept look ttyd's start look.
+- A theme's colours that its source sets equal to the background (Gruvbox's and Solarized's black, Solarized
+  Light's white) do not show on it; that is the palette as published.

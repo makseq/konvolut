@@ -16,6 +16,13 @@
 //    or {konvolut: 'tab', index: n}, and the terminal gets nothing of them (xterm.js would send a Tab for
 //    Ctrl+Tab and a back-tab for Ctrl+Shift+Tab). keys.js on the map page knows the same keys. Only in a
 //    frame: a terminal page opened by itself has no map page to tell.
+//  - the terminal's look, chosen in the map page's settings panel: the page sends it as {konvolut:
+//    'terminal-options', options: {theme, fontFamily, fontSize, lineHeight}}, taken only from the map page (the
+//    parent window) and only with known keys and good values (lookOptions); the terminal is fitted again after a
+//    font change, as ttyd fits it, and the page round the terminal takes the theme's background. ttyd sets its
+//    own start options (the look the server started it with) every time its socket connects, after a reload of
+//    the frame and after a reconnection alike: right after that this page says {konvolut: 'terminal-ready'} to
+//    the map page, which answers with the latest look, so the owner's choice is always the last word.
 //  - xterm.js's scrollbar is hidden: tmux owns the history (it runs on the alternate screen, the wheel
 //    scrolls tmux's copy mode), so that bar never moves. The client option scrollback is 0 (config.py,
 //    TERMINAL_OPTIONS), and with it the fit addon gives the bar's width back to the text. ttyd fits the
@@ -33,6 +40,13 @@
                    'CapsLock', 'NumLock', 'ScrollLock', 'Symbol', 'SymbolLock'];
   var tries = 0;
   var framed = window.parent !== window;
+  // the theme's keys as xterm.js names them; a colour is #rgb, #rrggbb or #rrggbbaa
+  var THEME_KEYS = ['foreground', 'background', 'cursor', 'cursorAccent', 'selectionBackground',
+    'selectionForeground', 'selectionInactiveBackground', 'black', 'red', 'green', 'yellow', 'blue', 'magenta',
+    'cyan', 'white', 'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta',
+    'brightCyan', 'brightWhite'];
+  var COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+  var FAMILY = /^[A-Za-z0-9 ,"'._-]{1,200}$/;
 
   // the message of a tab key for the map page, or null for every other key
   function tabMove(e) {
@@ -42,6 +56,72 @@
       return { konvolut: 'tab', index: Number(e.code.slice(5)) };
     }
     return null;
+  }
+
+  // the options of a look message that this page takes: a theme with at least its background and text colours
+  // (other keys and colours that are not one are left out), a font family list of plain names, a size and a line
+  // height in bounds xterm.js accepts (wider than the panel's, so a default from config.json passes). null: none
+  function lookOptions(o) {
+    if (!o || typeof o !== 'object') return null;
+    var out = {}, any = false;
+    if (o.theme && typeof o.theme === 'object') {
+      var theme = {};
+      THEME_KEYS.forEach(function (k) {
+        if (typeof o.theme[k] === 'string' && COLOR.test(o.theme[k])) theme[k] = o.theme[k];
+      });
+      if (theme.background && theme.foreground) { out.theme = theme; any = true; }
+    }
+    if (typeof o.fontFamily === 'string' && FAMILY.test(o.fontFamily)) { out.fontFamily = o.fontFamily; any = true; }
+    if (typeof o.fontSize === 'number' && o.fontSize >= 6 && o.fontSize <= 48) { out.fontSize = o.fontSize; any = true; }
+    if (typeof o.lineHeight === 'number' && o.lineHeight >= 1 && o.lineHeight <= 2) {
+      out.lineHeight = o.lineHeight;
+      any = true;
+    }
+    return any ? out : null;
+  }
+
+  function applyLook(term, o) {
+    var fit = false;
+    Object.keys(o).forEach(function (k) {
+      if (k === 'theme') {
+        term.options.theme = o.theme;
+        // the few pixels round the terminal's grid are this page's own: the theme's background there too
+        document.documentElement.style.background = document.body.style.background = o.theme.background;
+      } else if (term.options[k] !== o[k]) {
+        term.options[k] = o[k];
+        fit = true;
+      }
+    });
+    if (fit) window.dispatchEvent(new Event('resize'));   // ttyd fits the terminal on the window's resize
+  }
+
+  function onLook(e) {
+    var d = e.data, term = window.term;
+    if (e.source !== window.parent || !d || typeof d !== 'object' || d.konvolut !== 'terminal-options') return;
+    var o = lookOptions(d.options);
+    if (o && term && term.options) applyLook(term, o);
+  }
+
+  function ready() { window.parent.postMessage({ konvolut: 'terminal-ready' }, '*'); }
+
+  // ttyd's socket: a message of its kind "2" carries ttyd's start options, which ttyd sets as it receives it,
+  // on every connection. This listener comes before ttyd's own (it is added as the socket is made), so the page
+  // is told once ttyd's listener has run. ttyd makes its first socket after it has fetched its token, well after
+  // this script has run.
+  function watchSockets() {
+    var Native = window.WebSocket;
+    if (typeof Native !== 'function') return;
+    function Watched(url, protocols) {
+      var ws = protocols === undefined ? new Native(url) : new Native(url, protocols);
+      ws.addEventListener('message', function (e) {
+        var d = e.data;
+        if (d instanceof ArrayBuffer && d.byteLength && new Uint8Array(d)[0] === 0x32) setTimeout(ready, 0);
+      });
+      return ws;
+    }
+    Watched.prototype = Native.prototype;
+    ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'].forEach(function (k) { Watched[k] = Native[k]; });
+    window.WebSocket = Watched;
   }
 
   function wait() {
@@ -135,5 +215,9 @@
     });
   }
 
+  if (framed) {
+    window.addEventListener('message', onLook);
+    watchSockets();
+  }
   wait();
 })();

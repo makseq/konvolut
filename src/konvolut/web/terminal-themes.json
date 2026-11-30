@@ -1,0 +1,84 @@
+{
+ "about": "The colour themes of the terminal in the map window, offered in the page's settings panel. The one source of their colours: the page reads this file, and so does the map server for the theme a newly started ttyd gets (settings.py). Each theme gives the terminal's background, text and cursor and the 16 ANSI colours (the 8 normal ones, then the 8 bright ones) as its source publishes them; a theme whose source names no cursor colour uses its text colour, and selectionBackground is given only where the source names one. 'dark' says whether the background is dark. All sources are under the MIT licence.",
+ "default": "ttyd",
+ "themes": [
+  {
+   "id": "ttyd",
+   "name": "ttyd",
+   "dark": true,
+   "source": "https://github.com/tsl0922/ttyd/blob/1.7.7/html/src/components/app.tsx",
+   "colors": {
+    "background": "#2b2b2b", "foreground": "#d2d2d2", "cursor": "#adadad",
+    "black": "#000000", "red": "#d81e00", "green": "#5ea702", "yellow": "#cfae00",
+    "blue": "#427ab3", "magenta": "#89658e", "cyan": "#00a7aa", "white": "#dbded8",
+    "brightBlack": "#686a66", "brightRed": "#f54235", "brightGreen": "#99e343", "brightYellow": "#fdeb61",
+    "brightBlue": "#84b0d8", "brightMagenta": "#bc94b7", "brightCyan": "#37e6e8", "brightWhite": "#f1f1f0"
+   }
+  },
+  {
+   "id": "solarized-dark",
+   "name": "Solarized Dark",
+   "dark": true,
+   "source": "https://github.com/altercation/solarized (README, the table of values and terminal colours; xresources/solarized)",
+   "colors": {
+    "background": "#002b36", "foreground": "#839496", "cursor": "#93a1a1",
+    "black": "#073642", "red": "#dc322f", "green": "#859900", "yellow": "#b58900",
+    "blue": "#268bd2", "magenta": "#d33682", "cyan": "#2aa198", "white": "#eee8d5",
+    "brightBlack": "#002b36", "brightRed": "#cb4b16", "brightGreen": "#586e75", "brightYellow": "#657b83",
+    "brightBlue": "#839496", "brightMagenta": "#6c71c4", "brightCyan": "#93a1a1", "brightWhite": "#fdf6e3"
+   }
+  },
+  {
+   "id": "solarized-light",
+   "name": "Solarized Light",
+   "dark": false,
+   "source": "https://github.com/altercation/solarized (README, the table of values and terminal colours: the same 16 colours as the dark one, base3 behind base00; iterm2-colors-solarized/Solarized Light.itermcolors for the cursor and the selection)",
+   "colors": {
+    "background": "#fdf6e3", "foreground": "#657b83", "cursor": "#657b83", "selectionBackground": "#eee8d5",
+    "black": "#073642", "red": "#dc322f", "green": "#859900", "yellow": "#b58900",
+    "blue": "#268bd2", "magenta": "#d33682", "cyan": "#2aa198", "white": "#eee8d5",
+    "brightBlack": "#002b36", "brightRed": "#cb4b16", "brightGreen": "#586e75", "brightYellow": "#657b83",
+    "brightBlue": "#839496", "brightMagenta": "#6c71c4", "brightCyan": "#93a1a1", "brightWhite": "#fdf6e3"
+   }
+  },
+  {
+   "id": "dracula",
+   "name": "Dracula",
+   "dark": true,
+   "source": "https://draculatheme.com/spec (Dracula Classic: the colour palette and the ANSI colour palette)",
+   "colors": {
+    "background": "#282a36", "foreground": "#f8f8f2", "cursor": "#f8f8f2", "selectionBackground": "#44475a",
+    "black": "#21222c", "red": "#ff5555", "green": "#50fa7b", "yellow": "#f1fa8c",
+    "blue": "#bd93f9", "magenta": "#ff79c6", "cyan": "#8be9fd", "white": "#f8f8f2",
+    "brightBlack": "#6272a4", "brightRed": "#ff6e6e", "brightGreen": "#69ff94", "brightYellow": "#ffffa5",
+    "brightBlue": "#d6acff", "brightMagenta": "#ff92df", "brightCyan": "#a4ffff", "brightWhite": "#ffffff"
+   }
+  },
+  {
+   "id": "nord",
+   "name": "Nord",
+   "dark": true,
+   "source": "https://github.com/nordtheme/xresources/blob/develop/src/nord",
+   "colors": {
+    "background": "#2e3440", "foreground": "#d8dee9", "cursor": "#d8dee9",
+    "black": "#3b4252", "red": "#bf616a", "green": "#a3be8c", "yellow": "#ebcb8b",
+    "blue": "#81a1c1", "magenta": "#b48ead", "cyan": "#88c0d0", "white": "#e5e9f0",
+    "brightBlack": "#4c566a", "brightRed": "#bf616a", "brightGreen": "#a3be8c", "brightYellow": "#ebcb8b",
+    "brightBlue": "#81a1c1", "brightMagenta": "#b48ead", "brightCyan": "#8fbcbb", "brightWhite": "#eceff4"
+   }
+  },
+  {
+   "id": "gruvbox-dark",
+   "name": "Gruvbox Dark",
+   "dark": true,
+   "source": "https://github.com/morhetz/gruvbox/blob/master/colors/gruvbox.vim (the terminal colours of the dark mode, medium contrast)",
+   "colors": {
+    "background": "#282828", "foreground": "#ebdbb2", "cursor": "#ebdbb2",
+    "black": "#282828", "red": "#cc241d", "green": "#98971a", "yellow": "#d79921",
+    "blue": "#458588", "magenta": "#b16286", "cyan": "#689d6a", "white": "#a89984",
+    "brightBlack": "#928374", "brightRed": "#fb4934", "brightGreen": "#b8bb26", "brightYellow": "#fabd2f",
+    "brightBlue": "#83a598", "brightMagenta": "#d3869b", "brightCyan": "#8ec07c", "brightWhite": "#ebdbb2"
+   }
+  }
+ ]
+}

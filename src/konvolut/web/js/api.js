@@ -15,6 +15,8 @@
 //    current topic changes, the map is rebuilt, the topic's card file changed, after every move or focus
 //    answer and after link changes
 //  - a request of the terminal (Ctrl+Alt+N, Ctrl+Alt+Space) is handled once per number
+//  - the settings of a poll answer replace the page's only when no edit of the settings panel and no answer of
+//    its save came after the poll was sent, and no save is on its way (settings.js)
 import { store, setState } from './store.js';
 import { R_K, MIN_MSGS } from './constants.js';
 import { askView } from './view.js';
@@ -22,6 +24,7 @@ import { toast } from './components/Toast.js';
 import { rememberFocus } from './components/Card.js';
 import { openNew } from './components/NewTopicDialog.js';
 import { focusMap } from './components/TerminalPane.js';
+import { settingsMark, settingsFromServer } from './settings.js';
 
 const NO_SERVER = 'The map server is not responding';
 let queue = Promise.resolve();
@@ -165,7 +168,7 @@ function handleUi(ui) {
   }
 }
 
-function apply(st) {
+function apply(st, mark) {
   // While a point is dragged, the live numbers are still applied (work, questions, replies, debts, open
   // sessions, the card's version): a drag whose button release never reached the page would otherwise keep
   // every mark as it was at the press. The map version stays as it was, so the drawn topics are not rebuilt
@@ -206,13 +209,15 @@ function apply(st) {
   if (rebuilt || curChanged) askView(!rebuilt, curChanged, rebuilt);
   const t = byId[st.current];
   if (t && (oldServer ? rebuilt : (rebuilt || curChanged || cardOutdated(t)))) loadCard();
+  settingsFromServer(st.settings, mark);
   handleUi(st.ui);
 }
 
 export function poll(force) {
   if (store.pending && !force) return;
+  const mark = settingsMark();
   fetch('/api/state', { cache: 'no-store' })
     .then(function (r) { return r.json(); })
-    .then(function (st) { if (!store.pending || force) apply(st); })
+    .then(function (st) { if (!store.pending || force) apply(st, mark); })
     .catch(function () { setState({ serverDown: true }); });
 }

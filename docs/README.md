@@ -51,7 +51,8 @@ python3 -m pytest -q tests/test_repo_hygiene.py
 - [design/terminal-selection.md](design/terminal-selection.md): mouse selection, the "Text copied" note,
   Shift+Enter and typing in the embedded terminal (tmux bindings, the script added to ttyd's page).
 - [design/session-tabs-and-settings.md](design/session-tabs-and-settings.md): the tabs of the open sessions
-  above the terminal (their order, Ctrl+Tab and Ctrl+Alt+digit from the map and from the terminal).
-  Later: the settings panel.
+  above the terminal (their order, Ctrl+Tab and Ctrl+Alt+digit from the map and from the terminal), and the
+  settings panel behind the gear in the header (the terminal's colour theme, font, size and line height, kept
+  for all maps and sent to the running terminals).
 - [research/deepseek-as-model.md](research/deepseek-as-model.md): DeepSeek as the model behind topic
   sessions; evaluated 2026-11-29, recommendation: do not switch.

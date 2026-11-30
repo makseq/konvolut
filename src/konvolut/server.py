@@ -11,7 +11,8 @@ GET  /api/state           the map, live numbers per topic (also: is its agent wo
                           its kind; for the embedded terminal also the port of ttyd and the access token of
                           its frames). "open" lists the topics with an open session in the terminal's order,
                           for tmux the order the sessions were opened in, and "open_in_order" says so (an
-                          older server sorted them by name)
+                          older server sorted them by name). "settings": the settings all maps share (the
+                          terminal's look: settings.py), as kept, with the defaults of what is not kept
 GET  /api/card?id=        the card of one topic, with "new" marks
 GET  /api/history?id=     imported past messages and the topic's own session
 POST /api/focus           {id, source}            make a topic current (start its session if needed)
@@ -29,6 +30,8 @@ POST /api/note/read       {id, key}
 POST /api/note/debt       {id, key}
 POST /api/ui              {action}                ask the page to open the new-topic form ("new_topic")
                                                   or to give the keyboard to the map ("focus_map")
+POST /api/settings        {terminal}              keep the terminal's look for all maps (settings.py): the
+                                                  whole object, unknown keys dropped, a bad value refused
 GET  /, /<file>           the files of the web folder
 """
 import datetime
@@ -40,7 +43,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import cards, claude, context, sessions
+from . import cards, claude, context, sessions, settings
 from .errors import KonvolutError
 from .history import TopicHistory
 from .launcher import Launcher
@@ -87,6 +90,7 @@ class App:
                              lambda tid: context.activity_time(inst, tid, 'stop'))
         self.launcher = Launcher(inst, self.map, self.terminal, lambda t: claude.topic_command(inst, t),
                                  self.visits.commit)
+        self.settings = settings.Cached(inst.settings_path)
 
     def start(self, launcher_thread=True):
         """The default topic becomes current; topics never seen before are seen as they are now."""
@@ -240,6 +244,7 @@ class App:
                     'open_in_order': True,
                     'terminal': tabs is not None, 'launching': L.launching, 'queue': list(L.queue),
                     'sessions': len(open_ids), 'notice': L.current_notice(tabs), 'term': self.term_view(),
+                    'settings': self.settings_view(),
                     'ui': {'n': L.ui['n'], 'action': L.ui['action'], 'age': time.time() - L.ui['at']}}
 
     def term_view(self):
@@ -247,6 +252,14 @@ class App:
             return {'kind': 'kitty'}
         # the token is read each time: `konvolut start` writes a new one whenever it starts ttyd
         return {'kind': 'embedded', 'port': self.inst.terminal_port, 'token': read_token(self.inst.token_path)}
+
+    def settings_view(self):
+        """The settings as kept, and what the page shows and the terminal gets for what is not kept: the options
+        ttyd starts with without them (config.json's terminal_options over TERMINAL_OPTIONS) and ttyd's theme."""
+        opts = self.inst.terminal_options
+        return dict(self.settings.get(), defaults={
+            'theme': settings.themes()[0], 'fontFamily': opts.get('fontFamily'), 'fontSize': opts.get('fontSize'),
+            'lineHeight': opts.get('lineHeight', 1)})
 
     def history_view(self, tid):
         past, labels = self.history.archive()
@@ -357,6 +370,17 @@ class App:
         self.visits.owner_change([tid], fn)
         return {'ok': True, 'card': self.card_view(tid)}
 
+    def api_settings(self, data):
+        term = data.get('terminal')
+        if not isinstance(term, dict):
+            raise KonvolutError('The settings of the terminal are needed: {"terminal": {...}}.')
+        bad = settings.bad_keys(term)
+        if bad:
+            raise KonvolutError('Not a value the terminal can take: %s.' % ', '.join(bad))
+        settings.write(self.inst.settings_path, {'terminal': term})
+        log('settings: %s' % json.dumps(self.settings.get()['terminal'], sort_keys=True))
+        return {'ok': True, 'settings': self.settings_view()}
+
     def api_ui(self, data):
         if data.get('action') not in ('new_topic', 'focus_map'):
             raise KonvolutError('Unknown action.')
@@ -383,6 +407,8 @@ class App:
             return self.api_card_change(path, data)
         if path == '/api/ui':
             return self.api_ui(data)
+        if path == '/api/settings':
+            return self.api_settings(data)
         return None
 
 
