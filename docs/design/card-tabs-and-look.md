@@ -292,9 +292,12 @@ other topic T get one line. A single link has one arrowhead. A pair (each looks 
 continuous line with an arrowhead at each end; it changes colour and stroke at its middle: the half that ends
 at T is "the hub looks at T" (accent, that link's stroke), the half that ends at the hub is "T looks at the
 hub" (grey, that link's stroke). The split lies in the middle of the segment that holds the line's midpoint,
-so no corner lies at it, and at least 12 from either end. A pair whose line is shorter than 24 (two
-arrowheads and a little) is drawn as "the hub looks at T" alone. The tooltip of a pair names both directions;
-the legend shows a sample.
+so no corner lies at it, and at least 12 from either end. Where that place lies in another topic's label or
+closer than 12 to another dot's circle, a change of colour there would read as a link of that topic, so the
+split moves along the line to the nearest place that is clear of them and 6 or more from a corner; a pair line
+with no such place costs the search as much as a corner in a label (below). A pair whose line is shorter than
+24 (two arrowheads and a little) is drawn as "the hub looks at T" alone. The tooltip of a pair names both
+directions; the legend shows a sample.
 
 **Sides and ports.** A line leaves the side of the hub its dominant axis points to (left or right when T is
 further away across than up or down, else top or bottom) and meets T in the middle of T's side. The lines of
@@ -313,30 +316,57 @@ arrowhead lies on the run and points at its dot. A T near the hub's diagonal lea
 hub's axis. An elbow may also leave the hub by the side its smaller axis points to, from a port 10 beyond that
 side's own ports towards T (at most r + 6 from the axis). A dot in the way of every bend (straight between the
 hub and T, say) gets a *detour*: a bend that steps aside 20 to 80 beyond both ends' places across, runs past
-the dot and steps back (two more corners). A straight line from the hub's centre to T's is the last resort,
-where nothing else fits or every other shape runs over a dot or another line. Corners are rounded with a
-radius of 6, at most a third of either part. There is no steeper middle part any more.
+the dot and steps back (two more corners). A *straight line* runs from the hub's centre to T's. Within 5
+degrees of a run or a diagonal it is the calmest shape of all: one line where the others need two or four
+corners. Further off it is the fallback where every other shape would run over a dot, along another line or
+through a label: an odd slope is ugly but true. Corners are rounded with a radius of 6, at most a third of
+either part. There is no steeper middle part any more.
 
 **Choosing the shapes.** A small deterministic search: each line gets candidates (its bends every 8 of q, its
-elbows every 8 of their diagonal, a few detours, the straight line) and each candidate a cost: 1000 for every
-crossing with another line outside the hub's halo, 600 for every other dot whose circle (r + 5) it passes
-through (a line over a dot reads as a link to it, so this costs more than any shape), 100 for every other label
-box it crosses (the same box as `layout.py`, without the empty tag line), 50 when it runs along another line
-closer than 5 for more than 10, and what its shape costs: 0.5 for every unit away from the preferred q or
-diagonal, 30 for an elbow, 120 for a detour, 150 for a straight line. The search starts twice: from the lines
-placed one by one, the ones with the fewest candidates first, each taking its cheapest candidate against those
-placed before it; and from every line straight (straight lines never cross each other). Each time every line is
-then placed again against all the others, twice, and the cheaper result is kept. A line that still costs more
-than 60 is then moved together with each other line, all pairs of their candidates, since one line alone cannot
-leave a place where each blocks the other's better way. The same map gives the same lines. The result is
-remembered while the current topic, its links and the dots' places, sizes and labels stay the same, so the
-render each poll causes every second does not route again; with 14 neighbours (22 links) the routing takes
-about 10 ms.
+elbows every 8 of their diagonal, a few detours, the straight line) and each candidate a cost. A label right
+under a dot names that dot just as the dot does, so the costs are ordered by how badly a line would mislead:
 
-On the owner's two maps (25 topics with links) the search left no crossings and no line over another dot; 11
-of 76 lines stayed straight and 14 crossed a label, against 25 and 20 with bends alone. A crowded corner
-(five dots in two rows below the current topic, each with its label) still gets two straight lines: every
-45-degree way to them runs over a dot or another line.
+- 2000 for every crossing with another line outside the hub's halo, and for lying on another line (closer
+  than 1.5 for more than 10), since the two then read as one; 2000 for every other dot whose circle (r + 5) it
+  passes, since it then reads as a link to that dot;
+- 600 for every other topic it would read as a link of without touching its dot: a corner inside that
+  topic's label box (the same box as `layout.py`, without the empty tag line) or closer than 12 to its circle,
+  more than 20 of the line inside the label (it strikes the text through), or a pair's colour change that
+  finds no clear place (above);
+- 250 for every other label box it crosses at all, more than any two shapes differ;
+- 100 when it runs along another line, within 6 degrees of parallel, closer than 8 for more than 10, so that
+  at a glance one seems to go where the other goes; not counted for two lines routed from the ports of one
+  side on their first runs, which lie at their ports' spacing by design (a straight line has no port: it
+  counts);
+- last, what its shape costs: 1 for every corner, 0.5 for every unit away from the preferred q or diagonal, 30
+  for an elbow, 120 for a detour, and for a straight line by how far its slope lies from the nearest multiple
+  of 45 degrees: a tenth per degree up to 5 degrees (less than one corner, so it beats a bend with short runs,
+  an elbow or a detour, and only an exact run or diagonal costs nothing), then rising steeply, with the square
+  root of the excess, so that 6 degrees already costs more than a clean elbow, up to 150 more at 22.5
+  degrees.
+
+The search starts twice: from the lines placed one by one, the ones with the fewest candidates first, each
+taking its cheapest candidate against those placed before it; and from every line straight (straight lines
+never cross each other). Each time every line is then placed again against all the others, twice, and the
+cheaper result is kept. A line that still costs more than 60 is then moved together with each other line that
+is in the way of one of its cheaper candidates, all pairs of their candidates, since one line alone cannot
+leave a place where each blocks the other's better way (the lines in the way of none are left out: on a
+crowded hub they took most of the time and seldom changed a line). The same map gives the same lines. The
+result is remembered while the current topic, its links and the dots' places, sizes and labels stay the same,
+so the render each poll causes every second does not route again. On the owner's two maps the routing takes at
+most about 4 ms per current topic; fourteen neighbours on a ring (19 links) take about 8 ms, twenty two-way
+neighbours 24 to 56 ms.
+
+On the owner's two maps (25 topics with links, 76 lines) an offline measurement of every topic as the current
+one, against the previous costs: no crossings and no line over another dot, before and after; no corner in
+another topic's label and no colour change in it (2 and 1 before); no corner within 12 of another dot's circle
+(8 before); no two lines along each other closer than 8 (4 before, one of them two diagonals 5.4 apart past an
+arrowhead); 13 lines cross another label (14 before) and 8 strike its text through (9 before). 33 lines are
+straight (13 before): every line whose own slope is within 5 degrees of a run or a diagonal and whose straight
+line touches nothing is now drawn straight (12 were not), and 13 straight lines are more than 5 degrees off
+(7 before; 4 of them lie at 5.0 degrees, 9 are the fallback where every 45-degree way would mislead). The lines
+that still strike a label's text all lie in one crowded corner of one map, where a label touches the circle of
+the dot below it, so every line into that dot from above runs through the label.
 
 **Ends.** A line out of the hub starts at the edge of its halo (r + 13), which hides what lies under it; a
 line out of T starts 3 beyond T's circle. An arrowhead at T has its tip 6 beyond T's circle; one at the hub
@@ -350,13 +380,17 @@ halo nothing is left and the link is not drawn (it is still listed in Settings).
 **What is and is not guaranteed.** Every part of a routed line is horizontal, vertical or at 45 degrees,
 every arrowhead points at its dot, and the node test's scenes (four neighbours of which two must go
 straight; two neighbours at the same height; fourteen neighbours on a ring; a short pair; three neighbours
-whose preferred shapes cross) come out without crossings. Nothing more: a map can be arranged so that a
-crossing, a line over a dot or a line through a label remains, for example a dot right behind another on the
-same straight line from the hub. Lines keep 5 off a dot's circle, which does not cover its marks: a line may
-pass close to an open-debts badge. On random scenes of 4 to 11 neighbours, drawing straight lines from the
-hub's centre instead of from their ports (as the plan first had it) cut the crossings from 106 to 29 in about
-1100 maps. On the owner's crowded map the current topic with 12 links went from 1 crossing and 64 units of
-lines of different topics within 4 of each other to none of either.
+whose preferred shapes cross; a pair whose elbow would turn under a third dot, in its label; neighbours on and
+4 degrees off the hub's diagonal, drawn straight; two neighbours whose diagonals could lie 5 apart) come out
+without crossings, and the last three without the defect they stand for. Nothing more: a map can be arranged
+so that a crossing, a line over a dot or a line through a label remains, for example a dot right behind
+another on the same straight line from the hub, or a label that touches the circle of the dot below it. Two
+straight lines into the hub a few degrees more than 6 apart are not counted as running along each other, so
+their arrowheads may end close together at the hub. Lines keep 5 off a dot's circle, which does not cover its
+marks: a line may pass close to an open-debts badge. On random scenes of 4 to 11 neighbours, drawing straight
+lines from the hub's centre instead of from their ports (as the plan first had it) cut the crossings from 106
+to 29 in about 1100 maps. On the owner's crowded map the current topic with 12 links went from 1 crossing and
+64 units of lines of different topics within 4 of each other to none of either.
 
 ### A colour of its own for a topic
 

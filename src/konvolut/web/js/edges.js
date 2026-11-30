@@ -16,8 +16,9 @@
 //     side's others towards T (the other way, otherWay());
 //   a detour is a bend that steps aside to a middle run at c, beyond both o and b, and back, round a dot that
 //     lies in the way of every bend (two more corners);
-//   a straight line runs from the hub's centre to T's: the last resort, where nothing else fits or every other
-//     shape runs over a dot or another line.
+//   a straight line runs from the hub's centre to T's. Within SLOPE_FREE degrees of a run or a diagonal it is the
+//     calmest shape of all; further off it is the fallback where every other shape would run over a dot, along
+//     another line or through a label, since an odd slope is ugly but true.
 // A run that ends in an arrowhead keeps ARROW_L beyond the stop, so the arrowhead lies on the run and points at
 // its dot.
 //
@@ -27,18 +28,20 @@
 // the side's axis keeps a place among them, so they do not lie on it where they leave the hub.
 //
 // The search. Each line gets candidates (the bends' q every STEP over its range, the elbows' d likewise, a few
-// detours, the straight line), and each candidate a cost: COST.cross for every crossing with another line,
-// COST.dot for every other dot whose circle (r + DOT_CLEAR) it passes through, COST.label for every other label it
-// crosses, COST.parallel when it lies along another line closer than PARALLEL_GAP for more than PARALLEL_RUN, and
-// what its shape costs: COST.shift for every unit away from the preferred q or d, COST.elbow, COST.detour or
-// COST.straight. A line over a dot costs more than any shape, since it reads as a link to that dot. The search
-// starts twice, from the lines placed one by one, those with the fewest candidates first, each taking its cheapest
-// candidate against the lines placed so far, and from every line straight (straight lines never cross each other);
-// each time every line is placed again against all the others, PASSES - 1 more times, and the cheaper result is
-// kept. Then a line that
-// still costs more than UNHAPPY is moved together with each other line, all pairs of their candidates, since one
-// line alone cannot leave a place where each blocks the other's better way. The same map always gives the same
-// lines; nothing is guaranteed: a map can be arranged so that a crossing or a line over a dot remains.
+// detours, the straight line), and each candidate a cost. What would make the picture lie costs most: COST.cross
+// for every crossing with another line, and for lying on one; COST.dot for every other dot whose circle
+// (r + DOT_CLEAR) it passes; COST.mislead for every other label it would read as a link of (mapCost()), since a
+// label right under a dot names that dot just as the dot does. Then come COST.label for every other label it
+// crosses at all, COST.parallel when it runs along another line closer than PARALLEL_GAP for more than
+// PARALLEL_RUN, and last what its shape costs: COST.corner for every corner, COST.shift for every unit away from
+// the preferred q or d, COST.elbow or COST.detour, or for a straight line its slope's cost (straightCost()). The
+// search starts twice: from the lines placed one by one, those with the fewest candidates first, each taking its
+// cheapest candidate against the lines placed so far, and from every line straight (straight lines never cross
+// each other). Each time every line is then placed again against all the others, PASSES - 1 more times, and the
+// cheaper result is kept. Then a line that still costs more than UNHAPPY is moved together with each other line
+// that blocks one of its cheaper candidates, all pairs of their candidates, since one line alone cannot leave a
+// place where each blocks the other's better way. The same map always gives the same lines. Nothing is
+// guaranteed: a map can be arranged so that a crossing, a line over a dot or a line through a label remains.
 
 export const ARROW_L = 10, ARROW_SINK = 6;   // the arrowhead's length; the line ends ARROW_SINK before its tip
 const HALO = 13;            // a line out of the hub starts at the edge of its halo, which hides what lies under it
@@ -48,10 +51,18 @@ const DOT_STOP = 6;         // an arrow into T stops this far beyond T's circle
 const LINE_OFF = 3;         // a line out of T starts this far beyond T's circle
 const SIDE_ROOM = 6, SPREAD = 10;
 const STEP = 8, MAX_CANDIDATES = 40, PASSES = 3;
-const COST = { cross: 1000, dot: 600, label: 100, parallel: 50, shift: 0.5, elbow: 30, detour: 120, straight: 150 };
-const DOT_CLEAR = 5, PARALLEL_GAP = 5, PARALLEL_RUN = 10;
+const COST = { cross: 2000, dot: 2000, mislead: 600, label: 250, parallel: 100,
+  corner: 1, shift: 0.5, elbow: 30, detour: 120, straight: 150 };
+const DOT_CLEAR = 5;        // a line keeps this far from another dot's circle
+const NEAR_DOT = 12;        // a corner or a colour change keeps this far from it
+const LABEL_RUN = 20;       // a line inside another label for longer than this strikes its text through
+const PARALLEL_GAP = 8, PARALLEL_RUN = 10;    // closer and longer than this, two lines run along each other,
+const PARALLEL_SIN = Math.sin(6 * Math.PI / 180);   // within 6 degrees of parallel (a straight line may be off),
+const ON_LINE = 1.5;                          // and closer than this they lie on each other
+const SLOPE_FREE = 5;       // a straight line within this many degrees of a multiple of 45 reads as a run or diagonal
+const SPLIT_CORNER = 6;     // a pair's colour change keeps this far from a corner (the corner's rounding)
 const DETOURS = [20, 40, 60, 80];   // how far a detour's middle run lies beyond o and b
-const UNHAPPY = 60;                 // a line that costs more is moved together with each other line
+const UNHAPPY = 60;                 // a line that costs more is moved together with the lines in its way
 const EPS = 1e-9;
 
 /* ---------- small helpers on points [x, y] ---------- */
@@ -179,40 +190,72 @@ function part(pts, look, mode) {
   return { look: look, mode: mode, pts: pts, tip: tip };
 }
 
-// The two halves of a pair's line (hub end first): split at the middle of the segment that holds the line's
-// midpoint, so no corner lies at the split, yet ARROW_L + 2 from either end, so each half holds its arrowhead.
-// Each half runs from the split to its own tip.
-function halves(line, n) {
-  const total = lengthOf(line);
-  let s = 0, at = total / 2;
+// Where along the polyline its colour may not change: the stretches inside another label or within NEAR_DOT of
+// another dot's circle (the change would read as a link of that topic) and SPLIT_CORNER either side of a corner,
+// as [from, to] in units along it
+function splitBans(line, obstacles) {
+  const bans = [];
+  let s = 0;
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i], b = line[i + 1], l = dist(a, b);
+    if (i) bans.push([s - SPLIT_CORNER, s + SPLIT_CORNER]);
+    obstacles.forEach(function (o) {
+      const r = roots(a, b, [o.x, o.y], o.r + NEAR_DOT), c = clipBox(a, b, o.box);
+      if (r && r[1] > 0 && r[0] < 1) bans.push([s + l * Math.max(0, r[0]), s + l * Math.min(1, r[1])]);
+      if (c) bans.push([s + l * c[0], s + l * c[1]]);
+    });
+    s += l;
+  }
+  return bans;
+}
+
+// The two halves of a pair's line (hub end first), each from the split to its own tip, and whether the split is
+// clean. The split lies in the middle of the segment that holds the line's midpoint, so no corner lies at it, yet
+// ARROW_L + 2 from either end, so each half holds its arrowhead; where that place is banned (splitBans()), at the
+// nearest place along the line that is not. With none, it stays in the middle and is not clean.
+function halves(line, n, obstacles) {
+  const total = lengthOf(line), lo = ARROW_L + 2, hi = total - ARROW_L - 2, bans = splitBans(line, obstacles);
+  let s = 0, at = total / 2, best = null;
   for (let i = 0; i < line.length - 1; i++) {
     const l = dist(line[i], line[i + 1]);
     if (s + l >= total / 2) { at = s + l / 2; break; }
     s += l;
   }
-  at = Math.min(Math.max(at, ARROW_L + 2), total - ARROW_L - 2);
-  const p = placeAt(line, at), mid = pointAt(line, p);
+  at = Math.min(Math.max(at, lo), hi);
+  // the nearest free place is the middle itself or lies a unit beyond the end of a ban, clearly outside it
+  const free = function (v) {
+    return v >= lo - EPS && v <= hi + EPS && bans.every(function (b) { return v <= b[0] + EPS || v >= b[1] - EPS; });
+  };
+  const tries = [at];
+  bans.forEach(function (b) { tries.push(b[0] - 1, b[1] + 1); });
+  tries.forEach(function (v) { if (free(v) && (best === null || Math.abs(v - at) < Math.abs(best - at) - EPS)) best = v; });
+  const p = placeAt(line, best === null ? at : best), mid = pointAt(line, p);
   const toT = dedupe([mid].concat(line.slice(p.i + 1)));
   const toHub = dedupe([mid].concat(line.slice(0, p.i + 1).reverse()));
-  return [part(toT, 'out', n.out), part(toHub, 'in', n.in)];
+  return { parts: [part(toT, 'out', n.out), part(toHub, 'in', n.in)], clean: best !== null };
 }
 
 // What is drawn of the polyline pts (from the hub to T) of the line l leaving the hub by the way w (its frame f
-// and stop R): {line, parts}, where line is everything drawn as one polyline from the hub's end to T's (the search
-// measures it) and parts are the drawn pieces; null when nothing is left. A pair's line runs from arrow stop to
-// arrow stop; when it is too short for two arrowheads, only "the hub looks at T" is drawn, as a single link.
-function drawn(pts, l, hub, w) {
+// and stop R): {line, parts, clean}, where line is everything drawn as one polyline from the hub's end to T's (the
+// search measures it), parts are the drawn pieces and clean says whether a pair's colour change found a place
+// clear of the obstacles (the other dots and labels, halves()); null when nothing is left. A pair's line runs from
+// arrow stop to arrow stop; when it is too short for two arrowheads, only "the hub looks at T" is drawn, as a
+// single link.
+function drawn(pts, l, hub, w, obstacles) {
   const n = l.n;
   if (n.out && n.in) {
     const line = cutLine(pts, hub, w.R, w.f.below, n, n.r + DOT_STOP);
-    if (line && lengthOf(line) >= 2 * ARROW_L + 4) return { line: line, parts: halves(line, n) };
+    if (line && lengthOf(line) >= 2 * ARROW_L + 4) {
+      const h = halves(line, n, obstacles);
+      return { line: line, parts: h.parts, clean: h.clean };
+    }
   }
   if (n.out) {
     const line = cutLine(pts, hub, hub.r + HALO, false, n, n.r + DOT_STOP);
-    return line && { line: line, parts: [part(line, 'out', n.out)] };
+    return line && { line: line, parts: [part(line, 'out', n.out)], clean: true };
   }
   const line = cutLine(pts, hub, w.R, w.f.below, n, n.r + LINE_OFF);
-  return line && { line: line, parts: [part(line.slice().reverse(), 'in', n.in)] };
+  return line && { line: line, parts: [part(line.slice().reverse(), 'in', n.in)], clean: true };
 }
 
 /* ---------- the shape of a line ---------- */
@@ -335,15 +378,31 @@ function crossing(a, b, c, d) {
   return t > EPS && t <= 1 && u > EPS && u <= 1 ? [a[0] + rx * t, a[1] + ry * t] : null;
 }
 
-// Segments ab and cd run parallel, closer than PARALLEL_GAP, side by side for more than PARALLEL_RUN
-function alongside(a, b, c, d) {
+// Segments ab and cd run (nearly) parallel, closer than gap, side by side for more than PARALLEL_RUN. Nearly: a
+// straight line may be a few degrees off.
+function alongside(a, b, c, d, gap) {
   const l = dist(a, b), m = dist(c, d);
   if (l < EPS || m < EPS) return false;
   const ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l;
-  if (Math.abs(ux * (d[1] - c[1]) - uy * (d[0] - c[0])) / m > 1e-6) return false;
-  if (Math.abs((c[0] - a[0]) * uy - (c[1] - a[1]) * ux) >= PARALLEL_GAP) return false;
-  const s = (c[0] - a[0]) * ux + (c[1] - a[1]) * uy, e = (d[0] - a[0]) * ux + (d[1] - a[1]) * uy;
-  return Math.min(l, Math.max(s, e)) - Math.max(0, Math.min(s, e)) > PARALLEL_RUN;
+  if (Math.abs(ux * (d[1] - c[1]) - uy * (d[0] - c[0])) / m > PARALLEL_SIN) return false;
+  // where cd lies along ab (s) and beside it (h), at its two ends; between them h changes evenly
+  const s0 = (c[0] - a[0]) * ux + (c[1] - a[1]) * uy, s1 = (d[0] - a[0]) * ux + (d[1] - a[1]) * uy;
+  const h0 = (c[0] - a[0]) * uy - (c[1] - a[1]) * ux, h1 = (d[0] - a[0]) * uy - (d[1] - a[1]) * ux;
+  let from = Math.max(0, Math.min(s0, s1)), to = Math.min(l, Math.max(s0, s1));
+  if (Math.abs(h1 - h0) > EPS) {
+    const k = (h1 - h0) / (s1 - s0), e0 = s0 + (-gap - h0) / k, e1 = s0 + (gap - h0) / k;
+    from = Math.max(from, Math.min(e0, e1));
+    to = Math.min(to, Math.max(e0, e1));
+  } else if (Math.abs(h0) >= gap) return false;
+  return to - from > PARALLEL_RUN;
+}
+
+// The first runs of two lines that leave the hub by the same side lie side by side at their ports' spacing by
+// design (setPorts()): that is not lying along each other
+function sameSide(p, q) {
+  const u = [p[1][0] - p[0][0], p[1][1] - p[0][1]], v = [q[1][0] - q[0][0], q[1][1] - q[0][1]];
+  const sign = function (x) { return x > EPS ? 1 : x < -EPS ? -1 : 0; };
+  return (!sign(u[0]) || !sign(u[1])) && sign(u[0]) === sign(v[0]) && sign(u[1]) === sign(v[1]);
 }
 
 // How close segment ab comes to the point c
@@ -353,45 +412,71 @@ function segDist(a, b, c) {
   return Math.hypot(a[0] + dx * t - c[0], a[1] + dy * t - c[1]);
 }
 
-// Segment ab meets the box [x0, y0, x1, y1] (Liang-Barsky clipping)
-function hitsBox(a, b, box) {
+// The fractions [t0, t1] of segment ab that lie in the box [x0, y0, x1, y1] (Liang-Barsky clipping); null: none
+function clipBox(a, b, box) {
   const dx = b[0] - a[0], dy = b[1] - a[1];
   const p = [-dx, dx, -dy, dy], q = [a[0] - box[0], box[2] - a[0], a[1] - box[1], box[3] - a[1]];
   let t0 = 0, t1 = 1;
   for (let i = 0; i < 4; i++) {
-    if (!p[i]) { if (q[i] < 0) return false; continue; }
+    if (!p[i]) { if (q[i] < 0) return null; continue; }
     const r = q[i] / p[i];
-    if (p[i] < 0) { if (r > t1) return false; t0 = Math.max(t0, r); } else { if (r < t0) return false; t1 = Math.min(t1, r); }
+    if (p[i] < 0) { if (r > t1) return null; t0 = Math.max(t0, r); } else { if (r < t0) return null; t1 = Math.min(t1, r); }
   }
-  return true;
+  return [t0, t1];
 }
 
-function anySegment(pts, test) {
-  for (let i = 1; i < pts.length; i++) if (test(pts[i - 1], pts[i])) return true;
-  return false;
-}
+function inBox(p, box) { return p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3]; }
 
-// What a candidate costs against the map, whatever the other lines do: the other dots and labels it runs over
-function mapCost(line, obstacles) {
-  let cost = 0;
+// What a candidate (its drawn geo) costs against the map, whatever the other lines do. Running over another dot,
+// closer than DOT_CLEAR to its circle, reads as a link to it: COST.dot. A label right under a dot names that dot
+// just as the dot does, so a corner in another label or within NEAR_DOT of its dot's circle, a run of more than
+// LABEL_RUN through its text, or a pair's colour change that finds no place clear of them (halves()) reads as a
+// link of that topic: COST.mislead. Merely crossing a label costs COST.label, more than any two shapes differ.
+function mapCost(geo, obstacles) {
+  const line = geo.line, turns = line.slice(1, -1);
+  let cost = geo.clean ? 0 : COST.mislead;
   obstacles.forEach(function (o) {
-    if (anySegment(line, function (a, b) { return segDist(a, b, [o.x, o.y]) < o.r + DOT_CLEAR; })) cost += COST.dot;
-    if (anySegment(line, function (a, b) { return hitsBox(a, b, o.box); })) cost += COST.label;
+    let over = false, hit = false, inside = 0;
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1], b = line[i], c = clipBox(a, b, o.box);
+      over = over || segDist(a, b, [o.x, o.y]) < o.r + DOT_CLEAR;
+      if (c) { hit = true; inside += (c[1] - c[0]) * dist(a, b); }
+    }
+    const near = turns.some(function (p) { return inBox(p, o.box) || dist(p, [o.x, o.y]) < o.r + NEAR_DOT; });
+    if (over) cost += COST.dot;
+    if (near || inside > LABEL_RUN) cost += COST.mislead;
+    if (hit) cost += COST.label;
   });
   return cost;
 }
 
-// What two drawn lines cost each other: their crossings outside the hub's halo, and lying along each other
-function pairCost(p, q, hub) {
-  let cost = 0, along = false;
+// What two candidates (of different lines) cost each other: every crossing outside the hub's halo; lying on each
+// other (closer than ON_LINE), as much, since the two then read as one; else running along each other closer than
+// PARALLEL_GAP, where at a glance one seems to go where the other goes, except two lines routed from the ports of
+// one side on their first runs
+function pairCost(c, d, hub) {
+  const p = c.geo.line, q = d.geo.line, ports = c.kind !== 'straight' && d.kind !== 'straight' && sameSide(p, q);
+  let cost = 0, along = false, on = false;
   for (let i = 1; i < p.length; i++) {
     for (let j = 1; j < q.length; j++) {
-      const x = crossing(p[i - 1], p[i], q[j - 1], q[j]);
+      const a = p[i - 1], b = p[i], e = q[j - 1], f = q[j], x = crossing(a, b, e, f);
       if (x && dist(x, [hub.x, hub.y]) >= hub.r + HALO) cost += COST.cross;
-      along = along || alongside(p[i - 1], p[i], q[j - 1], q[j]);
+      if (!on && alongside(a, b, e, f, PARALLEL_GAP)) {
+        on = alongside(a, b, e, f, ON_LINE);
+        along = along || !(i === 1 && j === 1 && ports);
+      }
     }
   }
-  return cost + (along ? COST.parallel : 0);
+  return cost + (on ? COST.cross : along ? COST.parallel : 0);
+}
+
+// What a straight line to T (frame f) costs by how far its slope lies from the nearest multiple of 45 degrees:
+// a tenth per degree, so within SLOPE_FREE degrees, where it reads as a run or a diagonal, less than one corner
+// (an exact run or diagonal costs nothing); beyond that it rises steeply, so a degree more already costs more
+// than a clean elbow, and then ever more slowly, to COST.straight more at 22.5 degrees, the furthest it can be
+function straightCost(f) {
+  const deg = Math.atan2(Math.abs(f.b), f.L) * 180 / Math.PI, off = Math.min(deg, 45 - deg);
+  return off / 10 + COST.straight * Math.sqrt(Math.max(0, (off - SLOPE_FREE) / (22.5 - SLOPE_FREE)));
 }
 
 /* ---------- the search ---------- */
@@ -406,7 +491,7 @@ function spread(lo, hi, pref) {
 // The candidates of the line l, each {kind, v, geo, base}: geo is what is drawn (drawn()), base its cost against
 // the map and the cost of its shape. The straight line comes first.
 function candidatesOf(l, hub, obstacles) {
-  const main = { f: l.f, o: l.o, R: l.R }, cs = [{ kind: 'straight', v: null, way: main, own: COST.straight }];
+  const main = { f: l.f, o: l.o, R: l.R }, cs = [{ kind: 'straight', v: null, way: main, own: straightCost(l.f) }];
   if (l.hi >= l.lo) {
     const pref = Math.min(Math.max(l.qmax / 2, l.lo), l.hi);
     spread(l.lo, l.hi, pref).forEach(function (q) { cs.push({ kind: 'bend', v: q, way: main, own: COST.shift * Math.abs(q - pref) }); });
@@ -427,8 +512,10 @@ function candidatesOf(l, hub, obstacles) {
   });
   const out = [];
   cs.forEach(function (c) {
-    const geo = drawn(shapeOf(l, hub, c), l, hub, c.way);
-    if (geo) out.push({ kind: c.kind, v: c.v, geo: geo, base: mapCost(geo.line, obstacles) + c.own });
+    const geo = drawn(shapeOf(l, hub, c), l, hub, c.way, obstacles);
+    if (!geo) return;
+    const turns = geo.line.length - 2;   // cutLine() leaves only real corners between the ends
+    out.push({ kind: c.kind, v: c.v, geo: geo, base: mapCost(geo, obstacles) + COST.corner * turns + c.own });
   });
   return out;
 }
@@ -436,7 +523,7 @@ function candidatesOf(l, hub, obstacles) {
 // What the candidate c of the line l costs against the map and the picks of the lines ls, other than l and skip
 function costOf(l, c, ls, hub, skip) {
   let cost = c.base;
-  ls.forEach(function (o) { if (o !== l && o !== skip && o.pick) cost += pairCost(c.geo.line, o.pick.geo.line, hub); });
+  ls.forEach(function (o) { if (o !== l && o !== skip && o.pick) cost += pairCost(c, o.pick, hub); });
   return cost;
 }
 
@@ -464,26 +551,31 @@ function settle(order, hub, straight) {
   let total = 0;
   order.forEach(function (l, i) {
     total += l.pick.base;
-    for (let j = i + 1; j < order.length; j++) total += pairCost(l.pick.geo.line, order[j].pick.geo.line, hub);
+    for (let j = i + 1; j < order.length; j++) total += pairCost(l.pick, order[j].pick, hub);
   });
   return total;
 }
 
-// Each line that costs more than UNHAPPY is moved together with each other line: the cheapest pair of their
-// candidates against the picks of the rest (sums that cannot beat the present pair skip the pair's own cost)
+// Each line that costs more than UNHAPPY is moved together with each other line that is in the way of one of its
+// cheaper candidates (which alone costs less than the line now does, and that line's pick costs it something):
+// the cheapest pair of their candidates against the picks of the rest (sums that cannot beat the present pair
+// skip the pair's own cost). The lines in the way of none are left out: moving them along seldom helps, and on a
+// crowded hub it takes most of the time.
 function pairMoves(ls, hub) {
   ls.forEach(function (a) {
-    if (costOf(a, a.pick, ls, hub, null) <= UNHAPPY) return;
+    const now = costOf(a, a.pick, ls, hub, null);
+    if (now <= UNHAPPY) return;
+    const better = a.cands.filter(function (c) { return c.base < now - EPS; });
     ls.forEach(function (b) {
-      if (b === a) return;
+      if (b === a || !better.some(function (c) { return pairCost(c, b.pick, hub) > 0; })) return;
       const ca = a.cands.map(function (c) { return costOf(a, c, ls, hub, b); });
       const cb = b.cands.map(function (c) { return costOf(b, c, ls, hub, a); });
-      let best = ca[a.cands.indexOf(a.pick)] + cb[b.cands.indexOf(b.pick)] + pairCost(a.pick.geo.line, b.pick.geo.line, hub);
+      let best = ca[a.cands.indexOf(a.pick)] + cb[b.cands.indexOf(b.pick)] + pairCost(a.pick, b.pick, hub);
       let pa = a.pick, pb = b.pick;
       a.cands.forEach(function (x, i) {
         b.cands.forEach(function (y, j) {
           if (ca[i] + cb[j] >= best - EPS) return;
-          const cost = ca[i] + cb[j] + pairCost(x.geo.line, y.geo.line, hub);
+          const cost = ca[i] + cb[j] + pairCost(x, y, hub);
           if (cost < best - EPS) { best = cost; pa = x; pb = y; }
         });
       });

@@ -58,14 +58,51 @@ function crossings(sc) {
   return found;
 }
 
-// Two segments lie on each other: parallel, closer than 5, side by side for more than 1 unit
-function onEachOther(a, b, c, d) {
+// Two segments run side by side: parallel, closer than gap, along each other for more than run units
+function sideBySide(a, b, c, d, gap, run) {
   const l = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l;
   const m = Math.hypot(d[0] - c[0], d[1] - c[1]);
   if (Math.abs(ux * (d[1] - c[1]) - uy * (d[0] - c[0])) > 1e-6 * m) return false;
-  if (Math.abs((c[0] - a[0]) * uy - (c[1] - a[1]) * ux) >= 5) return false;
+  if (Math.abs((c[0] - a[0]) * uy - (c[1] - a[1]) * ux) >= gap) return false;
   const s = (c[0] - a[0]) * ux + (c[1] - a[1]) * uy, e = (d[0] - a[0]) * ux + (d[1] - a[1]) * uy;
-  return Math.min(l, Math.max(s, e)) - Math.max(0, Math.min(s, e)) > 1;
+  return Math.min(l, Math.max(s, e)) - Math.max(0, Math.min(s, e)) > run;
+}
+
+// Two segments lie on each other: closer than 5, side by side for more than 1 unit
+function onEachOther(a, b, c, d) { return sideBySide(a, b, c, d, 5, 1); }
+
+// The label box of a dot, the rule of layout.py shapes(): CHAR_W per letter of its longer line and 2 more on each
+// side, from its first baseline's tallest letters to 4 under its last line (the tag line under it left out)
+function labelBox(d) {
+  const half = Math.max.apply(null, d.lines.map(function (s) { return s.length; })) * K.charW / 2 + 2;
+  const base = d.y + d.r + K.labelY;
+  return [d.x - half, base - K.font * 0.8, d.x + half, base + (d.lines.length - 1) * K.lineH + 4];
+}
+
+function inBox(p, box) { return p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3]; }
+
+// How much of segment ab lies inside the box (Liang-Barsky clipping)
+function lengthInside(a, b, box) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], p = [-dx, dx, -dy, dy], q = [a[0] - box[0], box[2] - a[0], a[1] - box[1], box[3] - a[1]];
+  let t0 = 0, t1 = 1;
+  for (let i = 0; i < 4; i++) {
+    if (!p[i]) { if (q[i] < 0) return 0; continue; }
+    if (p[i] < 0) t0 = Math.max(t0, q[i] / p[i]); else t1 = Math.min(t1, q[i] / p[i]);
+  }
+  return t1 > t0 ? (t1 - t0) * Math.hypot(dx, dy) : 0;
+}
+
+// The points where a route's drawn parts turn
+function turns(rt) {
+  const out = [];
+  rt.parts.forEach(function (p) {
+    const pts = p.pts.concat([p.tip]);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = pts[i - 1], c = pts[i], b = pts[i + 1];
+      if (Math.abs((c[0] - a[0]) * (b[1] - c[1]) - (c[1] - a[1]) * (b[0] - c[0])) > 1e-6) out.push(c);
+    }
+  });
+  return out;
 }
 
 const near = function (a, b) { return Math.abs(a - b) < 0.01; };
@@ -206,12 +243,50 @@ if (behind.routes[1]) {
   });
 }
 
-// (g) neighbours near the hub's diagonal, where a bend has no room: elbows, at 0, 45 or 90 degrees, not straight
-const diag = route(hub2, [dot('n1', 169, 132), dot('n2', 172, 195, SMALL, 'x'), dot('n3', -150, -180)]);
+// (g) neighbours 7 to 8 degrees off the hub's diagonal, where a bend has no room: elbows, at 0, 45 or 90 degrees,
+// not straight
+const diag = route(hub2, [dot('n1', 169, 132), dot('n2', 160, 210, SMALL, 'x'), dot('n3', -150, -190)]);
 checkRoutes('(g)', diag);
 diag.routes.forEach(function (rt, i) {
   check(!rt || rt.kind === 'elbow', '(g) ' + diag.nbrs[i].id + ': a ' + (rt && rt.kind) + ', not an elbow');
 });
+
+// (h) a pair whose elbow would run under a third dot, through its label: a label right under a dot names that dot
+// as the dot does, so the pair's line has no corner and no change of colour in that label and does not run along
+// its text
+const archive = Object.assign(dot('x', 120, -22, SMALL), { lines: ['Archive', 'old notes'], in: null });
+const below3 = Object.assign(dot('t', 170, 130, SMALL), { lines: ['A topic name', 'below it'] });
+const under = route(hub2, [below3, archive, dot('v', 100, 196, SMALL, 'Short'),
+  Object.assign(dot('z', 176, 252, SMALL, 'Another topic'), { in: null })]);
+checkRoutes('(h)', under);
+if (under.routes[0]) {
+  const box = labelBox(archive), rt = under.routes[0];
+  check(!turns(rt).some(function (p) { return inBox(p, box); }), '(h): the line to t turns in the label under x');
+  check(!(rt.parts.length === 2 && inBox(rt.parts[0].pts[0], box)), '(h): the line to t changes colour in the label under x');
+  const run = segments(rt).reduce(function (s, q) { return s + lengthInside(q[0], q[1], box); }, 0);
+  check(run <= 20, '(h): the line to t runs ' + run.toFixed(0) + ' along the text of the label under x');
+}
+
+// (i) a neighbour exactly on the hub's diagonal and one 4 degrees off it, with nothing in the way: one straight
+// line each, the calmest line there is
+const straight = route(hub, [dot('n1', 200, 200), dot('n2', -170, 196)]);
+checkRoutes('(i)', straight);
+straight.routes.forEach(function (rt, i) {
+  check(rt && rt.straight && rt.line.length === 2, '(i) ' + straight.nbrs[i].id + ': a ' + (rt && rt.kind) + ', not one straight line');
+});
+
+// (j) two neighbours below the hub whose lines' diagonals could lie 5 apart: no parts of the two lines run side by
+// side closer than 8 for more than 10 (their first runs out of the hub lie 10 apart, at their ports)
+const twoBelow = route(hub2, [Object.assign(dot('p1', 20, 170, SMALL), { lines: ['Some topic', 'lower'] }),
+  Object.assign(dot('p2', 40, 240, SMALL, 'Another topic'), { in: null })]);
+checkRoutes('(j)', twoBelow);
+if (twoBelow.routes[0] && twoBelow.routes[1]) {
+  segments(twoBelow.routes[0]).forEach(function (s) {
+    segments(twoBelow.routes[1]).forEach(function (q) {
+      check(!sideBySide(s[0], s[1], q[0], q[1], 8, 10), '(j): the two lines run side by side closer than 8');
+    });
+  });
+}
 
 // no line where T lies on the hub
 check(route(hub, [dot('n1', 0, 0)]).routes[0] === null, '(same place): a line where T lies on the hub');
