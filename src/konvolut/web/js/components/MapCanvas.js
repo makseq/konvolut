@@ -38,13 +38,17 @@ function wrapLabel(s) {          // the same rule as layout.py: long names with 
 // other way in one 45-degree diagonal and runs straight in; the two runs are equal, so the diagonal sits in the
 // middle. Without room for two runs of MIN_RUN and that diagonal, the runs keep MIN_RUN and the middle part takes
 // the slope it needs; without room even for that (dots very close), a straight line joins the two circles. The
-// line starts LINE_OFF outside its source; the arrow's tip stops 6 beyond an ordinary target and outside the halo
-// (r + 13) of the current topic, or under its label. Dots are not avoided: another dot may lie on the way.
+// line starts LINE_OFF outside an ordinary source and at the edge of the current topic's halo (r + 13), which hides
+// what lies under it; the arrow's tip stops 6 beyond an ordinary target and outside the halo of the current topic,
+// or under its label. A line beside the centre line starts and stops where it really meets those circles, so its
+// arrow's tip lies on them too. Dots are not avoided: another dot may lie on the way.
 // When two topics link to each other, both lines take one way, each PAIR to its own right: side by side, 2 * PAIR
 // apart, and they do not swap places when the current topic changes. Links that meet a dot at the same side (the
 // current topic often has several there) do not meet in one point: they lie SPREAD apart along that side (a pair
-// counts as one, 2 * PAIR wide), in the order of the dots at their other ends, so they do not cross at the dot, and
-// their arrowheads (8 wide) do not touch.
+// counts as one, 2 * PAIR wide), in the order of the dots at their other ends, so they do not cross at the dot. The
+// spread stays within the dot: its outermost lines lie at most the circle's radius from the centre line, the
+// selection ring's (r + 6) at the current topic. With more links than fit, the spacing and the pairs' width shrink
+// together, so every arrow still points at its dot; their arrowheads (8 wide) then overlap.
 const LINE_OFF = 3, MIN_RUN = 16, PAIR = 4, SPREAD = 10, CORNER_R = 6;
 // The arrowhead is ARROW_L long and 8 wide; the line ends ARROW_SINK before the tip, inside the arrowhead, so its
 // width never blunts the point, and the marker's reference point is that end (refX = ARROW_L - ARROW_SINK).
@@ -57,6 +61,16 @@ function stopAt(t, below) {
   return below ? t.r + LABEL_Y + (wrapLabel(t.label).length - 1) * LINE_H + 8 : t.r + 16;
 }
 
+// How far from a dot's centre a line out of it starts (see above)
+function startAt(s) {
+  return s.id === store.cur ? s.r + 13 : s.r + LINE_OFF;
+}
+
+// How far from the centre line the links at one side of a dot may lie
+function sideRoom(t) {
+  return t.id === store.cur ? t.r + 6 : t.r;
+}
+
 // "along" is the axis of the runs (x when the dots are further apart across), "side" the other one; g is the
 // direction along it from s to t
 function axes(s, t) {
@@ -64,22 +78,28 @@ function axes(s, t) {
   return { across: across, da: across ? dx : dy, db: across ? dy : dx, g: Math.sign(across ? dx : dy) };
 }
 
-// The way from s to t as points (the arrow's tip last), or null when there is no room for an arrow. os and ot
-// are the line's places along the sides of s and t where it meets them. The corners are measured from the arrow
-// stops of both dots, whichever way the line goes, so the two lines of a pair share them.
+// The way from s to t as points, from the level of s's centre to the level of t's, at the line's places os and ot
+// along their sides; its ends are cut back to the dots once a pair's line has moved to its side (edgePath). The
+// corners are measured from the arrow stops of both dots, whichever way the line goes, so the two lines of a pair
+// share them. null: one dot on the other.
 function edgeRoute(s, t, os, ot) {
   const x = axes(s, t), g = x.g, ms = stopAt(s, !x.across && g > 0), mt = stopAt(t, !x.across && g < 0);
-  if (!x.da && !x.db) return null;                          // one dot on the other
+  if (!x.da && !x.db) return null;
   const at = function (a, b) { return x.across ? [s.x + a, s.y + b] : [s.x + b, s.y + a]; };
   const room = Math.abs(x.da) - ms - mt, v = Math.abs(x.db + ot - os);   // along the runs, between the arrow stops
   const run = room - v >= 2 * MIN_RUN ? (room - v) / 2 : (room >= 2 * MIN_RUN ? MIN_RUN : 0);
-  if (run) {
-    return [at(g * (s.r + LINE_OFF), os), at(g * (ms + run), os), at(x.da - g * (mt + run), x.db + ot), at(x.da - g * mt, x.db + ot)];
-  }
+  if (run) return [at(0, os), at(g * (ms + run), os), at(x.da - g * (mt + run), x.db + ot), at(x.da, x.db + ot)];
   // straight, along the line between the two places (so both lines of a pair lie on it before they move apart)
-  const dist = Math.hypot(x.da, x.db + ot - os), ua = x.da / dist, ub = (x.db + ot - os) / dist;
-  if (!(dist - s.r - LINE_OFF - mt >= ARROW_L)) return null;   // the dots almost on each other: no room
-  return [at(ua * (s.r + LINE_OFF), os + ub * (s.r + LINE_OFF)), at(x.da - ua * mt, x.db + ot - ub * mt)];
+  return [at(0, os), at(x.da, x.db + ot)];
+}
+
+// Where the line from a towards b first meets the boundary round dot t: a circle of radius m or, flat, the level m
+// below its centre (under the current topic's label); null when it does not meet it ahead of a.
+function meet(a, b, t, m, flat) {
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l;
+  const wx = a[0] - t.x, wy = a[1] - t.y, p = wx * ux + wy * uy;
+  const k = flat ? (t.y + m - a[1]) / uy : -p - Math.sqrt(p * p - wx * wx - wy * wy + m * m);
+  return k >= 0 ? [a[0] + ux * k, a[1] + uy * k] : null;
 }
 
 // The same way moved d to its right; the corners move along so that every part stays parallel to its original.
@@ -95,13 +115,21 @@ function shiftRight(pts, d) {
   });
 }
 
-function edgePath(s, t, os, ot, pair) {
+// The drawn line of a link, or null; h: how far it lies to its own right, as one of a pair (0 for a link alone).
+function edgePath(s, t, os, ot, h) {
   let pts = edgeRoute(s, t, os, ot);
   if (!pts) return null;
   pts = pts.filter(function (p, i) { return !i || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 0.01; });
-  if (pair) pts = shiftRight(pts, PAIR);
-  const e = pts[pts.length - 1], f = pts[pts.length - 2], le = Math.hypot(e[0] - f[0], e[1] - f[1]);
-  pts[pts.length - 1] = [e[0] - (e[0] - f[0]) / le * ARROW_SINK, e[1] - (e[1] - f[1]) / le * ARROW_SINK];
+  if (h) pts = shiftRight(pts, h);
+  // Its ends are cut back to where it meets the dots: the start on the source's circle, the arrow's tip on the
+  // target's. Without room left between them for the arrowhead (the dots almost on each other), no line.
+  const x = axes(s, t), below = !x.across && x.g < 0, n = pts.length, a = pts[n - 2], b = pts[n - 1];
+  const start = meet(pts[1], pts[0], s, startAt(s)), tip = meet(a, b, t, stopAt(t, below), below && t.id === store.cur);
+  if (!start || !tip) return null;
+  pts[0] = start;
+  const f = pts[n - 2], le = Math.hypot(tip[0] - f[0], tip[1] - f[1]);
+  if (!(le >= ARROW_L) || (tip[0] - f[0]) * (b[0] - a[0]) + (tip[1] - f[1]) * (b[1] - a[1]) <= 0) return null;
+  pts[n - 1] = [tip[0] - (tip[0] - f[0]) / le * ARROW_SINK, tip[1] - (tip[1] - f[1]) / le * ARROW_SINK];
   const xy = function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); };
   let d = 'M' + xy(pts[0]);
   for (let i = 1; i < pts.length - 1; i++) {
@@ -121,25 +149,35 @@ function edgePath(s, t, os, ot, pair) {
 // The drawn links' paths, in their order (null: no room for the line). The links between the same two dots (one,
 // or a pair) take one place at each dot; the places at one side of a dot are spread over that side.
 function edgePaths(links, byId) {
-  const ways = Object.create(null), sides = Object.create(null);
+  const ways = Object.create(null), sides = Object.create(null), fit = Object.create(null);
   links.forEach(function (l) {
     const s = byId[l.from], t = byId[l.to], key = l.from < l.to ? l.from + ' ' + l.to : l.to + ' ' + l.from;
     if (ways[key]) { ways[key].n++; return; }
-    const x = axes(s, t), w = ways[key] = { n: 1, at: Object.create(null) };
+    const x = axes(s, t), w = ways[key] = { n: 1, at: Object.create(null), fit: 1 };
     [[s, t, x.g], [t, s, -x.g]].forEach(function (e) {
       const side = e[0].id + ' ' + (x.across ? 'x' : 'y') + e[2];
       (sides[side] = sides[side] || []).push({ w: w, dot: e[0].id, other: e[1], key: x.across ? e[1].y : e[1].x });
     });
   });
+  // How much a side's spread shrinks to stay within its dot (1: not at all). A pair's two lines are side by side
+  // all the way, so a pair takes the narrower width of its two ends.
+  Object.keys(sides).forEach(function (k) {
+    const list = sides[k];
+    let span = (list.length - 1) * SPREAD;
+    list.forEach(function (p) { span += (p.w.n - 1) * 2 * PAIR; });
+    fit[k] = span > 0 ? Math.min(1, 2 * sideRoom(byId[list[0].dot]) / span) : 1;
+    list.forEach(function (p) { p.w.fit = Math.min(p.w.fit, fit[k]); });
+  });
   Object.keys(sides).forEach(function (k) {
     const list = sides[k].sort(function (p, q) { return p.key - q.key || (p.other.id < q.other.id ? -1 : 1); });
-    let c = 0;                                 // from one end of the side: a pair is 2 * PAIR wide, then SPREAD
-    list.forEach(function (p) { p.w.at[p.dot] = c + (p.w.n - 1) * PAIR; c += (p.w.n - 1) * 2 * PAIR + SPREAD; });
-    list.forEach(function (p) { p.w.at[p.dot] -= (c - SPREAD) / 2; });
+    const gap = SPREAD * fit[k];
+    let c = 0;                    // from one end of the side: a pair is 2 * PAIR wide, then SPREAD, both shrunk to fit
+    list.forEach(function (p) { const h = (p.w.n - 1) * PAIR * p.w.fit; p.w.at[p.dot] = c + h; c += 2 * h + gap; });
+    list.forEach(function (p) { p.w.at[p.dot] -= (c - gap) / 2; });
   });
   return links.map(function (l) {
     const w = ways[l.from < l.to ? l.from + ' ' + l.to : l.to + ' ' + l.from];
-    return edgePath(byId[l.from], byId[l.to], w.at[l.from], w.at[l.to], w.n > 1);
+    return edgePath(byId[l.from], byId[l.to], w.at[l.from], w.at[l.to], w.n > 1 ? PAIR * w.fit : 0);
   });
 }
 
