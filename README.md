@@ -273,9 +273,10 @@ browser's own menu.
 
 Shift+Enter starts a new line in Claude Code's input, as in kitty: the terminal sends Ctrl+J for it,
 Claude Code's line break for any terminal (Alt+Enter works too); in a shell it acts like Enter. The note,
-Shift+Enter and the return to the end before typing come from a small script that `konvolut start` adds
-to ttyd's own page; if it cannot read that page, the terminal starts without them and `konvolut start`
-says so.
+Shift+Enter, the return to the end before typing and the hidden scrollbar of the terminal come from a
+small script that `konvolut start` adds to ttyd's own page; if it cannot read that page, the terminal
+starts without them (an empty scrollbar then shows at its right edge, partly under the last column) and
+`konvolut start` says so.
 
 **Access protection.** A terminal in a web page means: whoever can talk to ttyd and get a session
 can run commands as you. What protects it:
@@ -428,7 +429,8 @@ it in one step, so your edits and the sessions' edits do not overwrite each othe
 
 `terminal_options` are ttyd's client options (xterm.js options and a few of ttyd's own); the defaults
 are `{"fontSize": 15, "fontFamily": "JetBrains Mono, DejaVu Sans Mono, Menlo, Consolas, monospace",
-"disableLeaveAlert": true, "scrollback": 20000}`.
+"disableLeaveAlert": true, "scrollback": 0}`. The history of a session is tmux's (the mouse wheel
+scrolls it), so the terminal keeps none of its own and shows no scrollbar.
 
 Environment: `KONVOLUT_HOME`, `KONVOLUT_PORT`, `KONVOLUT_DWELL`, `KONVOLUT_TERMINAL`,
 `KONVOLUT_TERMINAL_PORT`, `KONVOLUT_SOCK` (kitty socket), `KONVOLUT_KEEP_WORKSPACE=1` (i3: stay on

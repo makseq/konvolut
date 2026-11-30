@@ -67,12 +67,15 @@ DEFAULTS = {
     'kitten': None,                  # path of kitten; default: found on PATH
 }
 TERMINALS = ('embedded', 'kitty')
-# options of the terminal in the page (xterm.js inside ttyd)
+# options of the terminal in the page (xterm.js inside ttyd). scrollback 0: tmux owns the history (the
+# terminal shows it on the alternate screen and the wheel scrolls tmux's copy mode), so xterm.js's own
+# scrollbar never moves; the page's script (ttyd_page.js) hides it, and with scrollback 0 the fit addon
+# gives its width back to the text.
 TERMINAL_OPTIONS = {
     'fontSize': 15,
     'fontFamily': 'JetBrains Mono, DejaVu Sans Mono, Menlo, Consolas, monospace',
     'disableLeaveAlert': True,
-    'scrollback': 20000,
+    'scrollback': 0,
 }
 
 REPO_EXECUTABLE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),

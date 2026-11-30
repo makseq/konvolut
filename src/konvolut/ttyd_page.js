@@ -1,6 +1,6 @@
 // Added to ttyd's own page by `konvolut start` (desktop.py), for the terminal in the map window.
 // ttyd's page keeps its terminal (xterm.js) in window.term; when that never appears (another ttyd
-// version), this does nothing and the terminal works as without it.
+// version), this does nothing but hide the scrollbar, and the terminal works as without it.
 //  - Shift+Enter sends a line feed (Ctrl+J), Claude Code's line break for any terminal; xterm.js would
 //    send the same carriage return as for Enter. In a shell a line feed accepts the line like Enter.
 //  - when tmux has copied a mouse selection it tells the terminal so (OSC 52, set-clipboard): a small
@@ -11,8 +11,16 @@
 //    remembered: the page cannot see whether the pane is in copy mode, nor whether what it sent arrived. A
 //    modifier key alone does not count, nor a Ctrl+Alt key (the map's: switching topics leaves the view
 //    where it is).
+//  - xterm.js's scrollbar is hidden: tmux owns the history (it runs on the alternate screen, the wheel
+//    scrolls tmux's copy mode), so that bar never moves. The client option scrollback is 0 (config.py,
+//    TERMINAL_OPTIONS), and with it the fit addon gives the bar's width back to the text.
 (function () {
   'use strict';
+  var style = document.createElement('style');    // the scrollbar of xterm.js, which never moves
+  style.textContent = '.xterm .xterm-viewport { scrollbar-width: none; }' +
+    '.xterm .xterm-viewport::-webkit-scrollbar { display: none; }';
+  document.head.appendChild(style);
+
   var LEAVE_COPY_MODE = '\x1b[9999~';
   var MODIFIERS = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'OS', 'Super', 'Hyper', 'Fn', 'FnLock',
                    'CapsLock', 'NumLock', 'ScrollLock', 'Symbol', 'SymbolLock'];

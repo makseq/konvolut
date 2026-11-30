@@ -685,7 +685,7 @@ def test_ttyd_command_line(inst):
     argv = desktop.ttyd_argv(inst)
     assert argv[:8] == [inst.ttyd, '-W', '-O', '-a', '-i', '127.0.0.1', '-p', str(inst.terminal_port)]
     opts = [argv[i + 1] for i, a in enumerate(argv) if a == '-t']
-    assert 'fontSize=15' in opts and 'disableLeaveAlert=true' in opts and 'scrollback=20000' in opts
+    assert 'fontSize=15' in opts and 'disableLeaveAlert=true' in opts and 'scrollback=0' in opts
     assert any(o.startswith('fontFamily=') and 'monospace' in o for o in opts)
     # ttyd takes option-like words anywhere as its own: the command it runs has none
     command = argv[8 + 2 * len(opts):]
