@@ -305,7 +305,11 @@ one side of the hub lie 10 apart, centred, in the order of their neighbours' bea
 (ties by id), so they do not cross where they leave it; with many lines the spacing shrinks so that all of
 them stay within the selection ring (r + 6). A line that can only be straight (below) needs no port, but one
 that leaves the halo near the side's axis keeps a place in that order, so the routed lines beside it do not lie
-on it.
+on it. A neighbour exactly on the side's axis (the two dots in one row or column of the grid) gets the port on
+the axis and the others move aside in the same order, so its line runs straight from centre to centre: with the
+ports centred it left a few units off the axis and stepped across near T, and two aligned dots looked as if they
+were not (the owner's report of 30.11). When the shift crowds the other ports, a line that the search drew
+straight from the hub's centre, well off the axis, gives its port back and the lines are placed once more.
 
 **Shape.** Every part of a line runs across, up or down, or at 45 degrees. In the side's frame a *bend* runs
 from its port to R + q, crosses the whole sideways difference in one 45-degree diagonal and runs on to T. R is

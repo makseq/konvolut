@@ -25,7 +25,10 @@
 // The ports. The lines of one side lie SPREAD apart along it, centred, in the order of their neighbours' bearings
 // as seen from the hub (ties by id), so they do not cross where they leave it; with many lines the spacing shrinks
 // so that all of them stay within the hub's selection ring (r + SIDE_ROOM). A line that can only be straight near
-// the side's axis keeps a place among them, so they do not lie on it where they leave the hub.
+// the side's axis keeps a place among them, so they do not lie on it where they leave the hub. A neighbour on the
+// side's axis (the owner put the two dots in one row or column of the grid) gets the port on that axis and the
+// others move aside, so its line runs straight from centre to centre instead of stepping across at the end, which
+// made two aligned dots look as if they were not.
 //
 // The search. Each line gets candidates (the bends' q every STEP over its range, the elbows' d likewise, a few
 // detours, the straight line), and each candidate a cost. What would make the picture lie costs most: COST.cross
@@ -319,11 +322,15 @@ function portReach(lines) {
 // from the hub's centre and needs no port, but one that leaves the halo within the ports' reach (near the side's
 // axis) keeps a place among them, so the routed lines beside it leave room for it instead of lying on it. A line
 // whose port leaves it no bend and no elbow can only be straight, and the ports of its side are handed out again.
+// A straight line from the hub's centre that leaves its halo beyond the reach of the side's ports (well off the
+// side's axis): it does not need a port
+function offAxis(l, hub) { return Math.abs(l.f.b / l.f.L) * (hub.r + HALO) > hub.r + SIDE_ROOM; }
+
 function setPorts(lines, hub) {
   for (let again = true; again;) {
     const sides = Object.create(null);
     lines.forEach(function (l) {
-      if (l.straight && Math.abs(l.f.b / l.f.L) * (hub.r + HALO) > hub.r + SIDE_ROOM) return;
+      if (l.straight && offAxis(l, hub)) return;
       const k = (l.f.across ? 'x' : 'y') + l.f.g;
       (sides[k] = sides[k] || []).push(l);
     });
@@ -331,8 +338,20 @@ function setPorts(lines, hub) {
       const list = sides[k].sort(function (p, q) {
         return p.f.b / p.f.L - q.f.b / q.f.L || (p.n.id < q.n.id ? -1 : p.n.id > q.n.id ? 1 : 0);
       });
-      const gap = list.length > 1 ? Math.min(SPREAD, 2 * (hub.r + SIDE_ROOM) / (list.length - 1)) : 0;
-      list.forEach(function (l, i) { l.o = (i - (list.length - 1) / 2) * gap; });
+      const room = hub.r + SIDE_ROOM, n = list.length;
+      // the neighbour on the axis, if any (the nearest one when several are), whose port is to be the axis
+      let a = -1;
+      list.forEach(function (l, i) { if (Math.abs(l.f.b) < 0.5 && (a < 0 || l.f.L < list[a].f.L)) a = i; });
+      list.forEach(function (l) { l.shifted = a >= 0; });
+      if (a < 0) {
+        const gap = n > 1 ? Math.min(SPREAD, 2 * room / (n - 1)) : 0;
+        list.forEach(function (l, i) { l.o = (i - (n - 1) / 2) * gap; });
+      } else {
+        // the same order and spacing, shifted so that line a leaves on the axis; the spacing shrinks when the
+        // lines on its longer side would otherwise leave the ring
+        const far = Math.max(a, n - 1 - a), gap = far ? Math.min(SPREAD, room / far) : 0;
+        list.forEach(function (l, i) { l.o = (i - a) * gap; });
+      }
     });
     again = false;
     lines.forEach(function (l) {
@@ -511,7 +530,7 @@ function candidatesOf(l, hub, obstacles) {
     });
   });
   const out = [];
-  cs.forEach(function (c) {
+  (l.kept ? cs.slice(0, 1) : cs).forEach(function (c) {
     const geo = drawn(shapeOf(l, hub, c), l, hub, c.way, obstacles);
     if (!geo) return;
     const turns = geo.line.length - 2;   // cutLine() leaves only real corners between the ends
@@ -584,6 +603,23 @@ function pairMoves(ls, hub) {
   });
 }
 
+// One search over the lines: their ports, their candidates, the two starts, the pair moves; leaves each line's pick
+function search(live, hub, boxes, k) {
+  live.forEach(function (l) { l.pick = null; });
+  setPorts(live, hub);
+  const reach = portReach(live);
+  live.forEach(function (l) {
+    l.other = otherWay(hub, l.f, k, reach);
+    l.cands = candidatesOf(l, hub, boxes.filter(function (o) { return o.id !== hub.id && o.id !== l.n.id; }));
+  });
+  const placed = live.filter(function (l) { return l.cands.length; }).sort(function (p, q) {
+    return p.cands.length - q.cands.length || (p.n.id < q.n.id ? -1 : p.n.id > q.n.id ? 1 : 0);
+  });
+  const first = settle(placed, hub, false), picks = placed.map(function (l) { return l.pick; });
+  if (settle(placed, hub, true) > first - EPS) placed.forEach(function (l, i) { l.pick = picks[i]; });
+  pairMoves(placed, hub);
+}
+
 // The routes of the hub's links, one for each neighbour, in their order: {id, kind, straight, line, parts} (kind:
 // 'bend', 'elbow', 'detour' or 'straight'; line and parts: see drawn()), or null where no line is drawn (T on the
 // hub or almost touching its halo).
@@ -602,18 +638,15 @@ export function routeLinks(hub, nbrs, dots, k) {
     return l;
   });
   const live = lines.filter(Boolean);
-  setPorts(live, hub);
-  const reach = portReach(live);
-  live.forEach(function (l) {
-    l.other = otherWay(hub, l.f, k, reach);
-    l.cands = candidatesOf(l, hub, boxes.filter(function (o) { return o.id !== hub.id && o.id !== l.n.id; }));
-  });
-  const placed = live.filter(function (l) { return l.cands.length; }).sort(function (p, q) {
-    return p.cands.length - q.cands.length || (p.n.id < q.n.id ? -1 : p.n.id > q.n.id ? 1 : 0);
-  });
-  const first = settle(placed, hub, false), picks = placed.map(function (l) { return l.pick; });
-  if (settle(placed, hub, true) > first - EPS) placed.forEach(function (l, i) { l.pick = picks[i]; });
-  pairMoves(placed, hub);
+  search(live, hub, boxes, k);
+  // On a side whose ports were shifted for an aligned neighbour (setPorts), the others crowd on one side of the
+  // axis. A line the search drew straight from the hub's centre, well off the axis, never used its port: it keeps
+  // its straight line and gives the port back, and the lines are placed once more with more room between them.
+  const freed = live.filter(function (l) { return l.shifted && !l.straight && l.pick && l.pick.kind === 'straight' && offAxis(l, hub); });
+  if (freed.length) {
+    freed.forEach(function (l) { l.straight = l.kept = true; });
+    search(live, hub, boxes, k);
+  }
   return lines.map(function (l) {
     return l && l.pick ? { id: l.n.id, kind: l.pick.kind, straight: l.pick.kind === 'straight', line: l.pick.geo.line, parts: l.pick.geo.parts } : null;
   });

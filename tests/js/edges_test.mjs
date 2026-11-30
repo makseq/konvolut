@@ -288,6 +288,45 @@ if (twoBelow.routes[0] && twoBelow.routes[1]) {
   });
 }
 
+// (k) a neighbour in the hub's row (or column) of the grid, with another line leaving the same side: the aligned
+// line runs straight from centre to centre, every point of it on the hub's axis, so two aligned dots look aligned
+// (the labels have the lengths of a real case where the line used to step: they decide what a straight run passes)
+const rowHub = Object.assign(dot('hub', 0, 0), { lines: ['Topic ab', 'its name'] });
+const rowT = Object.assign(dot('t', 200, 0), { lines: ['Neighbor', 'in rows'] });
+const rowU = Object.assign(dot('u', 480, -260), { lines: ['Some t', 'another'], out: null });
+const rowW = Object.assign(dot('w', 0, -180), { lines: ['A long name1', 'of it'], in: null });
+const rowScenes = {
+  '(k) row': [route(rowHub, [Object.assign({}, rowT, { in: null }), rowU, rowW]), 1],
+  '(k) row, a pair': [route(rowHub, [Object.assign({}, rowT, { x: 260 }), rowU]), 1],
+  '(k) row, other side first': [route(hub2, [Object.assign(dot('u', 300, 120), { in: null }), dot('t', 260, 0)]), 1],
+  '(k) column': [route(hub2, [dot('t', 0, 220), Object.assign(dot('u', 160, 300), { out: null })]), 0],
+};
+// a crowded side: besides the aligned dot, one above and three below on the hub's right side, one of them on its
+// diagonal (drawn straight from the centre, so it gives its port back): the lines below do not squeeze together
+const crowdHub = Object.assign(dot('hub', 0, 0), { lines: ['A long name1', 'of it'] });
+rowScenes['(k) crowded side'] = [route(crowdHub, [Object.assign(dot('t', 200, 0), { lines: ['Neighbor', 'in rows'] }),
+  Object.assign(dot('d', 200, 200), { lines: ['Diagonal', 'one'] }),
+  Object.assign(dot('r1', 480, 80), { lines: ['Name, lots of', 'words here'], out: null }),
+  Object.assign(dot('r2', 480, 240), { lines: ['Further'], out: null }),
+  Object.assign(dot('u', 480, -160), { lines: ['Some t', 'another'] })]), 1];
+Object.keys(rowScenes).forEach(function (name) {
+  const sc = rowScenes[name][0], axis = rowScenes[name][1];   // 1: the row (y), 0: the column (x)
+  checkRoutes(name, sc);
+  const i = sc.nbrs.findIndex(function (n) { return n.id === 't'; }), rt = sc.routes[i];
+  const off = rt ? Math.max.apply(null, segments(rt).flat().map(function (p) { return Math.abs(p[axis]); })) : NaN;
+  check(rt && off < 0.01, name + ': the line to the aligned dot strays ' + (rt ? off.toFixed(1) : '?') + ' off the axis');
+  sc.routes.forEach(function (p, i) {
+    sc.routes.forEach(function (q, j) {
+      if (j <= i || !p || !q) return;
+      segments(p).forEach(function (s1) {
+        segments(q).forEach(function (s2) {
+          check(!sideBySide(s1[0], s1[1], s2[0], s2[1], 7, 30), name + ': the lines to ' + sc.nbrs[i].id + ' and ' + sc.nbrs[j].id + ' run closer than 7 for more than 30');
+        });
+      });
+    });
+  });
+});
+
 // no line where T lies on the hub
 check(route(hub, [dot('n1', 0, 0)]).routes[0] === null, '(same place): a line where T lies on the hub');
 
