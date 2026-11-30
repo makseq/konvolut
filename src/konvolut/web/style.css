@@ -379,9 +379,10 @@ kbd {
 .it-num { font-weight: 600; }
 .it-meta { white-space: nowrap; }
 .it-text { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
-/* a file path or `code` in an item's text */
+/* a file path or `code` in an item's text; little room at its sides, so next to a bracket or a comma it does not
+   read as spaces */
 code.path {
-  padding: 1px 3px; border-radius: 4px; background: var(--c-wash); -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  padding: 1px 2px; border-radius: 4px; background: var(--c-wash); -webkit-box-decoration-break: clone; box-decoration-break: clone;
   font: 0.86em/1 ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
   overflow-wrap: anywhere;
 }
