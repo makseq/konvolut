@@ -8,9 +8,11 @@
 //    press has not moved the point yet, at once
 //  - focus is optimistic: a clicked point is current at once, the server's answer may correct it
 //  - the drawn topics are rebuilt only when the map version changes; otherwise only their live numbers change
-//  - a card or history answer is applied only for the current topic and only if no newer request was sent;
-//    the card is reloaded when the current topic changes, the map is rebuilt, the topic's card file changed,
-//    after every move or focus answer and after link changes
+//  - a card or conversation answer, or its failure, is applied only for the current topic and only if no
+//    newer request was sent; a card brought by the answer of a change makes the card reads sent before it
+//    void (they would show the card as it was before the change); the card is reloaded when the current
+//    topic changes, the map is rebuilt, the topic's card file changed, after every move or focus answer
+//    and after link changes
 //  - a request of the terminal (Ctrl+Alt+N, Ctrl+Alt+Space) is handled once per number
 import { store, setState } from './store.js';
 import { R_K, MIN_MSGS } from './constants.js';
@@ -49,7 +51,10 @@ export function call(path, body) {
   return postJson(path, body)
     .then(function (res) {
       if (!res.ok && res.message) toast(res.message);
-      if (res.card && res.card.id === store.cur) showCard(res.card);
+      if (res.card && res.card.id === store.cur) {
+        cardReq++;                          // a read still on its way was sent before the change
+        showCard(res.card);
+      }
       return res;
     })
     .catch(function () { toast(NO_SERVER); return { ok: false }; });
@@ -109,29 +114,32 @@ export function loadCard() {
       showCard(c);
     })
     .catch(function (e) {
-      if (id !== store.cur) return;
+      if (req !== cardReq || id !== store.cur) return;
       setState({ cardMsg: 'Could not load the card: ' + e.message });
     });
 }
 
-/* ---------- the conversation panel ---------- */
+/* ---------- the Conversation tab ---------- */
 
-// the topic the panel shows or is loading, null while it is closed
+// the topic the tab shows or is loading, null while nothing is loaded (another tab is selected)
 export function historyShown() {
   return store.hist ? store.hist.id : null;
 }
 
 export function loadHistory() {
-  const id = store.cur, req = ++histReq;
-  setState({ hist: { id: id, req: req } });
+  const id = store.cur, req = ++histReq, h = store.hist;
+  // loaded again for the same topic (Refresh), the messages stay on screen until the new ones come, so the
+  // place being read in the card stays where it is
+  setState({ hist: { id: id, req: req, res: h && h.id === id ? h.res : undefined } });
+  function latest() { return store.tab === 'conversation' && store.cur === id && req === histReq; }
   fetch('/api/history?id=' + encodeURIComponent(id), { cache: 'no-store' })
     .then(function (r) { return r.json(); })
     .then(function (res) {
       if (!res.ok) throw new Error(res.message || 'error');
-      if (store.histOpen && store.cur === id && req === histReq) setState({ hist: { id: id, req: req, res: res } });
+      if (latest()) setState({ hist: { id: id, req: req, res: res } });
     })
     .catch(function (e) {
-      if (historyShown() === id) setState({ hist: Object.assign({}, store.hist, { error: e.message }) });
+      if (latest()) setState({ hist: Object.assign({}, store.hist, { error: e.message }) });
     });
 }
 

@@ -12,7 +12,9 @@ and excerpts are sorted by theme into bundles, each of them a *Konvolut*.
   window with one tab per topic is the alternative (see "Choosing the terminal").
 - A card holds the topic's **conclusions**, its **debts** (what is left open) and an **inbox**
   of notes from other topics. Sessions write to their card with short commands; you can mark
-  debts on the canvas or edit the card file by hand.
+  debts on the canvas or edit the card file by hand. The card's tabs: Debts (the inbox and the
+  debts side by side), Conclusions, Conversation (the topic's messages) and Settings (its links
+  and its description). "Hide map" at the end of the tabs gives the card the map's height.
 
 ## Three link modes
 
@@ -51,7 +53,7 @@ question and how many of its background tasks still run (no hook tells either), 
 session is resumed or started, and for `konvolut read`, Konvolut reads Claude Code's own session files, and
 for `konvolut read` also the files of the helpers (subagents) of a session; `konvolut migrate apply`
 writes session files for topics that have no session yet. Their format is not documented and may
-change with any Claude Code update; when it does, the "conversation" panel, `konvolut read` and
+change with any Claude Code update; when it does, the Conversation tab of the card, `konvolut read` and
 `konvolut migrate extract` may miss messages, a seeded session may fail to open (see "Seeded
 sessions"), a dot may go on pulsing after you stopped its agent with Esc, a "?" may stay after you
 answered, and the number of background tasks may be wrong, until
@@ -225,18 +227,18 @@ for a topic you stay on: walking past topics with the arrow keys starts nothing.
 Change it while the map is stopped (`konvolut stop`, edit, `konvolut start`): `konvolut start` refuses
 while the terminal of the other kind still runs, as its sessions would otherwise run twice.
 
-**The map window with the terminal.** The terminal takes the full height on the left; header, map,
-card and conversation panel are on the right. Drag the bar between them to change the widths, and
-"Hide map" (or M) gives the terminal the whole window; the bar then shows a button that brings the map
-back. Both are remembered by the browser.
+**The map window with the terminal.** The terminal takes the full height on the left; header, map
+and card are on the right. Drag the bar between them to change the widths, and "Hide" (or M) hides
+Konvolut, giving the terminal the whole window; the bar then shows a button that brings Konvolut back.
+Both are remembered by the browser.
 
 - Clicking a dot or using the arrow keys on the map keeps the keyboard on the map.
 - Ctrl+Alt+arrows in the terminal switch topics and keep the keyboard in the terminal: it goes into
   the new topic's terminal.
 - Ctrl+Alt+N in the terminal opens the new-topic form with the keyboard in its name field; when the
   form closes, the keyboard goes back to the terminal.
-- Ctrl+Alt+Space moves the keyboard from the terminal to the map (showing the map if it was hidden)
-  and from the map to the terminal.
+- Ctrl+Alt+Space moves the keyboard from the terminal to the map (showing Konvolut if it was hidden;
+  to the card while the card takes the map's place) and from the map to the terminal.
 - When the current topic has no session yet, the terminal side says so; click its dot to start it.
 
 Each topic's terminal is loaded once and kept, so switching topics on the map is instant. When the
@@ -286,7 +288,7 @@ terminal on a computer that only you use, or choose kitty.
 ## Migrating an old session
 
 A long Claude Code conversation you had before Konvolut can be brought into a map: split into
-topics, with cards, links and the old messages in each topic's conversation panel and history
+topics, with cards, links and the old messages in each topic's Conversation tab and history
 file. Claude does the reading and the sorting, guided by the skill in
 `.claude/skills/konvolut-migrate/`; three commands do the mechanical part:
 
@@ -353,7 +355,7 @@ on your default model.
 - A later apply writes a seeded session again with the new messages as long as you have not continued
   it (the file is still exactly as the import wrote it); a session you have continued is left alone and
   the new messages are in the panel and the history file only.
-- The conversation panel shows the imported messages once: their copies in the topic's own session
+- The Conversation tab shows the imported messages once: their copies in the topic's own session
   are not repeated as new work (the import marks the lines it writes with a field Claude Code ignores;
   sessions seeded by older versions, with a note in front of every message, are recognised too).
 - This relies on Claude Code resuming a session file it did not write (tested with Claude Code
@@ -426,7 +428,7 @@ src/konvolut/
   cards.py              card parser, renderer and actions
   state.py, layout.py   the map: topics, links, arrow-key neighbours, free spots for new topics
   sessions.py           Claude Code's session files (the undocumented part)
-  history.py            what the conversation panel shows
+  history.py            what the Conversation tab of the card shows
   context.py            texts for sessions: start-up, session start, per-prompt changes
   migrate.py            konvolut migrate: extract, check, apply, install-skill
   claude.py             claude command line, hooks and permissions of a topic session
@@ -449,9 +451,9 @@ src/konvolut/
     js/view.js          zoom, pan and the automatic view
     js/keys.js          keyboard (shortcuts follow the physical keys)
     js/dates.js, constants.js   small shared parts
-    js/components/      App, Header (with the message bar), MapCanvas (+ Legend), Card, HistoryPanel,
-                        NewTopicDialog, Toast, and TerminalPane: the terminal in the map window (a frame
-                        per topic, the divider, hiding the map)
+    js/components/      App, Header (with the message bar), MapCanvas (+ Legend), Card (its tabs; the
+                        Conversation tab is HistoryPanel), NewTopicDialog, Toast, and TerminalPane: the
+                        terminal in the map window (a frame per topic, the divider, hiding Konvolut)
 .claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
 tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, ttyd, browser or network;
                         the tests that need tmux skip themselves without it)
@@ -460,7 +462,7 @@ tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, tt
 The map folder holds `config.json`, `state.json` (topics, places, links, session ids),
 `cards/`, optional `history/` (an earlier conversation of a topic as one file the session may
 search), `data/visits.json`, optional `data/past_messages.json` (imported earlier messages for the
-conversation panel), optional `data/migrations.json` (what each import did) and `migrate/` (work
+Conversation tab), optional `data/migrations.json` (what each import did) and `migrate/` (work
 folders of imports), and `run/` (logs, pid files, sockets, the tmux configuration, the terminal's
 access token, browser profile, session settings, and `activity/`: when each session last got a message
 from you, when its agent last finished answering, when it last asked you something, and when its Claude

@@ -1,28 +1,22 @@
-// The conversation panel: only the current topic's messages, over the map and the card. It is loaded
-// when it opens and when the current topic changes while it is open.
-import { html, useState, useRef, useLayoutEffect } from '../lib.js';
-import { store, setState } from '../store.js';
+// The Conversation tab of the card: only the current topic's messages. They are loaded when the tab is
+// entered (also when the page opens with it selected), when the current topic changes while it is
+// selected, and by its Refresh button. The list is part of the card and scrolls with it.
+import { html, useState, useLayoutEffect } from '../lib.js';
+import { store } from '../store.js';
 import { dateTime } from '../dates.js';
 import { focusTopic, historyShown, loadHistory } from '../api.js';
 
-export const histBtnRef = { current: null };   // the "Conversation" button of the card: the focus goes back to it
-let focusList = false;                         // the list takes the focus once the panel shows
+const ARROWS = { ArrowUp: true, ArrowDown: true, ArrowLeft: true, ArrowRight: true };
 
-export function openHistory() {
-  if (!store.live || store.histOpen) return;
-  setState({ histOpen: true });
-  loadHistory();
-  focusList = true;
-}
-
-export function closeHistory() {
-  if (!store.histOpen) return;
-  setState({ histOpen: false, hist: null });
-  if (histBtnRef.current) histBtnRef.current.focus();
-}
-
-export function toggleHistory() {
-  if (store.histOpen) closeHistory(); else openHistory();
+// Keys inside the tab: the arrows read and scroll the conversation (the browser scrolls the card) and never
+// switch topics; Esc puts the keyboard on the tab's button.
+export function onConversationKey(e) {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    document.getElementById('tab-conversation').focus();
+  } else if (ARROWS[e.key] && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    e.stopPropagation();
+  }
 }
 
 function msgNumber(r, labels) {     // [label, tooltip] of a message's number; labels: names of earlier sessions
@@ -81,20 +75,15 @@ function Messages({ res }) {
 }
 
 export function HistoryPanel() {
-  const list = useRef(null);
-  const h = store.hist, t = h ? store.byId[h.id] : null;
-  // the panel follows the current topic
+  const h = store.hist;
+  // the tab follows the current topic; nothing here moves the keyboard (a tab restored at page load must
+  // not take it from the terminal)
   useLayoutEffect(function () {
-    if (store.histOpen && store.byId[store.cur] && historyShown() !== store.cur) loadHistory();
+    if (store.tab === 'conversation' && store.byId[store.cur] && historyShown() !== store.cur) loadHistory();
   });
-  useLayoutEffect(function () {
-    if (focusList && store.histOpen) { focusList = false; list.current.focus(); }
-  });
-  useLayoutEffect(function () { list.current.scrollTop = 0; }, [h && h.res]);
 
-  let title = 'Conversation', sub = '';
+  let sub = '';
   if (h) {
-    title = 'Conversation of “' + (t ? t.label : h.id) + '”';
     if (h.error) sub = 'Could not load the conversation: ' + h.error;
     else if (!h.res) sub = 'loading…';
     else {
@@ -105,16 +94,13 @@ export function HistoryPanel() {
         'The earlier messages were sorted into topics by an AI, which can be wrong.';
     }
   }
-  return html`<section className="hist" id="hist" role="dialog" aria-labelledby="h-title" hidden=${!store.histOpen}>
-    <div className="h-head">
-      <div className="h-titles">
-        <h2 className="h-title" id="h-title">${title}</h2>
-        <p className="h-sub" id="h-sub">${sub}</p>
-      </div>
-      <button type="button" className="h-close" id="h-close" title="Close (Esc)" onClick=${closeHistory}>Close</button>
+  // the messages are keyed by the topic: a refresh keeps the ones that are open, another topic starts closed
+  return html`<div className="h-head">
+      <p className="h-sub" id="h-sub">${sub}</p>
+      <button type="button" className="act" id="h-refresh" title="Load the conversation of this topic again"
+        onClick=${function () { loadHistory(); }}>Refresh</button>
     </div>
-    <ol className="h-list" id="h-list" tabIndex="0" aria-label="Messages of the topic in time order" ref=${list}>
-      ${h && h.res ? html`<${Messages} key=${h.req} res=${h.res} />` : null}
-    </ol>
-  </section>`;
+    <ol className="h-list" id="h-list" tabIndex="0" aria-label="Messages of the topic in time order">
+      ${h && h.res ? html`<${Messages} key=${h.id} res=${h.res} />` : null}
+    </ol>`;
 }

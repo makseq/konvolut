@@ -1,26 +1,43 @@
-// The card of the current topic: debts, inbox, conclusions and links.
+// The card of the current topic: its head, and under it four tabs: Debts (the inbox on the left, the
+// debts on the right), Conclusions, Conversation (HistoryPanel.js) and Settings (the links both ways and
+// the topic's description). The panels of all tabs stay drawn; the ones not selected are only hidden.
 //
 // What the owner is typing or choosing lives in the components (useState), not in the card data, so a
 // redraw of the card (a poll, an answer) never touches it: the quick-add fields and the link form keep
-// their text across topic changes too (they are never rebuilt); only the "defer until" picker is
+// their text across topic and tab changes too (they are never rebuilt); only the "defer until" picker is
 // closed when another topic's card is shown.
+//
+// A topic chosen on the page is current at once, its card comes a moment later. Until then the lists of
+// the card on screen, the previous topic's, stay visible but dimmed and inert (no clicks, no keys), so none
+// of their buttons acts on the topic that was left; the forms already work on the new topic.
 import { html, useState, useRef, useEffect, useLayoutEffect } from '../lib.js';
-import { store } from '../store.js';
+import { store, setState, TABS, TAB_KEY } from '../store.js';
 import { MODES, MODE_CLS, MODE_SHORT, MODE_LONG } from '../constants.js';
 import { shortDate, visitTime, addDays } from '../dates.js';
 import { call, focusTopic, loadCard } from '../api.js';
+import { askView } from '../view.js';
 import { famClass } from './MapCanvas.js';
 import { toast } from './Toast.js';
-import { histBtnRef, toggleHistory } from './HistoryPanel.js';
+import { HistoryPanel, onConversationKey } from './HistoryPanel.js';
 
-// A focused control whose row moves to another list (a note becomes read after "make a debt") is a new
-// element after the redraw: rememberFocus() notes its key (data-fkey) before a new card is applied, and
-// the card gives the focus to the control with the same key once it is drawn.
+// A focused control whose row moves to another list (a debt marked done, a note marked read) is a new
+// element after the redraw. rememberFocus() notes, before a new card is applied, the control's key
+// (data-fkey), its row's key (data-ikey), the topic of the card on screen and the selected tab. Once the new
+// card of that same topic is drawn and the tab is still selected, the focus goes to the control with the
+// same key in that tab, else to the first control of the same row (a reopened debt); when that control
+// is in a folded group ("Done and dropped", "Read"), to the group's summary instead.
 let keepFocus = null;
 
 export function rememberFocus() {
-  const a = document.activeElement;
-  keepFocus = (a && a.dataset && a.dataset.fkey) || null;
+  const a = document.activeElement, key = a && a.dataset ? a.dataset.fkey : null;
+  const row = key ? a.closest('[data-ikey]') : null;
+  keepFocus = key ? { key: key, row: row ? row.dataset.ikey : null, topic: store.card ? store.card.id : null, tab: store.tab } : null;
+}
+
+// the lists of a card that is not the current topic's: see the top of this file
+function busy(c) {
+  const stale = !!c && c.id !== store.cur;
+  return { inert: stale, 'aria-busy': String(stale) };
 }
 
 function NewMark({ on }) {
@@ -93,9 +110,12 @@ function Debts({ c }) {
   }
 
   function debtItem(d) {
-    let meta, acts;
+    // the stamp is shown as stored: when the debt was written or last changed its status (a deferral whose
+    // date has passed changes nothing in the file, so it is not an "open since")
+    let meta, stamp, acts;
     if (d.state === 'open') {
-      meta = d.status === 'deferred' ? 'was deferred until ' + d.until + ', the date has passed' : (d.date ? 'open since ' + d.date : '');
+      if (d.status === 'deferred') meta = 'was deferred until ' + d.until + ', the date has passed';
+      else { meta = d.date; stamp = !!d.date; }
       const picker = deferNum === d.num ? [
         html`<input type="date" min=${addDays(c.today, 1)} value=${defer.date} data-fkey=${'defer-date-' + d.num} aria-label="Defer until" ref=${dateRef}
           onInput=${function (e) { const v = e.currentTarget.value; setDefer(function (x) { return x && Object.assign({}, x, { date: v }); }); }}
@@ -115,29 +135,34 @@ function Debts({ c }) {
       ];
     } else {
       meta = d.state === 'deferred' ? 'deferred until ' + d.until : (d.state === 'done' ? 'done' : 'dropped') + (d.date ? ' ' + d.date : '');
+      stamp = d.state !== 'deferred' && !!d.date;
       acts = html`<${Act} title="Make the debt open again" fkey=${'reopen-' + d.num} onClick=${function () { setStatus(d, 'open'); }}>reopen<//>`;
     }
-    return html`<li key=${d.num} className=${itemCls(d)}>
+    return html`<li key=${d.num} className=${itemCls(d)} data-ikey=${'debt-' + d.num}>
       <div className="it-text"><span className="it-num">${'[' + d.num + ']'}</span>${d.text}<${NewMark} on=${d.new} /></div>
-      <div className="acts">${meta ? html`<span className="it-meta">${meta}</span>` : null}${acts}</div>
+      <div className="acts">${meta ? html`<span className="it-meta" title=${stamp ? 'Last status change' : undefined}>${meta}</span>` : null}${acts}</div>
     </li>`;
   }
 
   function group(list, boxId, name) {
     const nNew = list.filter(function (d) { return d.new; }).length;
-    return html`<details className="sub" id=${boxId + '-box'} hidden=${c ? !list.length : false}>
-      <summary id=${boxId + '-sum'}>${c ? name + ' (' + list.length + ')' + (nNew ? ', ' + nNew + ' new' : '') : ''}</summary>
+    return html`<details className="sub" id=${boxId + '-box'} hidden=${!list.length}>
+      <summary id=${boxId + '-sum'}>${name + ' (' + list.length + ')' + (nNew ? ', ' + nNew + ' new' : '')}</summary>
       <ul id=${boxId}>${list.map(debtItem)}</ul>
     </details>`;
   }
 
   return html`<section className="sec" aria-labelledby="h-debts">
     <h3 id="h-debts">Debts <span className="cnt" id="debts-cnt">${open.length ? open.length + ' open' : ''}</span></h3>
-    <ul id="debts-open">${c ? (open.length ? open.map(debtItem) : html`<li className="empty">No open debts.</li>`) : null}</ul>
     <${QuickAdd} formId="debt-add" inputId="debt-text" path="/api/debt/add" done="Debt added"
       placeholder="New debt: what is left to do" label="New debt" />
-    ${group(def, 'debts-def', 'Deferred')}
-    ${group(closed, 'debts-closed', 'Done and dropped')}
+    <div className="c-list" ...${busy(c)}>
+      <ul id="debts-open">${c ? (open.length ? open.map(debtItem) : html`<li className="empty">No open debts.</li>`) : null}</ul>
+      <div className="later" hidden=${!def.length && !closed.length}>
+        ${group(def, 'debts-def', 'Deferred')}
+        ${group(closed, 'debts-closed', 'Done and dropped')}
+      </div>
+    </div>
   </section>`;
 }
 
@@ -147,7 +172,7 @@ function Inbox({ c }) {
   const nNew = c ? c.notes.filter(function (n) { return n.status === 'new'; }) : [];
   const nRead = c ? c.notes.filter(function (n) { return n.status !== 'new'; }) : [];
   function noteItem(n) {
-    return html`<li key=${n.key} className=${itemCls(n)}>
+    return html`<li key=${n.key} className=${itemCls(n)} data-ikey=${'note-' + n.key}>
       <div className="it-text"><span className="it-meta">${shortDate(n.date) + ' from'}</span>${n.from ? html`<${TopicButton} id=${n.from} label=${n.from_label} />` : html`<span>an unknown topic</span>`}${': ' + n.text}<${NewMark} on=${n.new} /></div>
       <div className="acts">
         ${n.status === 'new' ? html`<${Act} title="Mark the note as read" fkey=${'read-' + n.key}
@@ -159,11 +184,15 @@ function Inbox({ c }) {
   }
   return html`<section className="sec" aria-labelledby="h-notes">
     <h3 id="h-notes">Inbox <span className="cnt" id="notes-cnt">${nNew.length ? nNew.length + ' unread' : ''}</span></h3>
-    <ul id="notes-new">${c ? (nNew.length ? nNew.map(noteItem) : html`<li className="empty">${c.notes.length ? 'No new notes.' : 'No notes from other topics yet.'}</li>`) : null}</ul>
-    <details className="sub" id="notes-read-box" hidden=${c ? !nRead.length : false}>
-      <summary id="notes-read-sum">${c ? 'Read (' + nRead.length + ')' : ''}</summary>
-      <ul id="notes-read">${nRead.map(noteItem)}</ul>
-    </details>
+    <div className="c-list" ...${busy(c)}>
+      <ul id="notes-new">${c ? (nNew.length ? nNew.map(noteItem) : html`<li className="empty">${c.notes.length ? 'No new notes.' : 'No notes from other topics yet.'}</li>`) : null}</ul>
+      <div className="later" hidden=${!nRead.length}>
+        <details className="sub" id="notes-read-box">
+          <summary id="notes-read-sum">${'Read (' + nRead.length + ')'}</summary>
+          <ul id="notes-read">${nRead.map(noteItem)}</ul>
+        </details>
+      </div>
+    </div>
   </section>`;
 }
 
@@ -173,13 +202,13 @@ function Conclusions({ c }) {
   const list = c ? c.conclusions : [];
   return html`<section className="sec" aria-labelledby="h-concl">
     <h3 id="h-concl">Conclusions <span className="cnt" id="concl-cnt">${list.length ? String(list.length) : ''}</span></h3>
-    <ul id="concl">${c ? (list.length ? list.map(function (x) {
+    <${QuickAdd} formId="concl-add" inputId="concl-text" path="/api/conclusion/add" done="Conclusion recorded"
+      placeholder="New conclusion: what was decided or learned" label="New conclusion" />
+    <ul id="concl" className="c-list" ...${busy(c)}>${c ? (list.length ? list.map(function (x) {
       return html`<li key=${x.key} className=${itemCls(x)}>
         <div className="it-text">${x.date ? html`<span className="it-meta">${shortDate(x.date)}</span>` : null}${x.text}<${NewMark} on=${x.new} /></div>
       </li>`;
     }) : html`<li className="empty">No conclusions yet.</li>`) : null}</ul>
-    <${QuickAdd} formId="concl-add" inputId="concl-text" path="/api/conclusion/add" done="Conclusion recorded"
-      placeholder="New conclusion: what was decided or learned" label="New conclusion" />
   </section>`;
 }
 
@@ -222,19 +251,6 @@ function Sees({ c }) {
 
   return html`<section className="sec" aria-labelledby="h-sees">
     <h3 id="h-sees">What this topic sees</h3>
-    <ul id="sees">${c ? (list.length ? list.map(function (l) {
-      return html`<li key=${l.to} className=${itemCls(l, 'lk')}>
-        <span className=${'swatch ' + famClass(l.family)}></span>
-        <${TopicButton} id=${l.to} label=${l.label} />
-        <span className="seg" role="group" aria-label=${'What this topic sees in “' + l.label + '”'}>${MODES.map(function (m) {
-          return html`<button key=${m} type="button" title=${MODE_LONG[m]} data-fkey=${'mode-' + l.to + '-' + m}
-            aria-pressed=${String(m === l.mode)} onClick=${function () { setLink(l, m); }}>${MODE_SHORT[m]}</button>`;
-        })}</span>
-        <${Act} cls="x" title=${'Remove the link: this topic stops seeing “' + l.label + '”'} fkey=${'unlink-' + l.to}
-          onClick=${function () { unlink(l); }}>×<//>
-        <${NewMark} on=${l.new} />
-      </li>`;
-    }) : html`<li className="empty">This topic sees no other topics.</li>`) : null}</ul>
     <form className="qadd" id="link-add" autoComplete="off" onSubmit=${submit}>
       <select id="link-to" aria-label="Topic this one will see" ref=${sel} value=${chosen}
           onChange=${function (e) { setTo(e.currentTarget.value); }}>
@@ -248,6 +264,19 @@ function Sees({ c }) {
       </select>
       <button type="submit" className="act">Link</button>
     </form>
+    <ul id="sees" className="c-list" ...${busy(c)}>${c ? (list.length ? list.map(function (l) {
+      return html`<li key=${l.to} className=${itemCls(l, 'lk')}>
+        <span className=${'swatch ' + famClass(l.family)}></span>
+        <${TopicButton} id=${l.to} label=${l.label} />
+        <span className="seg" role="group" aria-label=${'What this topic sees in “' + l.label + '”'}>${MODES.map(function (m) {
+          return html`<button key=${m} type="button" title=${MODE_LONG[m]} data-fkey=${'mode-' + l.to + '-' + m}
+            aria-pressed=${String(m === l.mode)} onClick=${function () { setLink(l, m); }}>${MODE_SHORT[m]}</button>`;
+        })}</span>
+        <${Act} cls="x" title=${'Remove the link: this topic stops seeing “' + l.label + '”'} fkey=${'unlink-' + l.to}
+          onClick=${function () { unlink(l); }}>×<//>
+        <${NewMark} on=${l.new} />
+      </li>`;
+    }) : html`<li className="empty">This topic sees no other topics.</li>`) : null}</ul>
   </section>`;
 }
 
@@ -255,7 +284,7 @@ function SeenBy({ c }) {
   const list = c ? c.seen_by : [];
   return html`<section className="sec" aria-labelledby="h-seenby">
     <h3 id="h-seenby">Who looks at this topic</h3>
-    <ul id="seenby">${c ? (list.length ? list.map(function (l) {
+    <ul id="seenby" className="c-list" ...${busy(c)}>${c ? (list.length ? list.map(function (l) {
       return html`<li key=${l.from} className=${itemCls(l, 'lk')}>
         <span className=${'swatch ' + famClass(l.family)}></span>
         <${TopicButton} id=${l.from} label=${l.label} />
@@ -266,50 +295,134 @@ function SeenBy({ c }) {
   </section>`;
 }
 
+// the topic's description, as its card file has it (written by the topic's session or by hand)
+function About({ c }) {
+  return html`<section className="sec c-about-sec" aria-labelledby="h-about">
+    <h3 id="h-about">About</h3>
+    <p className="c-about c-list" id="c-about" ...${busy(c)}>${c ? c.about || 'No description yet.' : ''}</p>
+  </section>`;
+}
+
 /* ---------- the card ---------- */
 
-function CardHead() {
-  const t = store.byId[store.cur], hc = store.live ? store.live.history_count : undefined;
+function CardHead({ c }) {
+  const t = store.byId[store.cur];
+  // the description is the title's tooltip once the card on screen is the current topic's
+  const about = c && c.id === store.cur && c.about ? c.about : undefined;
   return html`<div className="c-head">
     <span className=${t ? 'swatch ' + famClass(t.family) : 'swatch'} id="c-swatch"></span>
     <span className="fam" id="c-fam">${t ? (store.live.families || {})[t.family] || '' : ''}</span>
-    <h2 className="c-name" id="c-name">${t ? t.name : '…'}</h2>
-    <button type="button" className="hbtn" id="hist-btn" aria-controls="hist" aria-expanded=${String(store.histOpen)}
-      title="Read the messages of this topic only" ref=${histBtnRef} onClick=${toggleHistory}>${'Conversation' + (t && hc !== undefined ? ' (' + hc + ')' : '')}</button>
+    <h2 className="c-name" id="c-name" title=${about}>${t ? t.name : '…'}</h2>
   </div>`;
+}
+
+const TAB_NAMES = { debts: 'Debts', conclusions: 'Conclusions', conversation: 'Conversation', settings: 'Settings' };
+
+// A tab chosen with the mouse or the keys; it is kept when the topic changes and remembered by the browser.
+// Entering the Conversation tab loads it anew (HistoryPanel.js); leaving it lets go of what it had loaded.
+function selectTab(tab, focus) {
+  if (tab !== store.tab) {
+    try { localStorage.setItem(TAB_KEY, tab); } catch (e) {}
+    setState({ tab: tab, hist: null });
+  }
+  if (focus) document.getElementById('tab-' + tab).focus();
+}
+
+// On the tab strip Left and Right go to the tab before or after (round the ends), Home and End to the first
+// and the last; the tab is selected at once and keeps the keyboard. The keys are cancelled, so keys.js does
+// not also switch topics with them (Up and Down still do).
+function onTabKey(e) {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const i = TABS.indexOf(store.tab), n = TABS.length;
+  const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: n - 1 }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  selectTab(TABS[(to + n) % n], true);
+}
+
+function TabStrip({ c }) {
+  const t = store.byId[store.cur], live = store.live, own = !!c && c.id === store.cur;
+  // Debts: the open debts and, apart from them (never added in), the unread notes of the Inbox; from the card
+  // when it is the current topic's, else the map's live numbers of the topic
+  const open = own ? c.debts.filter(function (d) { return d.state === 'open'; }).length : (t && t.open) || 0;
+  const unread = own ? c.notes.filter(function (n) { return n.status === 'new'; }).length : (t && t.unread) || 0;
+  const concl = own ? c.conclusions.length : 0;
+  // the map's state counts the messages of the server's current topic: shown only when that is this one
+  const msgs = live && live.current === store.cur ? live.history_count : undefined;
+  const shown = {          // [what the tab shows after its name, what a screen reader says for the tab]
+    debts: [html`${open ? html`<span className="tab-n" title="Open debts">${open}</span>` : null}${unread
+      ? html`<span className="tab-n is-mail" title="Unread notes in the Inbox">${'◆' + unread}</span>` : null}`,
+      'Debts' + (open ? ', ' + open + ' open' : '') + (unread ? ', ' + unread + (unread === 1 ? ' unread note' : ' unread notes') + ' in the Inbox' : '')],
+    conclusions: [concl ? html`<span className="tab-n">${concl}</span>` : null, 'Conclusions' + (concl ? ', ' + concl : '')],
+    conversation: [msgs !== undefined ? html`<span className="tab-n">${msgs}</span>` : null,
+      'Conversation' + (msgs !== undefined ? ', ' + msgs + (msgs === 1 ? ' message' : ' messages') : '')],
+    settings: [null, 'Settings'],
+  };
+  return html`<div className="c-tabs" role="tablist" aria-label="Parts of the card" onKeyDown=${onTabKey}>
+    ${TABS.map(function (tab) {
+      const on = tab === store.tab;
+      return html`<button key=${tab} type="button" role="tab" id=${'tab-' + tab} aria-selected=${String(on)}
+          aria-controls=${'panel-' + tab} aria-label=${shown[tab][1]} tabIndex=${on ? 0 : -1}
+          onClick=${function () { selectTab(tab); }}>${TAB_NAMES[tab]}${shown[tab][0]}</button>`;
+    })}
+  </div>`;
+}
+
+// The map gives its height to the card, and comes back with the view it had (view.js keeps it and follows
+// a topic chosen meanwhile once the map shows). The map stays drawn, only hidden; not remembered on reload.
+function toggleCardFull() {
+  setState({ cardFull: !store.cardFull });
+  if (!store.cardFull) askView(false);
+}
+
+function Panel({ tab, onKeyDown, children }) {
+  return html`<div className="c-panel" role="tabpanel" id=${'panel-' + tab} aria-labelledby=${'tab-' + tab}
+    hidden=${store.tab !== tab} onKeyDown=${onKeyDown}>${children}</div>`;
 }
 
 export function Card() {
   const c = store.card;
-  const [aboutOpen, setAboutOpen] = useState(false);
-  const box = useRef(null);
   useLayoutEffect(function () {
-    if (!keepFocus) return;
     const k = keepFocus, a = document.activeElement;
     keepFocus = null;
-    if (a && a.dataset && a.dataset.fkey === k) return;     // the same control is still there and focused
-    const f = box.current.querySelector('[data-fkey="' + CSS.escape(k) + '"]');
-    if (f) f.focus();
+    if (!k || !c || c.id !== k.topic || store.tab !== k.tab) return;
+    if (a && a.dataset && a.dataset.fkey === k.key) return;  // the same control is still there and focused
+    const panel = document.getElementById('panel-' + store.tab);
+    const f = panel.querySelector('[data-fkey="' + CSS.escape(k.key) + '"]') ||
+      (k.row ? panel.querySelector('[data-ikey="' + CSS.escape(k.row) + '"] [data-fkey]') : null);
+    if (!f) return;
+    const group = f.closest('details');
+    (group && !group.open ? group.querySelector('summary') : f).focus();
   });
   const anyNew = !!c && c.conclusions.concat(c.debts, c.notes, c.sees, c.seen_by).some(function (x) { return x.new; });
   const lv = c ? visitTime(c.last_visit) : null;
-  return html`<section className="card" id="card" aria-label="Card of the current topic" ref=${box}>
-    <${CardHead} />
-    <p className=${aboutOpen ? 'c-about' : 'c-about is-clamped'} id="c-about" title="Click to show it in full" hidden=${c ? !c.about : false}
-      onClick=${function () { setAboutOpen(!aboutOpen); }}>${c ? c.about || '' : ''}</p>
+  // with the terminal in the window the card can take the keyboard while it takes the map's place (TerminalPane.js)
+  return html`<section className="card" id="card" aria-label="Card of the current topic" tabIndex=${store.embedded ? -1 : undefined}>
+    <${CardHead} c=${c} />
     <p className="c-visit" id="c-visit" hidden=${c ? !anyNew : false}>${anyNew ? '“new”: added or changed ' + (lv ? 'since your last visit here, ' + lv
       : 'since this card appeared; you have not visited this topic yet') + '.' : ''}</p>
     <div className="card-msg" id="card-msg" hidden=${store.cardMsg === null}>${store.cardMsg}</div>
-    <div className="c-cols" id="c-cols" hidden=${store.oldServer}>
-      <div className="c-col">
-        <${Debts} c=${c} />
-        <${Inbox} c=${c} />
+    <div className="c-body" hidden=${store.oldServer}>
+      <div className="c-tabbar">
+        <${TabStrip} c=${c} />
+        <button type="button" className="vbtn c-full" id="card-full" aria-controls="stage" onClick=${toggleCardFull}
+          title=${store.cardFull ? 'Show the map again, with the view it had' : 'Hide the map: the card takes the whole height'}>${store.cardFull ? 'Show map' : 'Hide map'}</button>
       </div>
-      <div className="c-col">
-        <${Conclusions} c=${c} />
-        <${Sees} c=${c} />
-        <${SeenBy} c=${c} />
-      </div>
+      <${Panel} tab="debts">
+        <div className="c-cols">
+          <${Inbox} c=${c} />
+          <${Debts} c=${c} />
+        </div>
+      <//>
+      <${Panel} tab="conclusions"><${Conclusions} c=${c} /><//>
+      <${Panel} tab="conversation" onKeyDown=${onConversationKey}><${HistoryPanel} /><//>
+      <${Panel} tab="settings">
+        <div className="c-cols">
+          <${Sees} c=${c} />
+          <${SeenBy} c=${c} />
+        </div>
+        <${About} c=${c} />
+      <//>
     </div>
   </section>`;
 }

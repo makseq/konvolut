@@ -459,7 +459,7 @@ def start(inst):
     if embedded:
         print('Konvolut started: one window, the terminal of the current topic on the left, the map on the right (%s).'
               % inst.url)
-        print('Keys: on the map the arrows, N (new topic), M (hide or show the map) and Ctrl+Alt+Space (keyboard '
+        print('Keys: on the map the arrows, N (new topic), M (hide or show Konvolut) and Ctrl+Alt+Space (keyboard '
               'to the terminal); in the terminal Ctrl+Alt+arrows, Ctrl+Alt+N and Ctrl+Alt+Space (keyboard to the map).')
         print('Closing the window keeps the sessions running: konvolut start opens it again. Stop: konvolut stop')
     else:

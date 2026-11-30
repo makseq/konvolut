@@ -182,7 +182,7 @@ export function MapCanvas() {
     panned = false;
     const onTopic = !!e.target.closest('.node, .hint');
     downOnTopic = [downOnTopic[1], onTopic];
-    if (e.button !== 0 || !hasView() || store.dragging || store.newOpen || store.histOpen) return;
+    if (e.button !== 0 || !hasView() || store.dragging || store.newOpen) return;
     if (onTopic && !store.spaceDown) return;   // a point keeps its press: dragged, or opened by a click
     if (store.spaceDown) {
       e.preventDefault();

@@ -26,7 +26,7 @@ export function Legend() {
         <span className="lg"><svg width="17" height="17"><rect className="kcs" x="1" y="2.5" width="15" height="14" rx="4" /><rect className="kc" x="1" y="1" width="15" height="14" rx="4" /><text className="kct" x="8.5" y="8">→</text></svg>where this arrow key leads (hold Shift)</span>
       </div>
       <div className="row"><span><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> neighbouring topic; click a dot to open it, drag a dot to move it. <kbd>N</kbd> new topic. In the terminal <kbd>Ctrl+Alt</kbd>+arrows and <kbd>Ctrl+Alt+N</kbd>.</span></div>
-      ${store.embedded ? html`<div className="row"><span><kbd>Ctrl+Alt+Space</kbd> keyboard from the map to the terminal and back. <kbd>M</kbd> hide or show the map. Drag the bar between the terminal and the map to change their widths.</span></div>` : null}
+      ${store.embedded ? html`<div className="row"><span><kbd>Ctrl+Alt+Space</kbd> keyboard from the map to the terminal and back. <kbd>M</kbd> hide or show Konvolut (the map and the card). Drag the bar between the terminal and the map to change their widths.</span></div>` : null}
       <div className="row"><span>Mouse wheel: zoom. Drag an empty spot: move the map (<kbd>Space</kbd> + drag: also from a dot). Reset view: double-click an empty spot or press <kbd>0</kbd>.</span></div>
     </div>
   </details>`;

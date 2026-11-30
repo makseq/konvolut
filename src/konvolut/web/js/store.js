@@ -3,6 +3,18 @@
 // lists are keyed). Fields marked "not drawn" are changed directly, without a redraw.
 import { useState, useLayoutEffect } from './lib.js';
 
+// The tabs of the card, in their order. The selected one is remembered by the browser (Card.js saves it);
+// a saved value that is not one of these is ignored.
+export const TABS = ['debts', 'conclusions', 'conversation', 'settings'];
+export const TAB_KEY = 'konvolut.tab';
+
+function savedTab() {
+  try {
+    const t = localStorage.getItem(TAB_KEY);
+    return TABS.indexOf(t) >= 0 ? t : 'debts';
+  } catch (e) { return 'debts'; }
+}
+
 export const store = {
   live: null,        // the last /api/state answer applied: canvas, families, links, sessions, start queue, notice
   version: null,     // the state.json version the drawn topics were built from
@@ -11,15 +23,17 @@ export const store = {
   cur: null,         // current topic id
   oldServer: false,  // the server is older than this page (its state has no version)
   embedded: false,   // the terminal is in the map window (the state's "term" says so): the terminal pane shows
-  mapHidden: false,  // with the terminal in the window: the map side is hidden, the terminal takes the window
+  sideHidden: false, // with the terminal in the window: Konvolut (header, map, card) is hidden, the terminal takes the window
+  cardFull: false,   // the map is hidden and the card takes the whole height (not remembered across reloads)
   serverDown: false, // the last poll got no answer
   card: null,        // the card on screen: the last /api/card answer or card-change answer applied
   cardMsg: null,     // a message line above the card (null: none; '' shows an empty line, as before)
-  hist: null,        // the conversation panel: {id, req} while loading, then {id, req, res} or {..., error}
+  tab: savedTab(),   // the card's selected tab, one of TABS; kept when the current topic changes
+  hist: null,        // the Conversation tab: {id, req} while loading (with the previous `res` of the same
+                     // topic while it is loaded again), then {id, req, res}, or {..., error}
   newOpen: false,    // the new-topic dialog is open
   newN: 0,           // how many times it was opened (each opening clears its error and focuses the name)
   newLabel: '',      // the current topic when it was opened
-  histOpen: false,   // the conversation panel is open
   hints: false,      // Shift is held: the arrow-key caps show at the neighbours
   spaceDown: false,  // Space is held over the map: the mouse moves the map
   panning: false,    // the map is being moved with the mouse (grabbing cursor)

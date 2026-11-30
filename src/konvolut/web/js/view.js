@@ -17,6 +17,7 @@ let manual = null;         // {s: screen px per canvas unit, x, y: canvas point 
 let saveTimer = null;
 let host = null;           // {size() -> [w, h], rect() -> DOMRect, bbox(id) -> box or null, setViewBox(text)}
 let asked = null;          // a layout asked for by askView, done after the next render
+let held = false;          // the current topic changed while the map was hidden: followed once it shows
 
 export function attachView(h) { host = h; }
 
@@ -100,7 +101,10 @@ function setView(v) {
 
 export function layoutView(animate, follow) {   // follow: the current topic has just changed
   if (!store.live) return;
-  if (follow) followCur();
+  // While the card takes the map's place the map has no size: its view (a manual one too) stays as it was,
+  // and a topic chosen meanwhile is followed when the map shows again (Card.js asks for a layout then).
+  if (store.cardFull) { held = held || !!follow; return; }
+  if (follow || held) { held = false; followCur(); }
   const to = manual ? manualView() : targetView();
   cancelAnimationFrame(viewAnim);
   viewAnim = 0;                              // 0 only while no slide is under way

@@ -23,11 +23,12 @@
 import { html, useEffect, useLayoutEffect } from '../lib.js';
 import { store, setState } from '../store.js';
 
+// the key of the hidden side keeps its old name, so a choice saved before the button was renamed still holds
 const SPLIT_KEY = 'konvolut.split', HIDDEN_KEY = 'konvolut.mapHidden';
 const paneRef = { current: null }, msgRef = { current: null }, boxRef = { current: null };
 const frames = new Map();   // topic id -> its frame (a Map: a topic may be called "constructor")
 let token = null;           // the access token the frames were made with
-let restored = false;       // the saved width and hidden map were applied (with the first embedded state)
+let restored = false;       // the saved width and hidden side were applied (with the first embedded state)
 const loads = new Map();    // frame -> {at, loaded}: its page started loading at `at` and told it had loaded at
                             // `loaded` (0: not yet); its terminal takes the keyboard by itself when it connects
 const LOAD_MAX = 10000;     // a page that has not loaded after this long is not waited for any more
@@ -43,7 +44,9 @@ function save(key, value) {
   try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch (e) {}
 }
 
-function stage() { return document.getElementById('stage'); }
+// the element of the page that takes the keyboard when no other one has it: the map, or the card while the
+// card takes the map's place (a hidden map cannot take it)
+function stage() { return document.getElementById(store.cardFull ? 'card' : 'stage'); }
 
 export function embedded() { return store.embedded; }
 
@@ -119,7 +122,7 @@ export function focusMap() {
   if (!store.embedded || !msgRef.current) return;
   wait = null;
   showFrames();
-  if (store.mapHidden) setMapHidden(false);
+  if (store.sideHidden) setSideHidden(false);
   const s = stage();
   if (s) { outside = s; s.focus({ preventScroll: true }); }
 }
@@ -128,17 +131,18 @@ export function focusMap() {
 function bodyClasses() {
   const b = document.body.classList;
   b.toggle('is-embedded', store.embedded);
-  b.toggle('is-map-hidden', store.embedded && store.mapHidden);
+  b.toggle('is-side-hidden', store.embedded && store.sideHidden);
 }
 
-function setMapHidden(hide) {
+// "Hide" (or M): Konvolut, that is the header, the map and the card, gives the whole window to the terminal
+function setSideHidden(hide) {
   save(HIDDEN_KEY, hide ? '1' : null);
-  setState({ mapHidden: hide });
+  setState({ sideHidden: hide });
   bodyClasses();                           // now, not after the render: the focus below needs the new layout
   if (hide) focusTerminal();               // the keys must not act on a map nobody sees
 }
 
-export function toggleMap() { if (store.embedded) setMapHidden(!store.mapHidden); }
+export function toggleSide() { if (store.embedded) setSideHidden(!store.sideHidden); }
 
 // a press on the map gives it the keyboard: a dot or the map being dragged cancels the browser's own
 // focus change, and the keyboard would stay in the terminal frame
@@ -185,7 +189,7 @@ function sync() {
     restored = true;
     const w = parseFloat(load(SPLIT_KEY));
     if (isFinite(w)) setWidth(w);
-    if (load(HIDDEN_KEY) === '1') setMapHidden(true);
+    if (load(HIDDEN_KEY) === '1') setSideHidden(true);
   }
   const inTerm = keyboardInTerminal();     // before the frame that has the keyboard is hidden or removed
   // the wait ends when the current topic changes, or when the keyboard has left the terminal side
@@ -272,7 +276,7 @@ function onBlur() {        // the keyboard went into a frame (or out of the wind
 function resizing() { return document.body.classList.contains('is-resizing'); }
 
 function splitDown(e) {
-  if (e.button !== 0 || store.mapHidden || e.target !== e.currentTarget) return;
+  if (e.button !== 0 || store.sideHidden || e.target !== e.currentTarget) return;
   e.preventDefault();
   e.currentTarget.setPointerCapture(e.pointerId);
   document.body.classList.add('is-resizing');
@@ -312,7 +316,7 @@ export function TerminalPane() {
     <div className="split" id="split" role="separator" aria-orientation="vertical" aria-controls="term"
         title="Drag to change the width of the terminal" onPointerDown=${splitDown} onPointerMove=${splitMove}
         onPointerUp=${endResize} onPointerCancel=${endResize} onLostPointerCapture=${endResize}>
-      <button type="button" className="split-show" id="map-show" title="Show the map (Ctrl+Alt+Space in the terminal, or M)"
-        onClick=${function () { setMapHidden(false); }}>Show map</button>
+      <button type="button" className="split-show" id="side-show" title="Show Konvolut again: the map and the card (Ctrl+Alt+Space in the terminal, or M)"
+        onClick=${function () { setSideHidden(false); }}>Show Konvolut</button>
     </div>`;
 }

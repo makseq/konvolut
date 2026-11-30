@@ -75,7 +75,6 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
   font: 600 0.8rem var(--font-body); white-space: nowrap; cursor: pointer;
 }
 .hbtn:hover { border-color: var(--c-ink); background: var(--c-wash); }
-.hbtn[aria-expanded="true"] { background: var(--c-ink); color: var(--c-panel); border-color: var(--c-ink); }
 .hbtn kbd { margin-left: 4px; }
 
 .notice {
@@ -115,24 +114,28 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
   color: #c9d1d9; font-size: 0.95rem;
 }
 .term-msg[hidden] { display: none; }
-.term-msg:focus, .stage:focus { outline: none; }
+.term-msg:focus, .stage:focus, .card:focus { outline: none; }
 .split { position: relative; flex: none; width: 6px; background: var(--c-rule); cursor: col-resize; touch-action: none; }
 .split:hover, .is-resizing .split { background: var(--c-ink-2); }
 .split-show { display: none; }
 .is-resizing { cursor: col-resize; -webkit-user-select: none; user-select: none; }
 .is-resizing iframe { pointer-events: none; }   /* else the frames take the mouse while the divider is dragged */
-.is-map-hidden .side { display: none; }
-.is-map-hidden .term { flex: 1 1 auto; }
-.is-map-hidden .split { width: 26px; cursor: default; }
-.is-map-hidden .split-show {
+/* "Hide": Konvolut (header, map, card) gives the window to the terminal; the divider becomes the button back */
+.is-side-hidden .side { display: none; }
+.is-side-hidden .term { flex: 1 1 auto; }
+.is-side-hidden .split { width: 26px; cursor: default; }
+.is-side-hidden .split-show {
   display: block; position: absolute; inset: 0; width: 100%; padding: 0; border: 0;
   background: var(--c-panel); color: var(--c-ink); font: 700 0.95rem var(--font-body); cursor: pointer;
   writing-mode: vertical-rl; letter-spacing: 0.06em;   /* the label read top to bottom along the strip */
 }
-.is-map-hidden .split-show:hover { background: var(--c-rule); }
+.is-side-hidden .split-show:hover { background: var(--c-rule); }
 
-/* map on top, card of the current topic below */
+/* map on top, card of the current topic below; "Hide map" in the card's tab strip gives the card the map's
+   height (the map stays in the page, hidden) */
 .main { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(140px, 46fr) minmax(0, 54fr); }
+.main.is-card-full { grid-template-rows: minmax(0, 1fr); }
+.main.is-card-full > .stage { display: none; }
 .stage { position: relative; min-height: 0; background: var(--c-panel); border-bottom: 2px solid var(--c-rule); overflow: hidden; }
 #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; -webkit-user-select: none; user-select: none; }
 #map.is-space, #map.is-space .node, #map.is-space .hint { cursor: grab; }
@@ -245,7 +248,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .lg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .lg svg { flex: none; overflow: visible; }
-.lg line, .pill line { stroke: var(--c-ink); }
+.lg line { stroke: var(--c-ink); }
 .lg .out { stroke: var(--c-accent); stroke-width: 3; }
 .lg .in { stroke: var(--c-looker); stroke-width: 3; }
 .lg .ring { fill: none; stroke: var(--c-accent); stroke-width: 2.5; }
@@ -263,16 +266,36 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .lg .kct { fill: var(--c-ink); font: 700 10.5px var(--font-body); text-anchor: middle; dominant-baseline: central; }
 kbd { font: 600 0.75rem var(--font-body); padding: 0 4px; border: 1px solid var(--c-rule); border-radius: 3px; background: var(--c-wash); color: var(--c-ink); }
 
-/* the card of the current topic */
-.card { min-height: 0; overflow-y: auto; background: var(--c-paper); padding: 10px 14px 18px; }
+/* the card of the current topic; its columns follow the card's own width, not the window's (with the
+   terminal in the window a wide window can hold a narrow card) */
+.card { min-height: 0; overflow-y: auto; background: var(--c-paper); padding: 10px 14px 18px; container-type: inline-size; }
 .c-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .c-head .fam { flex: none; font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-ink-2); }
 .c-name { flex: 1 1 auto; min-width: 0; margin: 0; font: 600 1.06rem/1.25 var(--font-display); }
-.c-about { margin: 5px 0 0; font-size: 0.84rem; color: var(--c-ink-2); white-space: pre-wrap; }
-.c-about.is-clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
 .c-visit { margin: 4px 0 0; font-size: 0.76rem; color: var(--c-ink-2); }
-.c-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 10px 14px; margin-top: 9px; align-items: start; }
-.c-col { display: grid; gap: 10px; min-width: 0; }
+/* the tab strip, and the panel of the selected tab under it; [hidden] is spelled out, so a display set on
+   these elements never shows a hidden one */
+.c-tabbar { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; border-bottom: 1px solid var(--c-rule); }
+.c-tabs { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; }
+.c-tabs [role="tab"] {
+  margin-bottom: -1px; padding: 5px 11px 4px; border: 0; border-bottom: 2px solid transparent; background: none;
+  color: var(--c-ink-2); font-size: 0.86rem; font-weight: 600; cursor: pointer;
+}
+.c-tabs [role="tab"]:hover { color: var(--c-ink); }
+.c-tabs [aria-selected="true"] { color: var(--c-ink); border-bottom-color: var(--c-accent); }
+.tab-n { margin-left: 5px; font-size: 0.78rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tab-n.is-mail { color: var(--c-new); }
+.c-full { margin-bottom: 4px; }
+.c-panel { margin-top: 9px; }
+.c-panel[hidden], .c-body[hidden], .later[hidden], details.sub[hidden] { display: none; }
+.c-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; align-items: start; }
+@container (max-width: 720px) {
+  .c-cols { grid-template-columns: minmax(0, 1fr); }
+}
+.c-about-sec { margin-top: 10px; }
+.c-about { margin: 0; font-size: 0.86rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* the lists of the previous topic's card while the new one is on its way: they take no clicks (Card.js) */
+.c-list[inert], .sec:has(> .c-list[inert]) h3 .cnt { opacity: 0.5; }
 .sec { padding: 8px 10px 9px; border: 1px solid var(--c-rule); border-radius: 5px; background: var(--c-panel); min-width: 0; }
 .sec h3 { display: flex; align-items: baseline; gap: 7px; margin: 0 0 5px; font: 600 0.9rem/1.3 var(--font-body); }
 .sec h3 .cnt { font-weight: 500; font-size: 0.78rem; color: var(--c-ink-2); }
@@ -293,10 +316,12 @@ kbd { font: 600 0.75rem var(--font-body); padding: 0 4px; border: 1px solid var(
 .act:hover { border-color: var(--c-ink-2); }
 .act.is-primary { background: var(--c-ink); color: var(--c-panel); border-color: var(--c-ink); }
 .acts input[type="date"] { padding: 0 4px; font-size: 0.78rem; border: 1px solid var(--c-ink-2); border-radius: 3px; background: var(--c-panel); }
+/* the open items, then a rule and the groups that are done with for now (deferred, done and dropped, read) */
+.later { margin-top: 8px; padding-top: 2px; border-top: 1px solid var(--c-rule); }
 details.sub { margin-top: 6px; }
 details.sub > summary { cursor: pointer; font-size: 0.8rem; font-weight: 600; color: var(--c-ink-2); }
 details.sub > ul { margin-top: 3px; }
-.qadd { display: flex; gap: 6px; margin-top: 7px; }
+.qadd { display: flex; gap: 6px; margin: 0 0 7px; }
 .qadd input, .qadd select { flex: 1 1 auto; min-width: 0; padding: 3px 7px; border: 1px solid var(--c-rule); border-radius: 3px; background: var(--c-paper); font-size: 0.84rem; }
 .qadd select { flex: 1 1 40%; }
 .qadd button { flex: none; }
@@ -309,20 +334,16 @@ details.sub > ul { margin-top: 3px; }
 .seg button[aria-pressed="true"] { background: var(--c-ink); color: var(--c-panel); font-weight: 600; }
 .x { padding: 0 6px; border: 1px solid transparent; border-radius: 3px; background: none; color: var(--c-ink-2); font-size: 0.9rem; line-height: 1.2; cursor: pointer; }
 .x:hover { border-color: var(--c-rule); color: var(--c-accent); }
-.mode-pill { display: inline-flex; align-items: center; gap: 5px; padding: 0 7px 0 5px; border-radius: 999px; background: var(--c-wash); font-size: 0.74rem; }
+.mode-pill { display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; border-radius: 999px; background: var(--c-wash); font-size: 0.74rem; }
 .mode-pill svg { flex: none; }
+.mode-pill line { stroke: currentColor; }
 .card-msg { padding: 10px 0; color: var(--c-ink-2); }
 
-/* reading panel: over the map and the card */
-.hist { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; background: var(--c-panel); }
-.hist[hidden] { display: none; }
-.h-head { display: flex; align-items: flex-start; gap: 10px; padding: 9px 14px 8px; border-bottom: 1px solid var(--c-rule); }
-.h-titles { flex: 1 1 auto; min-width: 0; }
-.h-title { margin: 0; font: 600 0.95rem/1.3 var(--font-body); }
-.h-sub { margin: 2px 0 0; font-size: 0.76rem; color: var(--c-ink-2); }
-.h-close { flex: none; padding: 3px 10px; border: 1px solid var(--c-rule); border-radius: 3px; background: var(--c-wash); font-weight: 600; font-size: 0.8rem; cursor: pointer; }
-.h-close:hover { border-color: var(--c-ink-2); }
-.h-list { flex: 1 1 auto; min-height: 0; margin: 0; padding: 4px 0 12px; overflow-y: auto; list-style: none; }
+/* the Conversation tab: a line about the messages, then the list, which scrolls with the card */
+.h-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 7px; }
+.h-sub { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 0.76rem; color: var(--c-ink-2); }
+.h-head .act { flex: none; }
+.h-list { margin: 0; padding: 4px 0 12px; list-style: none; border: 1px solid var(--c-rule); border-radius: 5px; background: var(--c-panel); }
 .h-empty { padding: 10px 14px; color: var(--c-ink-2); }
 .h-divider { margin: 14px 14px 4px; padding: 5px 0 4px; border-top: 2px solid var(--c-ink); font: 600 0.86rem var(--font-body); }
 .h-divider span { display: block; font-weight: 400; font-size: 0.76rem; color: var(--c-ink-2); }
@@ -350,7 +371,7 @@ details.sub > ul { margin-top: 3px; }
   white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; line-height: 1.45;
 }
 .msg-text.is-none { color: var(--c-ink-2); font-style: italic; }
-@media (max-width: 560px) {
+@container (max-width: 560px) {
   .msg-head { grid-template-columns: 64px minmax(0, 1fr); }
   .msg-date { display: none; }
   .msg-marks { padding-left: 86px; }

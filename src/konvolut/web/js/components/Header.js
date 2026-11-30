@@ -1,9 +1,9 @@
-// The header (session counter, "New topic"; "Hide map" with the terminal in the window) and the message
-// bar under it.
+// The header (session counter, "New topic"; "Hide" with the terminal in the window: it hides Konvolut,
+// the header, the map and the card, not the map alone) and the message bar under it.
 import { html } from '../lib.js';
 import { store } from '../store.js';
 import { openNew } from './NewTopicDialog.js';
-import { toggleMap } from './TerminalPane.js';
+import { toggleSide } from './TerminalPane.js';
 
 function Status() {
   const st = store.live;
@@ -20,7 +20,7 @@ function Status() {
 export function Header() {
   return html`<header className="bar">
     <h1 className="app">Konvolut</h1>
-    ${store.embedded ? html`<button type="button" className="hbtn" id="map-btn" title="Hide the map: the terminal takes the whole window (key M; Ctrl+Alt+Space in the terminal shows the map again)" onClick=${toggleMap}>Hide map<kbd>M</kbd></button>` : null}
+    ${store.embedded ? html`<button type="button" className="hbtn" id="side-hide" title="Hide Konvolut, the map and the card: the terminal takes the whole window (key M; Ctrl+Alt+Space in the terminal, or the bar at the right edge, shows Konvolut again)" onClick=${toggleSide}>Hide<kbd>M</kbd></button>` : null}
     <button type="button" className="hbtn" id="new-btn" title="Create a new topic next to the current one (key N; in the terminal Ctrl+Alt+N)" onClick=${openNew}>New topic<kbd>N</kbd></button>
     <${Status} />
   </header>`;
