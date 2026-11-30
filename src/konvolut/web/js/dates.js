@@ -1,15 +1,10 @@
-// Dates as the page shows them. The server sends ISO dates (YYYY-MM-DD) and times (YYYY-MM-DDTHH:MM...).
+// Dates as the page shows them. The server sends ISO dates (YYYY-MM-DD) and times (YYYY-MM-DDTHH:MM...). The
+// stamps of card items are not here: the card shows them as stored ("2026-11-29 22:10:14", or a date alone).
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function dayMonth(y, m, d) {                     // '28 Nov', or null for a month that does not exist
   const name = MONTHS[Number(m) - 1];
   return name ? Number(d) + ' ' + name : null;
-}
-
-// '2026-11-28' -> '28 Nov'; anything else is shown as it is
-export function shortDate(d) {
-  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(d || '');
-  return (m && dayMonth(m[1], m[2], m[3])) || d || '';
 }
 
 // a message time: [short, full], e.g. ['28 Nov 14:05', '2026-11-28 14:05']

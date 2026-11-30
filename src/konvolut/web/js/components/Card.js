@@ -13,7 +13,7 @@
 import { html, useState, useRef, useEffect, useLayoutEffect } from '../lib.js';
 import { store, setState, TABS, TAB_KEY } from '../store.js';
 import { MODES, MODE_CLS, MODE_SHORT, MODE_LONG, COLOR_NAMES } from '../constants.js';
-import { shortDate, visitTime, addDays } from '../dates.js';
+import { visitTime, addDays } from '../dates.js';
 import { call, focusTopic, loadCard } from '../api.js';
 import { askView } from '../view.js';
 import { icon } from '../icons.js';
@@ -175,7 +175,7 @@ function Inbox({ c }) {
   const nRead = c ? c.notes.filter(function (n) { return n.status !== 'new'; }) : [];
   function noteItem(n) {
     return html`<li key=${n.key} className=${itemCls(n)} data-ikey=${'note-' + n.key}>
-      <div className="it-text"><span className="it-meta">${shortDate(n.date) + ' from'}</span>${n.from ? html`<${TopicButton} id=${n.from} label=${n.from_label} />` : html`<span>an unknown topic</span>`}${': ' + n.text}<${NewMark} on=${n.new} /></div>
+      <div className="it-text"><span className="it-meta">${(n.date ? n.date + ' ' : '') + 'from'}</span>${n.from ? html`<${TopicButton} id=${n.from} label=${n.from_label} />` : html`<span>an unknown topic</span>`}${': ' + n.text}<${NewMark} on=${n.new} /></div>
       <div className="acts">
         ${n.status === 'new' ? html`<${Act} title="Mark the note as read" fkey=${'read-' + n.key} ico="read"
           onClick=${function () { call('/api/note/read', { id: c.id, key: n.key }); }}>mark read<//>` : null}
@@ -208,7 +208,7 @@ function Conclusions({ c }) {
       placeholder="New conclusion: what was decided or learned" label="New conclusion" />
     <ul id="concl" className="c-list" ...${busy(c)}>${c ? (list.length ? list.map(function (x) {
       return html`<li key=${x.key} className=${itemCls(x)}>
-        <div className="it-text">${x.date ? html`<span className="it-meta">${shortDate(x.date)}</span>` : null}${x.text}<${NewMark} on=${x.new} /></div>
+        <div className="it-text">${x.date ? html`<span className="it-meta">${x.date}</span>` : null}${x.text}<${NewMark} on=${x.new} /></div>
       </li>`;
     }) : html`<li className="empty">No conclusions yet.</li>`) : null}</ul>
   </section>`;
