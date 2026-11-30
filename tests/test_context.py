@@ -122,12 +122,14 @@ def test_prompt_delta_link_changes_and_notes(inst):
     start(inst, 'kitchen')
     set_link(inst, 'kitchen', 'shed', 'full_history')
     set_link(inst, 'kitchen', 'attic', None)
-    cards.add_note(inst, 'kitchen', 'attic', 'Attic', 'Mind the stairs')
+    note = cards.add_note(inst, 'kitchen', 'attic', 'Attic', 'Mind the stairs')
     text = delta(inst, 'kitchen')
     assert '### "Shed" (shed): this topic now sees everything in it' in text
     assert 'No conclusions yet.' in text
     assert 'This topic no longer sees "Attic" (attic).' in text
-    assert 'New notes for this topic:\n- %s · from "Attic" (attic): Mind the stairs' % cards.fmt_date(cards.today()) in text
+    # the session reads the note's stamp as the card holds it, with the time to the second
+    assert re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', note['date'])
+    assert 'New notes for this topic:\n- %s · from "Attic" (attic): Mind the stairs' % note['date'] in text
     set_link(inst, 'kitchen', 'shed', 'occasional_reference')
     text = delta(inst, 'kitchen')
     assert 'this topic now occasionally looks into its data. What it is about: Shed.' in text

@@ -1,3 +1,4 @@
+import datetime
 import os
 import re
 import subprocess
@@ -66,7 +67,7 @@ def test_lenient_parse():
 def test_unknown_lines_and_sections_survive_a_write(inst):
     with open(inst.card_path('pantry'), 'w', encoding='utf-8') as f:
         f.write(LENIENT)
-    cards.add_conclusion(inst, 'pantry', 'A new one', 'Pantry')
+    new = cards.add_conclusion(inst, 'pantry', 'A new one', 'Pantry')
     out = open(inst.card_path('pantry'), encoding='utf-8').read()
     for keep in ('free text before the first section stays', 'not a bullet: kept as it is',
                  '  - indented: a detail of the item above', '## Recipes',
@@ -75,8 +76,7 @@ def test_unknown_lines_and_sections_survive_a_write(inst):
         assert keep in out.split('\n'), keep
     # a new item goes after the last non-empty line of its section
     lines = out.split('\n')
-    assert lines.index('  - indented: a detail of the item above') + 1 == \
-        lines.index('- %s · A new one' % cards.fmt_date(cards.today()))
+    assert lines.index('  - indented: a detail of the item above') + 1 == lines.index('- %s · A new one' % new['date'])
     # lenient debts got their numbers written, untouched items keep their raw line
     assert '- [9] open · Buy labels.' in lines and '- [10] done · Clean the floor.' in lines
     assert '- [4] open · 2026-03-01 · Fix the door.' in lines
@@ -223,3 +223,91 @@ def test_keys_and_fingerprints():
     twice = cards.parse_card('# T\n## Conclusions\n- 2026-01-01 · same\n- 2026-01-01 · same\n')
     k = [x['key'] for x in twice.items('conclusions')]
     assert k[1] == k[0] + '-2'
+
+
+STAMP = r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}'
+STAMPED = '''# Porch
+
+## Conclusions
+- 2026-03-01 · Written before the program wrote times.
+- 05.03.2026 · A date written the other way round.
+- 06.03.2026 10:11:12 · The other way round, with the time.
+- 2026-11-30 14:03:22 · Written with the time.
+
+## Debts
+- [1] open · 2026-03-01 · An old debt.
+- [2] done · 2026-11-30 14:05:09 · Closed with the time.
+- [3] deferred until 2099-01-01 · 2026-11-30 14:06:00 · Deferred with the time.
+
+## Inbox
+- 2026-03-05 · new · from kitchen "Kitchen" · An old note.
+- 2026-11-30 09:00:01 · new · from garden "Garden" · A note with the time.
+'''
+
+
+def test_item_stamps_with_and_without_the_time():
+    c = cards.parse_card(STAMPED)
+    concl = c.items('conclusions')
+    assert [(x['date'], x['text']) for x in concl] == [
+        ('2026-03-01', 'Written before the program wrote times.'),
+        ('2026-03-05', 'A date written the other way round.'),
+        ('2026-03-06 10:11:12', 'The other way round, with the time.'), ('2026-11-30 14:03:22', 'Written with the time.')]
+    assert [(d['num'], d['status'], d['until'], d['date']) for d in c.items('debts')] == [
+        (1, 'open', '', '2026-03-01'), (2, 'done', '', '2026-11-30 14:05:09'),
+        (3, 'deferred', '2099-01-01', '2026-11-30 14:06:00')]
+    assert [(n['date'], n['from'], n['text']) for n in c.items('inbox')] == [
+        ('2026-03-05', 'kitchen', 'An old note.'), ('2026-11-30 09:00:01', 'garden', 'A note with the time.')]
+    # an old item keeps the key it had (made from its date alone), and a card nobody changed is written back
+    # byte for byte
+    assert concl[0]['key'] == 'c' + cards.short_hash('2026-03-01', concl[0]['text'])
+    assert c.render() == STAMPED
+    # an item rewritten for another reason (here a duplicate number) keeps its seconds
+    dup = cards.parse_card(STAMPED.replace('- [2] done', '- [1] done'))
+    assert '- [4] done · 2026-11-30 14:05:09 · Closed with the time.' in dup.render().split('\n')
+
+
+def test_written_items_carry_the_time_to_the_second(inst):
+    before = datetime.datetime.now().replace(microsecond=0)
+    written = [cards.add_conclusion(inst, 'attic', 'Boards are dry'), cards.add_debt(inst, 'attic', 'Fix the hatch'),
+               cards.add_note(inst, 'attic', 'garden', 'Garden', 'Mind the stairs')]
+    for status, until in (('done', None), ('dropped', None), ('deferred', '2099-12-31'), ('open', None)):
+        written.append(cards.set_debt_status(inst, 'attic', 1, status, until))
+    key = cards.load_card(inst, 'kitchen').items('inbox')[0]['key']
+    written.append(cards.note_to_debt(inst, 'kitchen', key))
+    after = datetime.datetime.now()
+    for it in written:
+        assert re.fullmatch(STAMP, it['date']), it
+        assert before <= datetime.datetime.strptime(it['date'], '%Y-%m-%d %H:%M:%S') <= after, it
+    lines = open(inst.card_path('attic'), encoding='utf-8').read().split('\n')
+    assert '- [1] open · %s · Fix the hatch' % written[-2]['date'] in lines
+    assert cards.load_card(inst, 'attic').debt(1)['date'] == written[-2]['date']
+    # the note made into a debt keeps its old date, and no time is made up for it
+    assert '- 2026-03-05 · read · from garden "Garden" · Herbs could grow on the kitchen sill.' in \
+        open(inst.card_path('kitchen'), encoding='utf-8').read().split('\n')
+
+
+def test_a_note_marked_read_keeps_its_stamp_and_key(inst):
+    with open(inst.card_path('attic'), 'w', encoding='utf-8') as f:
+        f.write('# Attic\n\n## Inbox\n- 2026-11-30 09:00:01 · new · from garden "Garden" · Mind the stairs.\n'
+                '- 2026-03-05 · new · from kitchen "Kitchen" · An old note.\n')
+    keys = [n['key'] for n in cards.load_card(inst, 'attic').items('inbox')]
+    for key in keys:
+        cards.mark_note_read(inst, 'attic', key)
+    lines = open(inst.card_path('attic'), encoding='utf-8').read().split('\n')
+    assert '- 2026-11-30 09:00:01 · read · from garden "Garden" · Mind the stairs.' in lines
+    assert '- 2026-03-05 · read · from kitchen "Kitchen" · An old note.' in lines
+    notes = cards.load_card(inst, 'attic').items('inbox')
+    assert [n['key'] for n in notes] == keys and [n['status'] for n in notes] == ['read', 'read']
+
+
+def test_a_deferral_until_stays_a_calendar_date(inst):
+    cards.add_debt(inst, 'attic', 'Fix the hatch')
+    d = cards.set_debt_status(inst, 'attic', 1, 'deferred', '2099-12-31')
+    assert d['until'] == '2099-12-31' and re.fullmatch(STAMP, d['date'])
+    assert '- [1] deferred until 2099-12-31 · %s · Fix the hatch' % d['date'] in \
+        open(inst.card_path('attic'), encoding='utf-8').read().split('\n')
+    with pytest.raises(KonvolutError, match='YYYY-MM-DD'):
+        cards.set_debt_status(inst, 'attic', 1, 'deferred', '2099-12-31 10:00:00')
+    # a time after "until" in a hand-written line is not understood, as any other bad date there
+    c = cards.parse_card('# T\n## Debts\n- [1] deferred until 2099-12-31 10:00:00 · 2026-11-30 · Fix the hatch\n')
+    assert (c.debt(1)['status'], c.debt(1)['until'], c.debt(1)['date']) == ('open', '', '')

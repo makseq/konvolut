@@ -4,17 +4,18 @@ Free text before the first "## " header and any unknown line or section are kept
 are. Known sections and their item lines (one item = one line):
 
   ## About         free text
-  ## Conclusions   - YYYY-MM-DD · text
-  ## Debts         - [N] open · YYYY-MM-DD · text
+  ## Conclusions   - YYYY-MM-DD HH:MM:SS · text
+  ## Debts         - [N] open · YYYY-MM-DD HH:MM:SS · text
                    status: open | done | dropped | deferred until YYYY-MM-DD;
-                   the date is that of the last status change
-  ## Inbox         - YYYY-MM-DD · new · from <topic id> "label" · text     (new | read)
+                   the stamp is that of the last status change
+  ## Inbox         - YYYY-MM-DD HH:MM:SS · new · from <topic id> "label" · text     (new | read)
 
-The parser is lenient: a debt line without number or status, "- [ ] text" and "- [x] text",
-and dates written as DD.MM.YYYY are understood; such a line is rewritten in the canonical
-form only when the program changes it. Indented lines are details of the item above and are
-kept as text. Every change re-reads the card under the write lock and replaces the file
-atomically.
+An item's stamp is its date and the local time to the second; items written before the program
+wrote times have the date alone and keep it. The parser is lenient: a debt line without number
+or status, "- [ ] text" and "- [x] text", and dates written as DD.MM.YYYY are understood; such a
+line is rewritten in the canonical form only when the program changes it. Indented lines are
+details of the item above and are kept as text. Every change re-reads the card under the write
+lock and replaces the file atomically.
 """
 import datetime
 import hashlib
@@ -29,11 +30,19 @@ CARD_TRIES = 5     # a change is applied again this many times while someone els
 
 # ---------- dates ----------
 
+# DATE is a calendar date, all that a deferral's "until" ever holds; STAMP is an item's stamp: a date,
+# followed by the local time to the second on items written since the program writes times.
 DATE = r'\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4}'
+STAMP = r'(?:' + DATE + r')(?:\s+\d{2}:\d{2}:\d{2})?'
 
 
 def today():
     return datetime.date.today()
+
+
+def now_stamp():
+    """The stamp of an item written or changed now: the local date and time to the second."""
+    return datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def fmt_date(d):
@@ -55,6 +64,13 @@ def norm_date(s):
     return fmt_date(d) if d else (s or '').strip()
 
 
+def norm_stamp(s):
+    """The date of a stamp as YYYY-MM-DD and its time as written: a stamp with a date alone stays so,
+    and keys made from it stay what they were."""
+    parts = (s or '').split(None, 1)
+    return ' '.join([norm_date(parts[0])] + parts[1:]) if parts else ''
+
+
 def one_line(s):
     return re.sub(r'\s+', ' ', str(s or '')).strip()
 
@@ -74,25 +90,25 @@ def _norm_head(s):
 SECTION_KIND = {_norm_head(title): kind for kind, title in SECTIONS}
 HEAD_RE = re.compile(r'^#{2,3}\s+(.*?)\s*$')
 BULLET = r'^[-*•]\s+'
-CONCL_RE = re.compile(BULLET + r'(?:(?P<date>' + DATE + r')\s*' + DOT + r'\s*)?(?P<text>\S.*?)\s*$')
+CONCL_RE = re.compile(BULLET + r'(?:(?P<date>' + STAMP + r')\s*' + DOT + r'\s*)?(?P<text>\S.*?)\s*$')
 CHECK_RE = re.compile(BULLET + r'\[(?P<x>[ xX])\]\s+(?P<text>\S.*?)\s*$')
 DEBT_RE = re.compile(
     BULLET + r'(?:\[(?P<num>\d+)\]\s*)?'
     r'(?:(?P<status>open|done|dropped|deferred\s+until\s+(?P<until>' + DATE + r'))'
-    r'\s*(?:' + DOT + r'\s*(?P<date>' + DATE + r')\s*)?' + DOT + r'\s*)?'
+    r'\s*(?:' + DOT + r'\s*(?P<date>' + STAMP + r')\s*)?' + DOT + r'\s*)?'
     r'(?P<text>\S.*?)\s*$', re.I)
 NOTE_RE = re.compile(
-    BULLET + r'(?:(?P<date>' + DATE + r')\s*' + DOT + r'\s*)?'
+    BULLET + r'(?:(?P<date>' + STAMP + r')\s*' + DOT + r'\s*)?'
     r'(?:(?P<status>new|read)\s*' + DOT + r'\s*)?'
     r'(?:from\s+(?P<from>[A-Za-z0-9_]+)(?:\s*"(?P<flabel>[^"]*)")?\s*' + DOT + r'\s*)?'
     r'(?P<text>\S.*?)\s*$', re.I)
 STATUS_WORD = {'open': 'open', 'done': 'done', 'dropped': 'dropped', 'deferred': 'deferred until'}
 ABOUT_EMPTY = '(not described yet)'
-CARD_HINT = ('<!-- A topic card of the topic map. Item lines: conclusion "- YYYY-MM-DD ' + DOT + ' text"; '
-             'debt "- [number] open ' + DOT + ' YYYY-MM-DD ' + DOT + ' text" (instead of "open" it can be: done, '
-             'dropped, deferred until YYYY-MM-DD; the date is that of the last status change); note from another '
-             'topic "- YYYY-MM-DD ' + DOT + ' new ' + DOT + ' from topic_id "label" ' + DOT + ' text" (new or read). '
-             'The program leaves other lines and sections alone. -->')
+CARD_HINT = ('<!-- A topic card of the topic map. Item lines: conclusion "- YYYY-MM-DD HH:MM:SS ' + DOT + ' text"; '
+             'debt "- [number] open ' + DOT + ' YYYY-MM-DD HH:MM:SS ' + DOT + ' text" (instead of "open" it can be: '
+             'done, dropped, deferred until YYYY-MM-DD; the time is that of the last status change); note from '
+             'another topic "- YYYY-MM-DD HH:MM:SS ' + DOT + ' new ' + DOT + ' from topic_id "label" ' + DOT + ' text" '
+             '(new or read). The time may be left out. The program leaves other lines and sections alone. -->')
 
 
 def short_hash(*parts):
@@ -104,7 +120,7 @@ def parse_item(kind, line):
     if kind == 'conclusions':
         m = CONCL_RE.match(s)
         if m:
-            return {'t': 'c', 'date': norm_date(m['date']), 'text': m['text'], 'raw': line}
+            return {'t': 'c', 'date': norm_stamp(m['date']), 'text': m['text'], 'raw': line}
     elif kind == 'debts':
         m = CHECK_RE.match(s)
         if m:
@@ -117,12 +133,12 @@ def parse_item(kind, line):
                       else 'dropped' if st.startswith('dropped') else 'deferred')
             return {'t': 'd', 'num': int(m['num']) if m['num'] else None, 'status': status,
                     'until': norm_date(m['until']) if status == 'deferred' else '',
-                    'date': norm_date(m['date']), 'text': m['text'], 'raw': line}
+                    'date': norm_stamp(m['date']), 'text': m['text'], 'raw': line}
     elif kind == 'inbox':
         m = NOTE_RE.match(s)
         if m:
             st = (m['status'] or 'new').lower()
-            return {'t': 'n', 'date': norm_date(m['date']), 'status': 'read' if st.startswith('read') else 'new',
+            return {'t': 'n', 'date': norm_stamp(m['date']), 'status': 'read' if st.startswith('read') else 'new',
                     'from': m['from'] or '', 'from_label': m['flabel'] or '', 'text': m['text'], 'raw': line}
     return None
 
@@ -312,7 +328,7 @@ def add_conclusion(inst, tid, text, title=None):
     text = one_line(text)
     if not text:
         raise KonvolutError('Empty conclusion: write some text.')
-    return update_card(inst, tid, lambda c: c.add('conclusions', {'t': 'c', 'date': fmt_date(today()), 'text': text}),
+    return update_card(inst, tid, lambda c: c.add('conclusions', {'t': 'c', 'date': now_stamp(), 'text': text}),
                        title)
 
 
@@ -321,7 +337,7 @@ def add_debt(inst, tid, text, title=None):
     if not text:
         raise KonvolutError('Empty debt: write some text.')
     return update_card(inst, tid, lambda c: c.add('debts', {'t': 'd', 'num': None, 'status': 'open', 'until': '',
-                                                            'date': fmt_date(today()), 'text': text}), title)
+                                                            'date': now_stamp(), 'text': text}), title)
 
 
 def set_debt_status(inst, tid, num, status, until=None):
@@ -343,7 +359,7 @@ def set_debt_status(inst, tid, num, status, until=None):
         if it is None:
             nums = ', '.join(str(d['num']) for d in card.items('debts')) or 'no debts'
             raise KonvolutError('The card has no debt number %s (there are: %s).' % (num, nums))
-        it.update(status=status, until=u, date=fmt_date(today()), dirty=True)
+        it.update(status=status, until=u, date=now_stamp(), dirty=True)
         card.finalize()
         return it
     return update_card(inst, tid, fn)
@@ -354,7 +370,7 @@ def add_note(inst, to_tid, from_tid, from_label, text, title=None):
     if not text:
         raise KonvolutError('Empty note: write some text.')
     return update_card(inst, to_tid, lambda c: c.add('inbox', {
-        't': 'n', 'date': fmt_date(today()), 'status': 'new', 'from': from_tid or '',
+        't': 'n', 'date': now_stamp(), 'status': 'new', 'from': from_tid or '',
         'from_label': from_label or '', 'text': text}), title)
 
 
@@ -379,6 +395,6 @@ def note_to_debt(inst, tid, key):
             raise KonvolutError(NOTE_GONE)
         it.update(status='read', dirty=True)
         src = it['from_label'] or it['from']
-        return card.add('debts', {'t': 'd', 'num': None, 'status': 'open', 'until': '', 'date': fmt_date(today()),
+        return card.add('debts', {'t': 'd', 'num': None, 'status': 'open', 'until': '', 'date': now_stamp(),
                                   'text': it['text'] + (' (from a note of topic "%s")' % src if src else '')})
     return update_card(inst, tid, fn)

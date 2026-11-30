@@ -372,17 +372,20 @@ Where the beds go and what grows in them.
 
 ## Conclusions
 - 2026-03-01 · Beds go to the south side.
+- 2026-03-04 09:12:40 · The soil is clay: add sand.
 
 ## Debts
-- [1] open · 2026-03-01 · Buy seeds for carrots.
-- [2] done · 2026-03-02 · Measure the beds.
-- [3] deferred until 2026-04-01 · 2026-03-03 · Build a greenhouse.
+- [1] open · 2026-03-01 14:05:09 · Buy seeds for carrots.
+- [2] done · 2026-03-02 18:30:00 · Measure the beds.
+- [3] deferred until 2026-04-01 · 2026-03-03 11:02:57 · Build a greenhouse.
 
 ## Inbox
-- 2026-03-05 · new · from kitchen "Kitchen" · Herbs could grow on the kitchen sill.
+- 2026-03-05 16:44:21 · new · from kitchen "Kitchen" · Herbs could grow on the kitchen sill.
 ```
 
-A debt's date is that of its last status change; a note is `new` or `read`. The parser is
+An item is stamped with the local date and time to the second when it was written; a debt's stamp
+is that of its last status change. Items written before the program wrote times carry the date
+alone and keep it. A deferral's `until` is a date; a note is `new` or `read`. The parser is
 lenient (`- [ ] text`, `- [x] text`, a debt line without number or status) and never touches
 lines and sections it does not know. Every change re-reads the file under one lock and replaces
 it in one step, so your edits and the sessions' edits do not overwrite each other.

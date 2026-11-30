@@ -1,3 +1,4 @@
+import re
 import subprocess
 import sys
 
@@ -22,12 +23,14 @@ def cli(home, *argv, topic='garden'):
 
 
 def test_conclude_and_debt(inst):
-    day = cards.fmt_date(cards.today())
-    assert run(inst, 'conclude', 'Mulch', 'in', 'the', 'morning') == \
-        'Conclusion recorded in the card of topic "Garden" (%s).' % day
+    said = run(inst, 'conclude', 'Mulch', 'in', 'the', 'morning')
     assert run(inst, 'debt', 'Fix the fence') == 'Debt [4] added to the card of topic "Garden".'
     c = cards.load_card(inst, 'garden')
-    assert c.items('conclusions')[-1]['text'] == 'Mulch in the morning'
+    concl = c.items('conclusions')[-1]
+    assert concl['text'] == 'Mulch in the morning'
+    # the answer names the conclusion's stamp as the card holds it: the date and the time to the second
+    assert said == 'Conclusion recorded in the card of topic "Garden" (%s).' % concl['date']
+    assert re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', concl['date'])
     assert c.debt(4)['status'] == 'open'
 
 

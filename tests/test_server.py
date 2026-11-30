@@ -273,6 +273,19 @@ def test_card_actions(server):
     assert server.post('/api/debt/add', {'id': 'pond', 'text': 'x'})[1]['message'] == 'No such topic: pond'
 
 
+def test_a_card_answer_carries_the_stamps_as_stored(server, inst):
+    atomic_write(inst.card_path('attic'), '# Attic\n\n## Conclusions\n- 2026-03-03 · Insulate before winter.\n'
+                 '- 2026-11-30 14:03:22 · Boards are dry.\n\n## Debts\n'
+                 '- [1] done · 2026-11-30 14:05:09 · Fix the hatch.\n\n'
+                 '## Inbox\n- 2026-11-30 09:00:01 · new · from garden "Garden" · Mind the stairs.\n')
+    c = server.get('/api/card?id=attic')[1]
+    assert [x['date'] for x in c['conclusions']] == ['2026-03-03', '2026-11-30 14:03:22']
+    assert (c['debts'][0]['date'], c['notes'][0]['date']) == ('2026-11-30 14:05:09', '2026-11-30 09:00:01')
+    r = server.post('/api/debt/status', {'id': 'attic', 'num': 1, 'status': 'open'})[1]
+    assert r['card']['debts'][0]['date'] == cards.load_card(inst, 'attic').debt(1)['date']
+    assert re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', r['card']['debts'][0]['date'])
+
+
 def test_new_marks_and_visits(server, monkeypatch, inst):
     monkeypatch.setattr(launcher, 'VISIT_MIN', 0.0)
     cards.add_conclusion(inst, 'garden', 'A session wrote this')
