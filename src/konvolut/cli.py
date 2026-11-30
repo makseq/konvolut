@@ -3,15 +3,16 @@
   konvolut install                         (a link in ~/.local/bin, so that konvolut runs in any folder)
   konvolut [--home PATH | --project PATH] init [--workdir PATH]
   konvolut [--home PATH | --project PATH] start | stop | status
-  konvolut [--home PATH] move left|right|up|down | focus TOPIC_ID | new-form | focus-map
-  konvolut [--home PATH] serve | session-file PATH [TOPIC_ID] | print-command TOPIC_ID
+  konvolut [--home PATH | --project PATH] move left|right|up|down | focus TOPIC_ID | new-form | focus-map
+  konvolut [--home PATH | --project PATH] serve | session-file PATH [TOPIC_ID] | print-command TOPIC_ID
   konvolut term-attach TOPIC_ID TOKEN      (run by ttyd for a frame of the page; home from $KONVOLUT_HOME)
-  konvolut [--home PATH] hook-start TOPIC_ID | hook-prompt TOPIC_ID [mark] | hook-stop TOPIC_ID | hook-ask TOPIC_ID
-  konvolut [--home PATH] conclude|debt|done|drop|defer|reopen|note|new ...   (for a topic session)
-  konvolut [--home PATH] read [TOPIC_ID] ...                                 (a topic's own Claude Code conversation)
+  konvolut --home PATH hook-start TOPIC_ID | hook-prompt TOPIC_ID [mark] | hook-stop TOPIC_ID | hook-ask TOPIC_ID
+  konvolut [--home PATH | --project PATH] conclude|debt|done|drop|defer|reopen|note|new ...   (topic sessions)
+  konvolut [--home PATH | --project PATH] read [TOPIC_ID] ...   (a topic's own Claude Code conversation)
   konvolut [--home PATH | --project PATH] migrate extract|check|apply|install-skill ...   (bring an old session in)
 
-Which map a command uses is in config.py (choose_home, open_map).
+Which map a command uses is in config.py (choose_home, open_map); topic sessions, their hooks and the
+terminal always get the map's own folder ($KONVOLUT_HOME or --home).
 """
 import os
 import re
