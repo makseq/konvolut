@@ -14,9 +14,10 @@ and excerpts are sorted by theme into bundles, each of them a *Konvolut*.
   of notes from other topics. Sessions write to their card with short commands; you can mark
   debts on the canvas or edit the card file by hand. The card's tabs: Debts (the inbox and the
   debts side by side), Conclusions, Conversation (the topic's messages) and Settings (its links,
-  its colour and its description). The bar between the map and the card is dragged to share
-  the height between them (the browser remembers it); "Hide map" at the end of the tabs gives
-  the card the map's height.
+  its colour and its description). The lists of notes, debts and conclusions show the newest
+  item first; the Conversation tab reads as a conversation, oldest first. The bar between the
+  map and the card is dragged to share the height between them (the browser remembers it);
+  "Hide map" at the end of the tabs gives the card the map's height.
 - The page is light or dark as the system is set; the switch in the header (Auto, Light, Dark)
   fixes one of them, and the browser remembers the choice. The terminal stays dark in both.
 
@@ -472,6 +473,7 @@ src/konvolut/
     js/keys.js          keyboard (shortcuts follow the physical keys)
     js/edges.js         the routes of the current topic's links on the map (plain geometry, tested with node)
     js/rich.js          the file paths and `code` in the texts of card items (tested with node)
+    js/order.js         the order of card items on the page, newest first (tested with node)
     js/dates.js, constants.js, icons.js, marks.js   small shared parts (icons: the line icons of the
                         buttons; marks: the moving marks of a dot, for the map and the legend)
     js/theme.js         a classic script run before the stylesheet: the chosen colour scheme, so the
@@ -484,7 +486,8 @@ src/konvolut/
 .claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
 tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, ttyd, browser or network;
                         the tests that need tmux skip themselves without it, the tests of the link
-                        routing and of the card texts' paths (tests/js/) without node)
+                        routing, of the card texts' paths and of the card items' order (tests/js/)
+                        without node)
 ```
 
 The map folder holds `config.json`, `state.json` (topics, places, colours, links, session ids),

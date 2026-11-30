@@ -46,8 +46,8 @@ python3 -m pytest -q tests/test_repo_hygiene.py
 - [design/map-per-project.md](design/map-per-project.md): one map per project folder, `--project`, port
   choice for new maps, `konvolut install`.
 - [design/card-tabs-and-look.md](design/card-tabs-and-look.md): the card in tabs, item stamps to the
-  second, the Auto, Light and Dark scheme, marks outside the dots, links in 45-degree runs (one line per
-  neighbour, routed by a small search), a topic's own colour.
+  second, its lists newest first, the Auto, Light and Dark scheme, marks outside the dots, links in
+  45-degree runs (one line per neighbour, routed by a small search), a topic's own colour.
 - [design/terminal-selection.md](design/terminal-selection.md): mouse selection, the "Text copied" note,
   Shift+Enter and typing in the embedded terminal (tmux bindings, the script added to ttyd's page).
 - [research/deepseek-as-model.md](research/deepseek-as-model.md): DeepSeek as the model behind topic

@@ -10,12 +10,13 @@
   side stay within their dot), `cfe777f` (a failed colour choice gives back the confirmed colour),
   `b5c93c5` (every item stamp shown as stored), `7753d2d` (the migration texts name the Conversation tab).
 - **Code:** `src/konvolut/web/` (`style.css`; `js/theme.js`, `js/store.js`, `js/api.js`, `js/keys.js`,
-  `js/constants.js`, `js/edges.js` (the link routing), `js/rich.js` (paths and code in card texts);
+  `js/constants.js`, `js/edges.js` (the link routing), `js/rich.js` (paths and code in card texts), `js/order.js` (the order of card items);
   `js/components/Card.js`, `Choosers.js` (the link form's choosers), `HistoryPanel.js`, `MapCanvas.js`,
   `MapSplit.js` (the bar between the map and the card), `Header.js`, `Legend.js`), `src/konvolut/cards.py` (stamps), `src/konvolut/layout.py` (the
   shapes new topics must not overlap), `src/konvolut/state.py` and `src/konvolut/server.py` (the topic's
-  colour). Tests: `tests/test_cards.py`, `tests/test_state.py`, `tests/test_server.py`, `tests/test_edges.py`
-  and `tests/test_rich.py` (they run `tests/js/edges_test.mjs` and `tests/js/rich_test.mjs` with node). The page itself was checked with scripted headless Chromium
+  colour). Tests: `tests/test_cards.py`, `tests/test_state.py`, `tests/test_server.py`, `tests/test_edges.py`,
+  `tests/test_rich.py` and `tests/test_order.py` (they run `tests/js/edges_test.mjs`, `tests/js/rich_test.mjs`
+  and `tests/js/order_test.mjs` with node). The page itself was checked with scripted headless Chromium
   on throwaway maps, outside the test suite (a standing project rule: no browser tests in the suite).
   User-facing description: the README's introduction (the page, its tabs, the scheme switch) and "Card
   file".
@@ -123,6 +124,16 @@ topic and the only strong word of the line, then its stamp; of a debt, its numbe
 its status ("done 2026-...", "deferred until ...", which left the button row); of a conclusion, its stamp.
 "new" ends the head line. Items have 12 px above and below, the head 2 px over the text, the buttons 6 px under
 it. A quick-add field is the first row of its list, with the same hairline under it.
+
+**Newest first.** The lists were later turned round, as the owner asked: the inbox (unread and read), the open,
+deferred and closed debts and the conclusions show their newest item first, under the quick-add field. Notes and
+conclusions are ordered by their stamp, a date alone counting as that day's 00:00:00; items without a stamp come
+after the dated ones, and equal stamps and undated items go by their place in the file, the later one first. Debts
+go by number, the highest first: numbers grow as debts are written, while a debt's stamp is its last status change.
+Only the page sorts (`js/order.js`, a pure module tested with node in `tests/js/order_test.mjs`, which returns
+sorted copies and keeps every item's key); the card file keeps its order and the texts sessions receive are not
+changed. The Conversation tab stays oldest first. The focus after an action is kept as before: it follows the same
+item into its new list, or to that list's summary when the list is folded.
 
 **Paths and code in item texts** are set apart: text in backticks (shown without them) and file paths are drawn
 as code, in a monospace system font a little smaller than the text, on a quiet wash with rounded corners,

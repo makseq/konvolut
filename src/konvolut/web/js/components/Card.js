@@ -8,6 +8,9 @@
 // closed when another topic's card is shown, and the lists of the link form's choosers when the topic or the
 // tab changes.
 //
+// Every list of items is drawn newest first (order.js): notes and conclusions by their stamp, debts by number; the
+// card file keeps its own order. The quick-add field stays above its list.
+//
 // A topic chosen on the page is current at once, its card comes a moment later. Until then the lists of
 // the card on screen, the previous topic's, stay visible but dimmed and inert (no clicks, no keys), so none
 // of their buttons acts on the topic that was left; the forms already work on the new topic.
@@ -19,6 +22,7 @@ import { call, focusTopic, loadCard } from '../api.js';
 import { askView } from '../view.js';
 import { icon } from '../icons.js';
 import { splitRich } from '../rich.js';
+import { byStampNewestFirst, byNumberNewestFirst } from '../order.js';
 import { colorClass } from './MapCanvas.js';
 import { toast } from './Toast.js';
 import { HistoryPanel, onConversationKey } from './HistoryPanel.js';
@@ -99,9 +103,10 @@ function QuickAdd({ formId, inputId, path, done, placeholder, label }) {
 function Debts({ c }) {
   const [defer, setDefer] = useState(null);   // the open "defer until" picker: {id: topic of the card, num, date}
   const dateRef = useRef(null), focusDate = useRef(false);
-  const open = c ? c.debts.filter(function (d) { return d.state === 'open'; }) : [];
-  const def = c ? c.debts.filter(function (d) { return d.state === 'deferred'; }) : [];
-  const closed = c ? c.debts.filter(function (d) { return d.state === 'done' || d.state === 'dropped'; }) : [];
+  const all = c ? byNumberNewestFirst(c.debts) : [];
+  const open = all.filter(function (d) { return d.state === 'open'; });
+  const def = all.filter(function (d) { return d.state === 'deferred'; });
+  const closed = all.filter(function (d) { return d.state === 'done' || d.state === 'dropped'; });
   // the picker belongs to an open debt of the card shown; another topic's card or a debt that is no longer
   // open closes it
   const deferNum = defer && c && defer.id === c.id && open.some(function (d) { return d.num === defer.num; }) ? defer.num : null;
@@ -184,8 +189,9 @@ function Debts({ c }) {
 /* ---------- inbox ---------- */
 
 function Inbox({ c }) {
-  const nNew = c ? c.notes.filter(function (n) { return n.status === 'new'; }) : [];
-  const nRead = c ? c.notes.filter(function (n) { return n.status !== 'new'; }) : [];
+  const all = c ? byStampNewestFirst(c.notes) : [];
+  const nNew = all.filter(function (n) { return n.status === 'new'; });
+  const nRead = all.filter(function (n) { return n.status !== 'new'; });
   // the head of a note: its sender, the one strong word of the line, then its stamp and "new"
   function noteItem(n) {
     return html`<li key=${n.key} className=${itemCls(n)} data-ikey=${'note-' + n.key}>
@@ -217,7 +223,7 @@ function Inbox({ c }) {
 /* ---------- conclusions ---------- */
 
 function Conclusions({ c }) {
-  const list = c ? c.conclusions : [];
+  const list = c ? byStampNewestFirst(c.conclusions) : [];
   return html`<section className="sec" aria-labelledby="h-concl">
     <h3 id="h-concl">Conclusions <span className="cnt" id="concl-cnt">${list.length ? String(list.length) : ''}</span></h3>
     <${QuickAdd} formId="concl-add" inputId="concl-text" path="/api/conclusion/add" done="Conclusion recorded"
