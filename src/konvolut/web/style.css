@@ -285,12 +285,15 @@ kbd {
 .lg .kct { fill: var(--c-ink); font: 700 10.5px var(--font); text-anchor: middle; dominant-baseline: central; }
 
 /* the card of the current topic; its columns follow the card's own width, not the window's (with the
-   terminal in the window a wide window can hold a narrow card) */
+   terminal in the window a wide window can hold a narrow card). Its scrollbar, and the choosers' lists', are thin
+   and in the page's colours */
 .card { min-height: 0; overflow-y: auto; background: var(--c-paper); padding: 12px 16px 24px; container-type: inline-size; }
+.card, .msg-text { scrollbar-width: thin; scrollbar-color: var(--c-field) transparent; }
 .c-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .c-head .fam { flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-ink-2); }
 .c-name { flex: 1 1 auto; min-width: 0; margin: 0; font: 700 20px/1.25 var(--font); letter-spacing: -0.01em; overflow-wrap: anywhere; }
-.c-visit { margin: 6px 0 0; font-size: 12px; color: var(--c-ink-2); }
+/* the card has new items: its tooltip says what "new" means and since when */
+.new-star { margin-left: 3px; color: var(--c-new); cursor: help; }
 /* the tab strip, and the panel of the selected tab under it; [hidden] is spelled out, so a display set on
    these elements never shows a hidden one */
 .c-tabbar { display: flex; align-items: center; gap: 8px; min-height: 40px; margin-top: 8px; border-bottom: 1px solid var(--c-rule); }
@@ -306,6 +309,7 @@ kbd {
 .c-tabs [aria-selected="true"] { color: var(--c-ink); border-bottom-color: var(--c-accent); }
 .tab-n { font-size: 12px; font-weight: 500; color: var(--c-ink-2); font-variant-numeric: tabular-nums; }
 .tab-n.is-mail { color: var(--c-new); }
+.tab-n .dia { margin-right: 3px; }
 .c-panel { padding-top: 16px; }
 .c-panel[hidden], .c-body[hidden], .later[hidden], details.sub[hidden] { display: none; }
 /* two columns divided by a hairline; one under the other (a rule between) in a narrow card */
@@ -340,19 +344,33 @@ kbd {
 .sec h3 .cnt { font-weight: 400; font-size: 13px; color: var(--c-ink-2); font-variant-numeric: tabular-nums; }
 .sec ul { margin: 0; padding: 0; list-style: none; }
 .empty { color: var(--c-ink-2); font-size: 13px; padding: 8px 0; }
-/* items: a hairline between them and room around the text; the stamp and the buttons in a row under it */
-.it { padding: 14px 0; border-top: 1px solid var(--c-rule); }
+/* items: a hairline between them. Each is a quiet head line (who sent it or which debt, its stamp or status, "new"),
+   the text, which is what is read, and the buttons. The head is small and in the secondary colour; only a note's
+   sender stands out in it */
+.it { padding: 12px 0; border-top: 1px solid var(--c-rule); }
 .it:first-child { border-top: 0; padding-top: 8px; }
+.it-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-bottom: 2px;
+  font-size: 12px; line-height: 18px; color: var(--c-ink-2); font-variant-numeric: tabular-nums;
+}
+.it-head .topic-link { font-size: 13px; color: var(--c-ink); }
+.it-num { font-weight: 600; }
+.it-meta { white-space: nowrap; }
 .it-text { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
-.it-num { font-weight: 700; margin-right: 6px; font-variant-numeric: tabular-nums; }
-.it-meta { color: var(--c-ink-2); font-size: 12px; margin-right: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* a file path or `code` in an item's text */
+code.path {
+  padding: 1px 3px; border-radius: 4px; background: var(--c-wash); -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  font: 0.86em/1 ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
+  overflow-wrap: anywhere;
+}
 .new-mark {
-  display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--c-new-wash);
-  color: var(--c-new); font-size: 11px; font-weight: 600; line-height: 18px; letter-spacing: 0.02em; vertical-align: 1px;
+  display: inline-block; padding: 0 7px; border-radius: 999px; background: var(--c-new-wash);
+  color: var(--c-new); font-size: 11px; font-weight: 600; line-height: 18px; letter-spacing: 0.02em;
 }
 /* a new item: a bar in the card's margin, so its text stays in line with the others */
 .it.is-new { margin-left: -12px; padding-left: 12px; box-shadow: inset 2px 0 0 var(--c-new); }
-.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin-top: 8px; }
+/* the buttons: their icons in line with the text above */
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin: 6px 0 0 -9px; }
 .act {
   display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 8px;
   border: 1px solid transparent; border-radius: 6px; background: transparent;
@@ -370,8 +388,9 @@ kbd {
 details.sub { margin-top: 2px; }
 details.sub > summary { padding: 4px 0; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--c-ink-2); }
 details.sub > summary:hover { color: var(--c-ink); }
-/* quick-add fields and the link form, at the top of their columns */
-.qadd { display: flex; gap: 8px; margin: 0 0 6px; }
+/* quick-add fields and the link form: the first row of their list, with the same hairline under it */
+.qadd { display: flex; gap: 8px; margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--c-rule); }
+.qadd + .c-list > ul:first-child > li:first-child, .qadd + .c-list > li:first-child { padding-top: 12px; }
 .qadd input, .qadd select {
   flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--c-field); border-radius: 8px;
   background: var(--c-panel); font-size: 14px;

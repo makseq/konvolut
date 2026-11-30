@@ -10,13 +10,14 @@
 // A topic chosen on the page is current at once, its card comes a moment later. Until then the lists of
 // the card on screen, the previous topic's, stay visible but dimmed and inert (no clicks, no keys), so none
 // of their buttons acts on the topic that was left; the forms already work on the new topic.
-import { html, useState, useRef, useEffect, useLayoutEffect } from '../lib.js';
+import { html, useState, useRef, useEffect, useLayoutEffect, useMemo } from '../lib.js';
 import { store, setState, TABS, TAB_KEY } from '../store.js';
 import { MODES, MODE_CLS, MODE_SHORT, MODE_LONG, COLOR_NAMES } from '../constants.js';
 import { visitTime, addDays } from '../dates.js';
 import { call, focusTopic, loadCard } from '../api.js';
 import { askView } from '../view.js';
 import { icon } from '../icons.js';
+import { splitRich } from '../rich.js';
 import { colorClass } from './MapCanvas.js';
 import { toast } from './Toast.js';
 import { HistoryPanel, onConversationKey } from './HistoryPanel.js';
@@ -42,17 +43,24 @@ function busy(c) {
 }
 
 function NewMark({ on }) {
-  return on ? html`<span className="new-mark" title="Added or changed since your last visit to this topic">new</span>` : null;
+  return on ? html`<span className="new-mark" title="Added or changed since you last left this topic">new</span>` : null;
+}
+
+// the text of an item, its file paths and `code` set apart (rich.js); worked out again only when the text changes
+function Rich({ text }) {
+  const pieces = useMemo(function () { return splitRich(text); }, [text]);
+  return pieces.map(function (p, i) { return p.code ? html`<code key=${i} className="path">${p.text}</code>` : p.text; });
 }
 
 function itemCls(it, extra) {
   return 'it' + (it.new ? ' is-new' : '') + (extra ? ' ' + extra : '');
 }
 
+// a topic's short name that takes the owner to it: the sender of a note, a linked topic
 function TopicButton({ id, label }) {
   const t = store.byId[id];
   return html`<button type="button" className="topic-link" title=${t ? 'Go to topic: ' + t.name : undefined}
-    onClick=${function () { if (store.byId[id]) focusTopic(id); }}>${'“' + (t ? t.label : label || id) + '”'}</button>`;
+    onClick=${function () { if (store.byId[id]) focusTopic(id); }}>${t ? t.label : label || id}</button>`;
 }
 
 // a button of an item (done, drop, mark read...): its icon (icons.js), if it has one, before its word
@@ -111,9 +119,10 @@ function Debts({ c }) {
     });
   }
 
+  // An item is a quiet head line, the text and the buttons. The head: the number, then the stamp as stored (when
+  // the debt was written or last changed its status: a deferral whose date has passed changes nothing in the
+  // file, so it is not an "open since") or the words of its status, and "new".
   function debtItem(d) {
-    // the stamp is shown as stored: when the debt was written or last changed its status (a deferral whose
-    // date has passed changes nothing in the file, so it is not an "open since")
     let meta, stamp, acts;
     if (d.state === 'open') {
       if (d.status === 'deferred') meta = 'was deferred until ' + d.until + ', the date has passed';
@@ -141,8 +150,10 @@ function Debts({ c }) {
       acts = html`<${Act} title="Make the debt open again" fkey=${'reopen-' + d.num} ico="back" onClick=${function () { setStatus(d, 'open'); }}>reopen<//>`;
     }
     return html`<li key=${d.num} className=${itemCls(d)} data-ikey=${'debt-' + d.num}>
-      <div className="it-text"><span className="it-num">${'[' + d.num + ']'}</span>${d.text}<${NewMark} on=${d.new} /></div>
-      <div className="acts">${meta ? html`<span className="it-meta" title=${stamp ? 'Last status change' : undefined}>${meta}</span>` : null}${acts}</div>
+      <div className="it-head"><span className="it-num">${'[' + d.num + ']'}</span>${meta
+        ? html`<span className="it-meta" title=${stamp ? 'Last status change' : undefined}>${meta}</span>` : null}<${NewMark} on=${d.new} /></div>
+      <div className="it-text"><${Rich} text=${d.text} /></div>
+      <div className="acts">${acts}</div>
     </li>`;
   }
 
@@ -173,9 +184,12 @@ function Debts({ c }) {
 function Inbox({ c }) {
   const nNew = c ? c.notes.filter(function (n) { return n.status === 'new'; }) : [];
   const nRead = c ? c.notes.filter(function (n) { return n.status !== 'new'; }) : [];
+  // the head of a note: its sender, the one strong word of the line, then its stamp and "new"
   function noteItem(n) {
     return html`<li key=${n.key} className=${itemCls(n)} data-ikey=${'note-' + n.key}>
-      <div className="it-text"><span className="it-meta">${(n.date ? n.date + ' ' : '') + 'from'}</span>${n.from ? html`<${TopicButton} id=${n.from} label=${n.from_label} />` : html`<span>an unknown topic</span>`}${': ' + n.text}<${NewMark} on=${n.new} /></div>
+      <div className="it-head">${n.from ? html`<${TopicButton} id=${n.from} label=${n.from_label} />` : html`<span>an unknown topic</span>`}${n.date
+        ? html`<span className="it-meta">${n.date}</span>` : null}<${NewMark} on=${n.new} /></div>
+      <div className="it-text"><${Rich} text=${n.text} /></div>
       <div className="acts">
         ${n.status === 'new' ? html`<${Act} title="Mark the note as read" fkey=${'read-' + n.key} ico="read"
           onClick=${function () { call('/api/note/read', { id: c.id, key: n.key }); }}>mark read<//>` : null}
@@ -208,7 +222,8 @@ function Conclusions({ c }) {
       placeholder="New conclusion: what was decided or learned" label="New conclusion" />
     <ul id="concl" className="c-list" ...${busy(c)}>${c ? (list.length ? list.map(function (x) {
       return html`<li key=${x.key} className=${itemCls(x)}>
-        <div className="it-text">${x.date ? html`<span className="it-meta">${x.date}</span>` : null}${x.text}<${NewMark} on=${x.new} /></div>
+        ${x.date || x.new ? html`<div className="it-head">${x.date ? html`<span className="it-meta">${x.date}</span>` : null}<${NewMark} on=${x.new} /></div>` : null}
+        <div className="it-text"><${Rich} text=${x.text} /></div>
       </li>`;
     }) : html`<li className="empty">No conclusions yet.</li>`) : null}</ul>
   </section>`;
@@ -352,14 +367,22 @@ function About({ c }) {
 
 /* ---------- the card ---------- */
 
+// The head: the colour, the family and the title. The description is the title's tooltip once the card on screen
+// is the current topic's. When that card has new items, an asterisk in the colour of "new" follows the title; its
+// own tooltip (and, for a screen reader, its label) says what "new" means: added or changed since the owner last
+// left this topic, which it dates.
 function CardHead({ c }) {
-  const t = store.byId[store.cur];
-  // the description is the title's tooltip once the card on screen is the current topic's
-  const about = c && c.id === store.cur && c.about ? c.about : undefined;
+  const t = store.byId[store.cur], own = !!c && c.id === store.cur;
+  const about = own && c.about ? c.about : undefined;
+  const anyNew = own && c.conclusions.concat(c.debts, c.notes, c.sees, c.seen_by).some(function (x) { return x.new; });
+  const lv = anyNew ? visitTime(c.last_visit) : null;
+  const what = anyNew ? '“new” marks what was added or changed ' + (lv ? 'since you last left this topic, ' + lv
+    : 'since this card appeared; you have not visited this topic yet') + '.' : '';
   return html`<div className="c-head">
     <span className=${t ? 'swatch ' + colorClass(t) : 'swatch'} id="c-swatch"></span>
     <span className="fam" id="c-fam">${t ? (store.live.families || {})[t.family] || '' : ''}</span>
-    <h2 className="c-name" id="c-name" title=${about}>${t ? t.name : '…'}</h2>
+    <h2 className="c-name" id="c-name" title=${about}>${t ? t.name : '…'}${anyNew
+      ? html`<span className="new-star" id="c-new" role="img" aria-label=${what} title=${what}>*</span>` : null}</h2>
   </div>`;
 }
 
@@ -398,7 +421,7 @@ function TabStrip({ c }) {
   const msgs = live && live.current === store.cur ? live.history_count : undefined;
   const shown = {          // [what the tab shows after its name, what a screen reader says for the tab]
     debts: [html`${open ? html`<span className="tab-n" title="Open debts">${open}</span>` : null}${unread
-      ? html`<span className="tab-n is-mail" title="Unread notes in the Inbox">${'◆' + unread}</span>` : null}`,
+      ? html`<span className="tab-n is-mail" title="Unread notes in the Inbox"><span className="dia">◆</span>${unread}</span>` : null}`,
       'Debts' + (open ? ', ' + open + ' open' : '') + (unread ? ', ' + unread + (unread === 1 ? ' unread note' : ' unread notes') + ' in the Inbox' : '')],
     conclusions: [concl ? html`<span className="tab-n">${concl}</span>` : null, 'Conclusions' + (concl ? ', ' + concl : '')],
     conversation: [msgs !== undefined ? html`<span className="tab-n">${msgs}</span>` : null,
@@ -441,13 +464,9 @@ export function Card() {
     const group = f.closest('details');
     (group && !group.open ? group.querySelector('summary') : f).focus();
   });
-  const anyNew = !!c && c.conclusions.concat(c.debts, c.notes, c.sees, c.seen_by).some(function (x) { return x.new; });
-  const lv = c ? visitTime(c.last_visit) : null;
   // with the terminal in the window the card can take the keyboard while it takes the map's place (TerminalPane.js)
   return html`<section className="card" id="card" aria-label="Card of the current topic" tabIndex=${store.embedded ? -1 : undefined}>
     <${CardHead} c=${c} />
-    <p className="c-visit" id="c-visit" hidden=${c ? !anyNew : false}>${anyNew ? '“new”: added or changed ' + (lv ? 'since your last visit here, ' + lv
-      : 'since this card appeared; you have not visited this topic yet') + '.' : ''}</p>
     <div className="card-msg" id="card-msg" hidden=${store.cardMsg === null}>${store.cardMsg}</div>
     <div className="c-body" hidden=${store.oldServer}>
       <div className="c-tabbar">

@@ -10,11 +10,12 @@
   side stay within their dot), `cfe777f` (a failed colour choice gives back the confirmed colour),
   `b5c93c5` (every item stamp shown as stored), `7753d2d` (the migration texts name the Conversation tab).
 - **Code:** `src/konvolut/web/` (`style.css`; `js/theme.js`, `js/store.js`, `js/api.js`, `js/keys.js`,
-  `js/constants.js`, `js/edges.js` (the link routing); `js/components/Card.js`, `HistoryPanel.js`,
+  `js/constants.js`, `js/edges.js` (the link routing), `js/rich.js` (paths and code in card texts);
+  `js/components/Card.js`, `HistoryPanel.js`,
   `MapCanvas.js`, `Header.js`, `Legend.js`), `src/konvolut/cards.py` (stamps), `src/konvolut/layout.py` (the
   shapes new topics must not overlap), `src/konvolut/state.py` and `src/konvolut/server.py` (the topic's
   colour). Tests: `tests/test_cards.py`, `tests/test_state.py`, `tests/test_server.py`, `tests/test_edges.py`
-  (it runs `tests/js/edges_test.mjs` with node). The page itself was checked with scripted headless Chromium
+  and `tests/test_rich.py` (they run `tests/js/edges_test.mjs` and `tests/js/rich_test.mjs` with node). The page itself was checked with scripted headless Chromium
   on throwaway maps, outside the test suite (a standing project rule: no browser tests in the suite).
   User-facing description: the README's introduction (the page, its tabs, the scheme switch) and "Card
   file".
@@ -108,7 +109,31 @@ the Conversation tab the arrows scroll and read it and Esc puts the keyboard on 
 Everywhere else the arrows switch topics as before.
 
 **The head** is the colour mark, the family and the title. The description moved to the title's tooltip
-(only once the loaded card is the current topic's) and to Settings, "About".
+(only once the loaded card is the current topic's) and to Settings, "About". The line under the title that
+explained the "new" marks ("“new”: added or changed since your last visit here, ...") was later removed: when
+the card has new items, an asterisk in the colour of "new" follows the title instead. Its own tooltip, and its
+label for a screen reader, says that "new" marks what was added or changed since the owner last left this topic,
+and when that was (or that he has not visited it yet); the title keeps its own tooltip.
+
+**Card items** (notes, debts, conclusions) were later rebuilt for reading speed. Each is three parts: a quiet
+head line (12 px, the secondary colour), the text (14 px, the main colour) and, for notes and debts, the
+buttons, whose icons line up with the text. The head of a note is its sender's short name, a link to that
+topic and the only strong word of the line, then its stamp; of a debt, its number and its stamp or the words of
+its status ("done 2026-...", "deferred until ...", which left the button row); of a conclusion, its stamp.
+"new" ends the head line. Items have 12 px above and below, the head 2 px over the text, the buttons 6 px under
+it. A quick-add field is the first row of its list, with the same hairline under it.
+
+**Paths and code in item texts** are set apart: text in backticks (shown without them) and file paths are drawn
+as code, in a monospace system font a little smaller than the text, on a quiet wash with rounded corners,
+wrapping anywhere. `js/rich.js` cuts a text into plain and code pieces; it has no imports, so node tests it
+(`tests/js/rich_test.mjs`). A path is a whole token (brackets and quotes before it and punctuation after it
+stay outside) of letters of any alphabet, digits and `_ . @ % + ~ * { } [ ] < > -` joined by `/`, maybe with
+`:line` or `:line-line`, that starts with `/`, `~/`, `./` or `../`, or ends in a known file extension, or
+is all ASCII with a letter and ends with `/` or has two or more slashes. Dates and numbers with slashes
+(`2026/11/30`, `80/20/0`), `HTTP/1.1`, `TCP/IP`, `24/7` and URLs are not paths.
+
+The unread count on the Debts tab has a small gap between its diamond and the number. The card and the
+choosers' lists have thin scrollbars in the page's colours.
 
 ### The expand button and "Hide"
 
@@ -126,8 +151,8 @@ Konvolut side (header, map and card) and gave the window to the terminal, so its
 **The mock-up was followed for its surface, not copied.** Taken: one system font
 (`system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif`), a flat surface with thin
 dividers instead of boxed sections (a hairline between the columns), a lighter 48 px header with a primary
-blue "New topic", a 20 px card title, a tab strip with an accent underline, 14 px of room above and below
-each item, quiet item buttons with a small icon before each word, 34 px quick-add fields, and the same style
+blue "New topic", a 20 px card title, a tab strip with an accent underline, room above and below each item
+(14 px at first, 12 px since the items got their head line), quiet item buttons with a small icon before each word, 34 px quick-add fields, and the same style
 for the mode pill, the "new" mark, the empty states, the toast, the notice bar (now red, as the failures it
 shows), the dialog, the legend and "Reset view". Not taken: its large branding, its textured background and
 debt counts inside the circles, which would mix up with the number of background tasks drawn there.
