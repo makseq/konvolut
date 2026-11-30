@@ -9,10 +9,11 @@
 //  - focus is optimistic: a clicked point is current at once, the server's answer may correct it
 //  - the drawn topics are rebuilt only when the map version changes; otherwise only their live numbers change
 //  - a card or conversation answer, or its failure, is applied only for the current topic and only if no
-//    newer request was sent; a card brought by the answer of a change makes the card reads sent before it
-//    void (they would show the card as it was before the change); the card is reloaded when the current
-//    topic changes, the map is rebuilt, the topic's card file changed, after every move or focus answer
-//    and after link changes
+//    newer request was sent; a card brought by the answer of a change makes the card read still on its way
+//    void (sent before the change, it would show the card as it was before it) and, as that read may as well
+//    have been sent after a later change, the card is read once more; the card is also reloaded when the
+//    current topic changes, the map is rebuilt, the topic's card file changed, after every move or focus
+//    answer and after link changes
 //  - a request of the terminal (Ctrl+Alt+N, Ctrl+Alt+Space) is handled once per number
 import { store, setState } from './store.js';
 import { R_K, MIN_MSGS } from './constants.js';
@@ -25,6 +26,7 @@ import { focusMap } from './components/TerminalPane.js';
 const NO_SERVER = 'The map server is not responding';
 let queue = Promise.resolve();
 let cardReq = 0, histReq = 0;
+let cardWait = 0;          // number of the card read still on its way, 0 when none is
 let uiSeen = null;         // number of the last request of the terminal that was handled
 
 function postJson(path, body) {
@@ -52,8 +54,13 @@ export function call(path, body) {
     .then(function (res) {
       if (!res.ok && res.message) toast(res.message);
       if (res.card && res.card.id === store.cur) {
-        cardReq++;                          // a read still on its way was sent before the change
+        // A read still on its way is void: sent before the change, it would undo it on screen. It may also
+        // have been sent after a later change (a link removed meanwhile) whose card this answer does not
+        // know, so the card is read again; polls would not, as nothing they compare differs then.
+        const again = cardWait !== 0;
+        cardReq++;
         showCard(res.card);
+        if (again) loadCard();
       }
       return res;
     })
@@ -105,15 +112,17 @@ export function loadCard() {
     setState({ cardMsg: store.oldServer ? 'The card appears once the map is restarted.' : '' });
     return;
   }
-  const req = ++cardReq;
+  const req = cardWait = ++cardReq;
   fetch('/api/card?id=' + encodeURIComponent(id), { cache: 'no-store' })
     .then(function (r) { return r.json(); })
     .then(function (c) {
+      if (req === cardWait) cardWait = 0;
       if (req !== cardReq || id !== store.cur) return;
       if (!c.ok) throw new Error(c.message || 'error');
       showCard(c);
     })
     .catch(function (e) {
+      if (req === cardWait) cardWait = 0;
       if (req !== cardReq || id !== store.cur) return;
       setState({ cardMsg: 'Could not load the card: ' + e.message });
     });
