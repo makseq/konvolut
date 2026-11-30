@@ -1,12 +1,16 @@
 """The embedded terminal: topic sessions in tmux (against a real tmux on a socket of the test, skipped
 without tmux), the access check of `konvolut term-attach`, its settings, the ttyd command line and
 what `konvolut start` says when a program is missing. Nothing here runs ttyd or a browser."""
+import fcntl
 import json
 import os
+import select
 import shutil
 import stat
+import struct
 import subprocess
 import sys
+import termios
 import time
 
 import pytest
@@ -167,7 +171,7 @@ def test_a_mouse_selection_goes_to_the_clipboard_program(inst, tmp_path, monkeyp
         assert t.open_tab('garden', 'Garden', 'Garden', str(tmp_path), {},
                           ['sh', '-c', 'echo "beds and soil"; sleep 30'], False)[0]
         assert wait_for(lambda: 'beds and soil' in t.run('capture-pane', '-p', '-t', '=garden:')[1])
-        # releasing the button after a drag, a double and a triple click all end in this command
+        # releasing the button after a drag, a double and a triple click at the live bottom end in this command
         assert 'copy-pipe-and-cancel' in t.run('list-keys', '-T', 'copy-mode', 'MouseDragEnd1Pane')[1]
         for step in (['copy-mode'], ['send-keys', '-X', 'history-top'], ['send-keys', '-X', 'select-line'],
                      ['send-keys', '-X', 'copy-pipe-and-cancel']):
@@ -178,8 +182,419 @@ def test_a_mouse_selection_goes_to_the_clipboard_program(inst, tmp_path, monkeyp
         t.kill_server()
 
 
-def test_no_clipboard_program_no_copy_command(inst):
-    assert 'copy-command' not in desktop.tmux_conf_text(inst, {'PATH': '/nonexistent', 'DISPLAY': ':0'})
+@needs_tmux
+def test_a_selection_made_scrolled_up_is_copied_and_stays(inst, tmp_path, monkeypatch):
+    """The command bound to the release of the button after a drag: scrolled up into the history, the selection
+    goes to the clipboard program and the view stays where it is, still highlighted; at the live bottom copy mode
+    ends, so that what is typed next goes to the program."""
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    copied = tmp_path / 'copied.txt'
+    stub_program(tmp_path / 'bin', 'xclip', 'cat > "%s"' % copied)
+    conf = tmp_path / 'tmux.conf'
+    conf.write_text(desktop.tmux_conf_text(inst, {'PATH': str(tmp_path / 'bin'), 'DISPLAY': ':0'}))
+    t = TmuxTerminal(TMUX, str(tmp_path / 'tmux.sock'), str(conf), attach_wait=0)
+    pane = '=garden:'
+
+    def view():
+        f = '#{pane_in_mode} #{scroll_position} #{selection_present}'
+        return t.run('display-message', '-p', '-t', pane, f)[1].strip()
+
+    def steps(*steps):
+        for step in steps:
+            assert t.run(step[0], '-t', pane, *step[1:])[0], step
+
+    try:
+        assert t.open_tab('garden', 'Garden', 'Garden', str(tmp_path), {},
+                          ['sh', '-c', 'i=1; while [ $i -le 100 ]; do echo "line $i"; i=$((i+1)); done; sleep 30'],
+                          False)[0]
+        assert wait_for(lambda: 'line 100' in t.run('capture-pane', '-p', '-t', pane)[1])
+        drag_end = tmp_path / 'drag-end.conf'       # what tmux runs when the button comes up after a drag
+        bound = t.run('list-keys', '-T', 'copy-mode', 'MouseDragEnd1Pane')[1]
+        # (list-keys joins the commands with "\;", as a bind-key line takes them; a file of commands takes ";")
+        drag_end.write_text(bound.split('MouseDragEnd1Pane', 1)[1].replace(' \\; ', ' ; '))
+        # scrolled up by 10 lines, the top line of the view selected
+        steps(['copy-mode'], ['send-keys', '-X', '-N', '10', 'scroll-up'], ['send-keys', '-X', 'top-line'],
+              ['send-keys', '-X', 'select-line'])
+        top = t.run('capture-pane', '-p', '-t', pane, '-S', '-10', '-E', '-10')[1].strip()
+        assert top.startswith('line ') and view() == '1 10 1'
+        assert t.run('source-file', str(drag_end))[0]
+        assert wait_for(lambda: copied.exists() and copied.read_text().strip() == top)
+        assert view() == '1 10 1'
+        # at the live bottom
+        copied.unlink()
+        steps(['send-keys', '-X', 'cancel'], ['copy-mode'], ['send-keys', '-X', 'cursor-up'],
+              ['send-keys', '-X', 'select-line'])
+        assert view() == '1 0 1'
+        assert t.run('source-file', str(drag_end))[0]
+        assert wait_for(lambda: copied.exists() and copied.read_text().strip() == 'line 100')
+        assert t.run('display-message', '-p', '-t', pane, '#{pane_in_mode}')[1].strip() == '0'
+    finally:
+        t.kill_server()
+
+
+class MouseClient:
+    """A tmux client in a terminal of 80x24 (a pseudo-terminal, as ttyd gives the page one), fed the mouse
+    reports a terminal sends (SGR: column and row from 1)."""
+
+    def __init__(self, t, session):
+        self.fd, tty = os.openpty()
+        fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
+        env = {k: v for k, v in os.environ.items() if k != 'TMUX'}       # not taken for a nested tmux
+        self.p = subprocess.Popen([t.tmux, '-S', t.sock, 'attach', '-t', '=' + session], stdin=tty, stdout=tty,
+                                  stderr=tty, env=dict(env, TERM='xterm-256color'), start_new_session=True)
+        os.close(tty)
+        self.wait(1)
+
+    def wait(self, seconds):
+        """Waits, reading what tmux draws, so that tmux is never held up by a full terminal."""
+        end = time.time() + seconds
+        while time.time() < end:
+            if select.select([self.fd], [], [], 0.02)[0]:
+                try:
+                    os.read(self.fd, 65536)
+                except OSError:
+                    time.sleep(0.02)
+
+    def mouse(self, button, row, release=False):
+        os.write(self.fd, b'\033[<%d;5;%d%s' % (button, row, b'm' if release else b'M'))
+        self.wait(0.05)
+
+    def drag(self, row, to):
+        """The left button down on a row, moved row by row to another one and released there."""
+        self.mouse(0, row)
+        for r in range(row, to, 1 if to > row else -1):
+            self.mouse(32, r + (1 if to > row else -1))
+        self.mouse(0, to, release=True)
+
+    def close(self):
+        self.p.kill()
+        self.p.wait(timeout=5)
+        os.close(self.fd)
+
+
+def mouse_session(inst, tmp_path):
+    """A session of 300 lines of output; then what is typed to the program goes to typed.txt, a line at a time."""
+    conf = tmp_path / 'tmux.conf'
+    conf.write_text(desktop.tmux_conf_text(inst, {'PATH': '/nonexistent'}))
+    t = TmuxTerminal(TMUX, str(tmp_path / 'tmux.sock'), str(conf), attach_wait=0)
+    assert t.open_tab('garden', 'Garden', 'Garden', str(tmp_path), {},
+                      ['sh', '-c', 'i=1; while [ $i -le 300 ]; do echo "line $i"; i=$((i+1)); done; '
+                       'exec cat > "%s"' % (tmp_path / 'typed.txt')], False)[0]
+    assert wait_for(lambda: 'line 300' in t.run('capture-pane', '-p', '-t', '=garden:')[1])
+    return t, lambda: t.run('display-message', '-p', '-t', '=garden:', '#{pane_in_mode} #{scroll_position}')[1].split()
+
+
+@needs_tmux
+def test_a_drag_made_scrolled_up_leaves_the_view_still(inst, tmp_path):
+    """Scrolled up, a drag released in the middle rows leaves the view where it was, in copy mode. Held on the top
+    or the bottom row, a drag scrolls the view line by line; released there, the view must stop with it, not run
+    on to the start or the end of the history."""
+    t, view = mouse_session(inst, tmp_path)
+    client = None
+    try:
+        client = MouseClient(t, 'garden')
+        for to in (8, 1, 24):
+            assert t.run('copy-mode', '-e', '-t', '=garden:')[0]
+            assert t.run('send-keys', '-t', '=garden:', '-X', '-N', '100', 'scroll-up')[0]
+            client.drag(12, to)
+            client.wait(0.3)
+            released = view()
+            client.wait(1)
+            assert released[0] == '1' and int(released[1]) > 0 and view() == released, (to, released, view())
+            assert to != 8 or released == ['1', '100']
+            assert t.run('send-keys', '-t', '=garden:', '-X', 'cancel')[0]
+    finally:
+        t.kill_server()
+        if client:
+            client.close()
+
+
+@needs_tmux
+def test_a_drag_from_the_live_end_ends_copy_mode_even_when_it_scrolled_up(inst, tmp_path):
+    """At the end of the output, a drag up to the top row scrolls the view up a line or more before the button comes
+    up. It still ends as with tmux's own bindings: copy mode is left and what is typed next goes to the program.
+    A drag made later in that pane, scrolled up with the wheel, still leaves the view where it is."""
+    t, view = mouse_session(inst, tmp_path)
+    typed = tmp_path / 'typed.txt'
+    client = None
+    try:
+        client = MouseClient(t, 'garden')
+        assert view() == ['0']
+        client.drag(20, 1)
+        client.wait(0.3)
+        assert view() == ['0']
+        os.write(client.fd, b'typed text\r')
+        assert wait_for(lambda: typed.exists() and typed.read_text() == 'typed text\n')
+        for _ in range(21):                     # the first turn of the wheel opens copy mode, each next one scrolls 5
+            client.mouse(64, 12)
+        client.wait(0.3)
+        assert view() == ['1', '100']
+        client.drag(12, 8)
+        client.wait(0.3)
+        assert view() == ['1', '100']
+    finally:
+        t.kill_server()
+        if client:
+            client.close()
+
+
+@needs_tmux
+def test_a_wheel_turn_during_a_drag_from_the_live_end_keeps_the_selection(inst, tmp_path):
+    """At the end of the output the wheel turned down while the button is held cannot scroll further: copy mode must
+    stay, so that the release still copies and ends it, as with tmux's own bindings, and leaves no mark of the drag
+    behind for a later drag made scrolled up."""
+    t, view = mouse_session(inst, tmp_path)
+    client = None
+    try:
+        client = MouseClient(t, 'garden')
+        client.mouse(0, 20)
+        client.mouse(32, 18)
+        client.mouse(65, 18)                    # the wheel turned down, the left button still held
+        client.mouse(32, 17)
+        client.mouse(0, 17, release=True)
+        client.wait(0.3)
+        assert view() == ['0']
+        assert 'line 295\nline 296\n' in t.run('show-buffer')[1]
+        assert t.run('show-options', '-pqv', '-t', '=garden:', '@konvolut-live-drag')[1].strip() == ''
+        for _ in range(21):
+            client.mouse(64, 12)
+        client.wait(0.3)
+        client.drag(12, 8)
+        client.wait(0.3)
+        assert view() == ['1', '100']
+    finally:
+        t.kill_server()
+        if client:
+            client.close()
+
+
+@needs_tmux
+@pytest.mark.parametrize('keys', ['emacs', 'vi'])
+def test_a_key_that_ends_copy_mode_during_a_drag_from_the_live_end_leaves_no_mark(inst, tmp_path, keys):
+    """At the end of the output a key can end copy mode while the button is still held; the release then goes to
+    no binding and the mark of the drag stays. The next press in copy mode drops it: a drag made scrolled up later
+    still leaves the view where it is."""
+    t, view = mouse_session(inst, tmp_path)
+    client = None
+    try:
+        assert t.run('set-option', '-g', 'mode-keys', keys)[0]
+        client = MouseClient(t, 'garden')
+        client.mouse(0, 20)
+        client.mouse(32, 18)
+        client.wait(0.2)
+        assert view() == ['1', '0']
+        os.write(client.fd, b'q')               # q leaves copy mode in both key tables
+        client.wait(0.3)
+        assert view() == ['0']
+        client.mouse(0, 17, release=True)
+        client.wait(0.3)
+        assert t.run('show-options', '-pqv', '-t', '=garden:', '@konvolut-live-drag')[1].strip() == '1'
+        for _ in range(21):
+            client.mouse(64, 12)
+        client.wait(0.3)
+        client.drag(12, 8)
+        client.wait(0.3)
+        assert view() == ['1', '100']
+    finally:
+        t.kill_server()
+        if client:
+            client.close()
+
+
+LEAVE_COPY_MODE = b'\033[9999~'                 # what the page's script sends before what is typed or pasted
+
+
+@needs_tmux
+@pytest.mark.parametrize('keys', ['emacs', 'vi'])
+def test_what_is_typed_after_a_selection_made_scrolled_up_goes_to_the_program(inst, tmp_path, keys):
+    """Scrolled up, a selection is copied and copy mode stays, where typed keys would be tmux's own commands. Before
+    what is typed the page's script sends a key of its own: it leaves copy mode, and the program gets the typed
+    line whole and nothing of that key."""
+    t, view = mouse_session(inst, tmp_path)
+    typed = tmp_path / 'typed.txt'
+    client = None
+    try:
+        assert t.run('set-option', '-g', 'mode-keys', keys)[0]
+        client = MouseClient(t, 'garden')
+        for _ in range(21):
+            client.mouse(64, 12)
+        client.drag(12, 8)
+        client.wait(0.3)
+        assert view() == ['1', '100']
+        os.write(client.fd, LEAVE_COPY_MODE + b'hello\r')
+        assert wait_for(lambda: typed.exists() and typed.read_text() == 'hello\n')
+        assert view() == ['0']
+        client.wait(0.3)
+        assert typed.read_text() == 'hello\n'
+    finally:
+        t.kill_server()
+        if client:
+            client.close()
+
+
+@needs_tmux
+def test_the_key_of_the_page_reaches_no_program(inst, tmp_path):
+    """At the live end (no copy mode) the key the page's script sends is bound to nothing: the program gets only
+    what is typed after it."""
+    t, view = mouse_session(inst, tmp_path)
+    typed = tmp_path / 'typed.txt'
+    client = None
+    try:
+        client = MouseClient(t, 'garden')
+        assert view() == ['0']
+        os.write(client.fd, LEAVE_COPY_MODE + b'hello\r')
+        assert wait_for(lambda: typed.exists() and typed.read_text() == 'hello\n')
+        client.wait(0.3)
+        assert typed.read_text() == 'hello\n' and view() == ['0']
+        # Escape and the next key at once (the page was busy): tmux reads the Escape and that key's own key
+        # of the page as one key with Alt; the program still gets Escape and the key, nothing else
+        os.write(client.fd, LEAVE_COPY_MODE + b'\033' + LEAVE_COPY_MODE + b'x\r')
+        assert wait_for(lambda: typed.read_text().count('\n') == 2)
+        client.wait(0.3)
+        assert typed.read_bytes() == b'hello\n\033x\n'
+    finally:
+        t.kill_server()
+        if client:
+            client.close()
+
+
+def test_mouse_selections_in_both_copy_mode_key_tables(inst):
+    """tmux takes its vi key table when $EDITOR or $VISUAL names vi: the selection bindings are in both tables.
+    A drag that starts in the live view marks the pane; at its release copy mode stays only when the view is
+    scrolled up and the drag did not start in the live view. A double or a triple click goes by the scroll position
+    alone; a plain click removes the highlight and the mark. The key the page's script sends before what is typed
+    or pasted leaves copy mode and is bound nowhere else."""
+    text = desktop.tmux_conf_text(inst, {'PATH': '/nonexistent'})
+    assert ('bind-key -n MouseDrag1Pane if-shell -F "#{||:#{pane_in_mode},#{mouse_any_flag}}" { send-keys -M } '
+            '{ copy-mode -M ; set-option -p @konvolut-live-drag 1 }') in text.splitlines()
+    assert 'set -s user-keys[0] "\\e[9999~"' in text.splitlines()
+    with open(desktop.TTYD_SCRIPT, encoding='utf-8') as f:
+        assert "'\\x1b[9999~'" in f.read()
+    assert [line for line in text.splitlines() if 'User0' in line] == [
+        'bind-key -n M-User0 send-keys Escape',
+        'bind-key -T copy-mode User0 send-keys -X cancel', 'bind-key -T copy-mode-vi User0 send-keys -X cancel']
+    stay = '{ send-keys -X copy-pipe-no-clear ; send-keys -X stop-selection ; send-keys -X middle-line }'
+    drag = ('if-shell -F "#{&&:#{scroll_position},#{!=:#{@konvolut-live-drag},1}}" ' + stay +
+            ' { send-keys -X copy-pipe-and-cancel } \\; set-option -pu @konvolut-live-drag')
+    done = 'if-shell -F "#{scroll_position}" ' + stay + ' { send-keys -X copy-pipe-and-cancel }'
+    for table in ('copy-mode', 'copy-mode-vi'):
+        binds = {line.split()[3]: line.split(None, 4)[4] for line in text.splitlines()
+                 if line.startswith('bind-key -T %s ' % table)}
+        assert binds['MouseDragEnd1Pane'] == drag, table
+        assert binds['DoubleClick1Pane'] == 'select-pane \\; send-keys -X select-word \\; run-shell -d 0.3 \\; ' + done
+        assert binds['TripleClick1Pane'] == 'select-pane \\; send-keys -X select-line \\; run-shell -d 0.3 \\; ' + done
+        assert binds['MouseDown1Pane'] == ('select-pane \\; send-keys -X clear-selection \\; '
+                                           'set-option -pu @konvolut-live-drag')
+
+
+def test_no_clipboard_program_no_copy_command(inst, tmp_path, monkeypatch):
+    # nor a note to the page (OSC 52), which would show "Text copied" for a copy that went nowhere
+    text = desktop.tmux_conf_text(inst, {'PATH': '/nonexistent', 'DISPLAY': ':0'})
+    assert 'copy-command' not in text and 'set -s set-clipboard off' in text.splitlines()
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    stub_program(tmp_path / 'bin', 'xclip')
+    text = desktop.tmux_conf_text(inst, {'PATH': str(tmp_path / 'bin'), 'DISPLAY': ':0'})
+    assert 'copy-command' in text and 'set -s set-clipboard external' in text.splitlines()
+    assert 'set -s set-clipboard off' not in text
+
+
+def test_the_terminal_page_gets_the_script_before_its_end():
+    with open(desktop.TTYD_SCRIPT, 'rb') as f:
+        script = f.read()
+    assert b'attachCustomKeyEventHandler' in script and b'registerOscHandler(52' in script
+    page = b'<html><head><script>let a = 1;</script></head><body><div id="t"></div></body></html>'
+    assert desktop.patched_ttyd_page(page) == (b'<html><head><script>let a = 1;</script></head><body><div id="t"></div>'
+                                               b'<script>\n' + script + b'</script>\n</body></html>')
+    assert desktop.patched_ttyd_page(b'<html><body><div id="t"></div>') is None
+
+
+def test_a_page_that_cannot_be_prepared_is_a_reason_not_an_error(inst, monkeypatch):
+    """`konvolut start` goes on without the script when its page cannot be prepared: whatever fails is a reason
+    (one line for the owner), and neither a page of an earlier start nor a half-written one is left for ttyd."""
+    os.makedirs(inst.run_dir, exist_ok=True)
+    path = desktop.ttyd_page_path(inst)
+    pages = [b'<html><body></body></html>']
+    monkeypatch.setattr(desktop, 'fetch_ttyd_page', lambda inst, env: pages[0])
+    monkeypatch.setattr(desktop, 'tmux_takes_settings', lambda inst: True)       # no tmux in this test
+    assert desktop.write_ttyd_page(inst, {}) is None and os.path.exists(path)
+    pages[0] = b'<html><body>'
+    assert desktop.write_ttyd_page(inst, {}) == 'ttyd\'s page has no </body>' and not os.path.exists(path)
+    pages[0] = b'<html><body></body></html>'
+    assert desktop.write_ttyd_page(inst, {}) is None and os.path.exists(path)
+    pages[0] = None
+    assert desktop.write_ttyd_page(inst, {}) == 'ttyd did not give its page' and not os.path.exists(path)
+    pages[0] = b'<html><body></body></html>'
+    monkeypatch.setattr(desktop, 'TTYD_SCRIPT', os.path.join(inst.run_dir, 'no-such-script.js'))
+    assert desktop.write_ttyd_page(inst, {}).startswith('the page could not be written (')
+    assert not os.path.exists(path)
+    os.mkdir(path)                              # something else in the page's place: no page for ttyd either
+    assert desktop.write_ttyd_page(inst, {}).startswith('the page could not be written (')
+    assert '-I' not in desktop.ttyd_argv(inst)
+
+
+@needs_tmux
+def test_a_tmux_server_of_an_earlier_start_takes_the_new_settings(inst, monkeypatch):
+    """Sessions that outlived their ttyd run in a tmux server with the settings of the start that made it. Before
+    the page with the script is used, that server reads this start's: the key the script sends before every key
+    is bound only there, and a server without it would hand the key to the programs. If the server does not take
+    them, there is no page."""
+    os.makedirs(inst.run_dir, exist_ok=True)
+    path = desktop.ttyd_page_path(inst)
+    monkeypatch.setattr(desktop, 'fetch_ttyd_page', lambda inst, env: b'<html><body></body></html>')
+    with open(inst.tmux_conf, 'w', encoding='utf-8') as f:
+        f.write('set -g status off\n')          # the settings of an earlier version
+    t = TmuxTerminal(TMUX, inst.tmux_sock, inst.tmux_conf, attach_wait=0)
+    try:
+        assert t.open_tab('garden', 'Garden', 'Garden', inst.home, {}, ['sleep', '30'], False)[0]
+        assert 'User0' not in t.run('list-keys', '-T', 'copy-mode')[1]
+        with open(inst.tmux_conf, 'w', encoding='utf-8') as f:
+            f.write(desktop.tmux_conf_text(inst, {'PATH': '/nonexistent'}))
+        assert desktop.write_ttyd_page(inst, {}) is None and os.path.exists(path)
+        assert 'send-keys -X cancel' in t.run('list-keys', '-T', 'copy-mode', 'User0')[1]
+        with open(inst.tmux_conf, 'a', encoding='utf-8') as f:
+            f.write('no-such-tmux-command\n')
+        assert desktop.write_ttyd_page(inst, {}) == 'the tmux server of an earlier start did not take the new settings'
+        assert not os.path.exists(path)
+    finally:
+        t.kill_server()
+
+
+def test_a_page_cut_off_on_the_way_is_no_page(inst, monkeypatch):
+    """The throwaway ttyd can die in the middle of its answer: that is "no page" like any other failure, and the
+    throwaway is stopped."""
+    import http.client
+
+    class Gone:
+        stopped = False
+
+        def poll(self):
+            return 1
+
+        def terminate(self):
+            self.stopped = True
+
+        def wait(self, timeout=None):
+            return 1
+
+    def cut_off(url, timeout=None):
+        raise http.client.IncompleteRead(b'<html>')
+    gone = Gone()
+    monkeypatch.setattr(desktop.subprocess, 'Popen', lambda *a, **k: gone)
+    monkeypatch.setattr(desktop.urllib.request, 'urlopen', cut_off)
+    assert desktop.fetch_ttyd_page(inst, {}) is None and gone.stopped
+
+
+def test_a_tmux_that_does_not_answer_gets_no_page(inst, monkeypatch):
+    """When tmux does not say whether a server of an earlier start is there (it does not answer), the page with
+    the script is not used: that server may still have settings that do not know the script's key."""
+    class Silent:
+        def tabs(self, fresh=False):
+            return None
+    os.makedirs(inst.run_dir, exist_ok=True)
+    monkeypatch.setattr(desktop, 'fetch_ttyd_page', lambda inst, env: b'<html><body></body></html>')
+    monkeypatch.setattr(desktop, 'tmux_terminal', lambda inst: Silent())
+    assert desktop.write_ttyd_page(inst, {}) == 'the tmux server of an earlier start did not take the new settings'
+    assert not os.path.exists(desktop.ttyd_page_path(inst))
 
 
 # ---------- konvolut term-attach: the access check ----------
@@ -276,6 +691,12 @@ def test_ttyd_command_line(inst):
     command = argv[8 + 2 * len(opts):]
     assert command == [sys.executable, inst.executable, 'term-attach']
     assert not any(a.startswith('-') for a in command)
+    # ttyd's page with konvolut's script (Shift+Enter, "Text copied"), only when `konvolut start` could write it
+    assert '-I' not in argv
+    os.makedirs(inst.run_dir, exist_ok=True)
+    with open(desktop.ttyd_page_path(inst), 'wb') as f:
+        f.write(b'<html></html>')
+    assert desktop.ttyd_argv(inst) == argv[:8] + ['-I', desktop.ttyd_page_path(inst)] + argv[8:]
 
 
 def test_start_says_what_is_missing(home, capsys):

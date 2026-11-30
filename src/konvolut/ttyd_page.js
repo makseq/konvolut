@@ -1,0 +1,94 @@
+// Added to ttyd's own page by `konvolut start` (desktop.py), for the terminal in the map window.
+// ttyd's page keeps its terminal (xterm.js) in window.term; when that never appears (another ttyd
+// version), this does nothing and the terminal works as without it.
+//  - Shift+Enter sends a line feed (Ctrl+J), Claude Code's line break for any terminal; xterm.js would
+//    send the same carriage return as for Enter. In a shell a line feed accepts the line like Enter.
+//  - when tmux has copied a mouse selection it tells the terminal so (OSC 52, set-clipboard): a small
+//    "Text copied" note shows for a moment. The clipboard program that tmux runs has the text already.
+//  - typing or pasting always goes to the program: every key, paste and other text input sends a key of konvolut's own
+//    first (tmux's User0, bound in desktop.py), which leaves tmux's copy mode (the view scrolled up with the
+//    wheel, a selection that stays) and reaches no program otherwise. Before every one, with nothing
+//    remembered: the page cannot see whether the pane is in copy mode, nor whether what it sent arrived. A
+//    modifier key alone does not count, nor a Ctrl+Alt key (the map's: switching topics leaves the view
+//    where it is).
+(function () {
+  'use strict';
+  var LEAVE_COPY_MODE = '\x1b[9999~';
+  var MODIFIERS = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'OS', 'Super', 'Hyper', 'Fn', 'FnLock',
+                   'CapsLock', 'NumLock', 'ScrollLock', 'Symbol', 'SymbolLock'];
+  var tries = 0;
+
+  function wait() {
+    var term = window.term;
+    if (term && term.parser && typeof term.attachCustomKeyEventHandler === 'function') {
+      setup(term);
+    } else if (++tries < 1200) {           // a minute
+      setTimeout(wait, 50);
+    }
+  }
+
+  function setup(term) {
+    // to the program side, as typed keys go. typed: xterm.js treats it as the user's input (it drops its own
+    // selection and shows the end of its screen); not for konvolut's own key, which goes out before keys that
+    // type nothing too, such as the browser's copy of that selection
+    function send(data, typed) {
+      if (typeof term.input === 'function') {
+        term.input(data, typed);
+      } else {
+        term._core.coreService.triggerDataEvent(data, typed);
+      }
+    }
+
+    // capture listeners: they run before xterm.js's own, so the key of konvolut's own goes out first
+    document.addEventListener('keydown', function (e) {
+      if (MODIFIERS.indexOf(e.key) < 0 && !(e.ctrlKey && e.altKey)) send(LEAVE_COPY_MODE, false);
+    }, true);
+    document.addEventListener('paste', function () { send(LEAVE_COPY_MODE, false); }, true);
+    // text that comes with no key: dictation, an input method, the emoji picker
+    document.addEventListener('beforeinput', function () { send(LEAVE_COPY_MODE, false); }, true);
+
+    term.attachCustomKeyEventHandler(function (e) {
+      if (e.key !== 'Enter' || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
+          e.isComposing || e.keyCode === 229) {
+        return true;                        // every other key is xterm.js's
+      }
+      if (e.type === 'keydown') {
+        e.preventDefault();                 // no keypress, no line break in xterm.js's input field
+        send('\n', true);
+      }
+      return false;                         // xterm.js sends nothing for this key's keydown, keypress, keyup
+    });
+
+    var note = null, timer = null;
+    function showCopied() {
+      if (!note) {
+        note = document.createElement('div');
+        note.textContent = 'Text copied';
+        note.setAttribute('role', 'status');
+        note.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:1000;' +
+          'pointer-events:none;padding:4px 12px;border-radius:6px;background:rgba(70,70,70,0.92);color:#eee;' +
+          'font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 1px 4px rgba(0,0,0,0.4);' +
+          'transition:opacity 0.15s;opacity:0;display:none';
+        document.body.appendChild(note);
+      }
+      clearTimeout(timer);
+      note.style.display = 'block';
+      void note.offsetWidth;                // start the fade-in from opacity 0
+      note.style.opacity = '1';
+      timer = setTimeout(function () {
+        note.style.opacity = '0';
+        timer = setTimeout(function () { note.style.display = 'none'; }, 150);
+      }, 1300);
+    }
+    // OSC 52 ; selection ; base64 text (or "?", a question for the clipboard's contents). tmux's own has an
+    // empty selection; one that a program passes through tmux (allow-passthrough) copies nothing here
+    term.parser.registerOscHandler(52, function (data) {
+      var i = data.indexOf(';');
+      var text = i < 0 ? '' : data.slice(i + 1);
+      if (i === 0 && text && text !== '?') showCopied();
+      return true;
+    });
+  }
+
+  wait();
+})();
