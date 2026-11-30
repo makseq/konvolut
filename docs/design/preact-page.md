@@ -9,6 +9,9 @@
   drag.
 - **Code:** `src/konvolut/web/` (`js/lib.js`, `js/store.js`, `js/api.js`, `js/components/`,
   `vendor/`). Test: the asset test in `tests/test_server.py`.
+- **Later:** the conversation panel over the map described here became the Conversation tab of the card,
+  and the ordering rules for card answers were extended (the answer of a change against card reads still
+  on their way); see [card-tabs-and-look.md](card-tabs-and-look.md).
 
 ## Problem
 
@@ -43,10 +46,11 @@ registers as passive.
 nothing specific to Preact.
 
 **5. One store, components drawn from it.** `store.js` holds the last map state from the server, the
-drawn topics, the map version, the current topic, the loaded card and the conversation panel's
-data, plus a few interface flags. Text being typed, the chosen defer date, the new-topic form and
-which panel messages are expanded stay inside their components. Topic points are keyed by topic id
-and card items by stable keys, so DOM nodes, running animations, focus and caret survive redraws.
+drawn topics, the map version, the current topic, the loaded card and the conversation's data
+(today the card's Conversation tab), plus a few interface flags. Text being typed, the chosen defer
+date, the new-topic form and which conversation messages are expanded stay inside their components.
+Topic points are keyed by topic id and card items by stable keys, so DOM nodes, running animations,
+focus and caret survive redraws.
 
 **6. Server and its API unchanged.** No Python change apart from the test. DOM ids and CSS classes
 were kept, so `style.css` changed only where the structure had to. The saved manual view keeps its

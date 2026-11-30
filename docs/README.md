@@ -45,5 +45,8 @@ python3 -m pytest -q tests/test_repo_hygiene.py
   build step.
 - [design/map-per-project.md](design/map-per-project.md): one map per project folder, `--project`, port
   choice for new maps, `konvolut install`.
+- [design/card-tabs-and-look.md](design/card-tabs-and-look.md): the card in tabs, item stamps to the
+  second, the Auto, Light and Dark scheme, marks outside the dots, links in straight runs, a topic's own
+  colour.
 - [research/deepseek-as-model.md](research/deepseek-as-model.md): DeepSeek as the model behind topic
   sessions; evaluated 2026-11-29, recommendation: do not switch.
