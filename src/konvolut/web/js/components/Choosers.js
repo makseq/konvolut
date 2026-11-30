@@ -5,9 +5,9 @@
 // Their lists are drawn in the browser's top layer (the Popover API, popover="manual", shown and hidden here):
 // the card scrolls and has containment, which would clip them. A list is placed from its trigger's rectangle,
 // below it, or above it when there is more room there; it is at least as wide as the trigger (and as its own
-// least width), no higher than the room on screen, and scrolls by itself. It closes when the card (or anything else on the page) scrolls, the
-// window changes size, the card's tab or the current topic changes, on a press outside the trigger and the
-// list, and when the trigger loses the keyboard.
+// least width), no higher than the room on screen, and scrolls by itself. It closes when the card (or anything
+// else on the page) scrolls, the window changes size, the card's tab or the current topic changes, on a press
+// outside the trigger and the list, and when the trigger loses the keyboard.
 //
 // The keyboard stays on the trigger the whole time: the options never take it (a press on the list is
 // cancelled) and aria-activedescendant names the active option. While a list is open every key pressed on its
@@ -39,10 +39,13 @@ const MODE_GETS = {
 
 function cancel(e) { e.preventDefault(); }
 
-// A list is placed after every draw while it is open (the topic list changes with each letter typed)
+// A list is placed after every draw while it is open (the topic list changes with each letter typed, and the
+// page draws again with every poll). Measuring its full height lifts its height limit for a moment, which
+// scrolls a long list back to its top, so the place it was scrolled to is put back.
 function place(trigger, pop, minWidth) {
   const r = trigger.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = window.innerHeight;
   const w = Math.min(Math.max(r.width, minWidth || 0), vw - 2 * MARGIN);
+  const scrolled = pop.scrollTop;
   pop.style.width = w + 'px';
   pop.style.maxHeight = 'none';
   const h = pop.offsetHeight;
@@ -50,6 +53,7 @@ function place(trigger, pop, minWidth) {
   const down = h <= below || below >= above;
   const room = Math.max(0, down ? below : above);
   pop.style.maxHeight = room + 'px';
+  pop.scrollTop = scrolled;
   pop.style.left = Math.max(MARGIN, Math.min(r.left, vw - MARGIN - w)) + 'px';
   pop.style.top = (down ? r.bottom + GAP : r.top - GAP - Math.min(h, room)) + 'px';
 }
