@@ -20,7 +20,7 @@ from conftest import (FakeTerminal, Server, bash_launch, clean_env, jsonl, monit
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'session.jsonl')
 STATE_KEYS = {'version', 'default', 'canvas', 'families', 'modes', 'topics', 'links', 'current', 'history_count',
-              'open', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui', 'term'}
+              'open', 'open_in_order', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui', 'term'}
 TOPIC_KEYS = {'id', 'label', 'name', 'family', 'color', 'x', 'y', 'msg_count', 'neighbours', 'open', 'unread', 'card',
               'working', 'waiting', 'background', 'replied', 'replied_at'}
 CARD_KEYS = {'ok', 'id', 'label', 'name', 'family', 'about', 'file', 'sig', 'last_visit', 'today', 'conclusions',
@@ -137,6 +137,24 @@ def test_focus_queue_start_and_switch(home):
         assert wait_for(lambda: s.get('/api/state')[1]['sessions'] == 5)
         assert s.post('/api/focus', {'id': 'pond'})[1] == {'ok': False, 'message': 'No such topic: pond',
                                                            'current': 'pantry'}
+    finally:
+        s.close()
+
+
+def test_open_sessions_keep_the_terminals_order(home):
+    """The state lists the open sessions in the terminal's order (tmux: as they were opened), not by name,
+    and says so: the page's tabs above the terminal follow it."""
+    term = FakeTerminal()
+    term.list = [{'index': 1, 'id': 1, 'topic': 'shed', 'active': False},
+                 {'index': 2, 'id': 2, 'topic': 'kitchen', 'active': False},
+                 {'index': 3, 'id': 3, 'topic': 'pond', 'active': False},        # not a topic of the map
+                 {'index': 4, 'id': 4, 'topic': 'attic', 'active': True}]
+    s = make(home, term)
+    try:
+        st = s.get('/api/state')[1]
+        assert st['open'] == ['shed', 'kitchen', 'attic'] and st['open_in_order'] is True and st['sessions'] == 3
+        assert s.post('/api/focus', {'id': 'garden', 'source': 'canvas'})[1]['action'] == 'queued'
+        assert wait_for(lambda: s.get('/api/state')[1]['open'] == ['shed', 'kitchen', 'attic', 'garden'])
     finally:
         s.close()
 

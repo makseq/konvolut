@@ -9,8 +9,13 @@
 //    first (tmux's User0, bound in desktop.py), which leaves tmux's copy mode (the view scrolled up with the
 //    wheel, a selection that stays) and reaches no program otherwise. Before every one, with nothing
 //    remembered: the page cannot see whether the pane is in copy mode, nor whether what it sent arrived. A
-//    modifier key alone does not count, nor a Ctrl+Alt key (the map's: switching topics leaves the view
-//    where it is).
+//    modifier key alone does not count, nor a Ctrl+Alt key or a tab key (the map's: switching topics leaves
+//    the view where it is).
+//  - the map's tab keys: Ctrl+Tab and Ctrl+Shift+Tab (the next and the previous tab above the terminal) and
+//    Ctrl+Alt+1..9 (the tab at that place) go to the map page as a message, {konvolut: 'tab', step: 1 or -1}
+//    or {konvolut: 'tab', index: n}, and the terminal gets nothing of them (xterm.js would send a Tab for
+//    Ctrl+Tab and a back-tab for Ctrl+Shift+Tab). keys.js on the map page knows the same keys. Only in a
+//    frame: a terminal page opened by itself has no map page to tell.
 //  - xterm.js's scrollbar is hidden: tmux owns the history (it runs on the alternate screen, the wheel
 //    scrolls tmux's copy mode), so that bar never moves. The client option scrollback is 0 (config.py,
 //    TERMINAL_OPTIONS), and with it the fit addon gives the bar's width back to the text. ttyd fits the
@@ -27,6 +32,17 @@
   var MODIFIERS = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'OS', 'Super', 'Hyper', 'Fn', 'FnLock',
                    'CapsLock', 'NumLock', 'ScrollLock', 'Symbol', 'SymbolLock'];
   var tries = 0;
+  var framed = window.parent !== window;
+
+  // the message of a tab key for the map page, or null for every other key
+  function tabMove(e) {
+    if (!framed || e.metaKey || e.isComposing) return null;
+    if (e.key === 'Tab' && e.ctrlKey && !e.altKey) return { konvolut: 'tab', step: e.shiftKey ? -1 : 1 };
+    if (e.ctrlKey && e.altKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+      return { konvolut: 'tab', index: Number(e.code.slice(5)) };
+    }
+    return null;
+  }
 
   function wait() {
     var term = window.term;
@@ -62,13 +78,21 @@
 
     // capture listeners: they run before xterm.js's own, so the key of konvolut's own goes out first
     document.addEventListener('keydown', function (e) {
-      if (MODIFIERS.indexOf(e.key) < 0 && !(e.ctrlKey && e.altKey)) send(LEAVE_COPY_MODE, false);
+      if (MODIFIERS.indexOf(e.key) < 0 && !(e.ctrlKey && e.altKey) && !tabMove(e)) send(LEAVE_COPY_MODE, false);
     }, true);
     document.addEventListener('paste', function () { send(LEAVE_COPY_MODE, false); }, true);
     // text that comes with no key: dictation, an input method, the emoji picker
     document.addEventListener('beforeinput', function () { send(LEAVE_COPY_MODE, false); }, true);
 
     term.attachCustomKeyEventHandler(function (e) {
+      var tab = tabMove(e);
+      if (tab) {
+        if (e.type === 'keydown') {
+          e.preventDefault();               // and the browser does nothing with it either
+          window.parent.postMessage(tab, '*');
+        }
+        return false;                       // xterm.js sends nothing for its keydown, keypress, keyup
+      }
       if (e.key !== 'Enter' || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
           e.isComposing || e.keyCode === 229) {
         return true;                        // every other key is xterm.js's

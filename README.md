@@ -181,7 +181,9 @@ Keys: on the canvas the arrow keys move between topics, N opens the new-topic fo
 terminal Ctrl+Alt+arrows and Ctrl+Alt+N do the same. Shortcuts follow the physical keys, so they
 also work in a non-Latin keyboard layout. Holding Shift on the canvas shows, next to each neighbouring
 topic, the arrow key that leads to it; the arrow keys still move while Shift is held. With the terminal in the map window, Ctrl+Alt+Space moves
-the keyboard between the terminal and the map (both ways), and M hides or shows the map side.
+the keyboard between the terminal and the map (both ways), M hides or shows the map side, and Ctrl+Tab,
+Ctrl+Shift+Tab and Ctrl+Alt+1 to 9 switch between the open sessions' tabs above the terminal, from the
+map and from the terminal alike.
 On the canvas the mouse wheel zooms, and pressing on an empty spot and dragging moves the map; with
 Space held, dragging moves the map from anywhere, also from a dot (which then stays in place). A double
 click on an empty spot, the 0 key or "Reset view" brings back the automatic view. Dragging a dot moves it:
@@ -238,6 +240,18 @@ and card are on the right. Drag the bar between them to change the widths, and "
 Konvolut, giving the terminal the whole window; the bar then shows a button that brings Konvolut back.
 Both are remembered by the browser.
 
+Above the terminal, a bar as high as Konvolut's header holds a tab for every open session, with the
+topic's colour and short name, in the order the sessions were opened (a new one is added at the end;
+one that was closed and opened again moves to the end). The current topic's tab is underlined. Tabs
+that do not fit scroll sideways (the mouse wheel moves them). Clicking a tab makes its topic current,
+as clicking its dot does, and puts the keyboard into its terminal. Ctrl+Tab and Ctrl+Shift+Tab go to
+the next and the previous tab (round at the ends), Ctrl+Alt+1 to Ctrl+Alt+9 to the tab at that place;
+they work with the keyboard on the map or in the terminal (the terminal gets nothing of them), and
+they leave the keyboard on its side. Chrome keeps Ctrl+Tab for itself in an ordinary browser window;
+in the map's own window (the app window `konvolut start` opens) the map gets it. A map server older
+than this page lists the sessions by name: the tabs then keep the order in which the page first saw
+them until the map is restarted.
+
 - Clicking a dot or using the arrow keys on the map keeps the keyboard on the map.
 - Ctrl+Alt+arrows in the terminal switch topics and keep the keyboard in the terminal: it goes into
   the new topic's terminal.
@@ -274,9 +288,9 @@ browser's own menu.
 
 Shift+Enter starts a new line in Claude Code's input, as in kitty: the terminal sends Ctrl+J for it,
 Claude Code's line break for any terminal (Alt+Enter works too); in a shell it acts like Enter. The note,
-Shift+Enter, the return to the end before typing and the hidden scrollbar of the terminal come from a
-small script that `konvolut start` adds to ttyd's own page; if it cannot read that page, the terminal
-starts without them (an empty scrollbar then shows at its right edge, partly under the last column) and
+Shift+Enter, the return to the end before typing, the tab keys typed in the terminal and the hidden
+scrollbar of the terminal come from a small script that `konvolut start` adds to ttyd's own page; if it
+cannot read that page, the terminal starts without them (an empty scrollbar then shows at its right edge, partly under the last column) and
 `konvolut start` says so.
 
 **Access protection.** A terminal in a web page means: whoever can talk to ttyd and get a session
@@ -482,7 +496,8 @@ src/konvolut/
                         between the map and the card), Card (its tabs; the Conversation tab is
                         HistoryPanel, the link form's topic and mode choosers are Choosers),
                         NewTopicDialog, Toast, and TerminalPane: the terminal in the map window
-                        (a frame per topic, the divider, hiding Konvolut)
+                        (a frame per topic, the tabs of the open sessions above it, the divider,
+                        hiding Konvolut)
 .claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
 tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, ttyd, browser or network;
                         the tests that need tmux skip themselves without it, the tests of the link

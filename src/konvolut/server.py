@@ -9,7 +9,9 @@ GET  /api/state           the map, live numbers per topic (also: is its agent wo
                           owner's answer, its running background tasks, has it answered since the owner last
                           looked), the launcher state and what the page needs to show the terminal ("term":
                           its kind; for the embedded terminal also the port of ttyd and the access token of
-                          its frames)
+                          its frames). "open" lists the topics with an open session in the terminal's order,
+                          for tmux the order the sessions were opened in, and "open_in_order" says so (an
+                          older server sorted them by name)
 GET  /api/card?id=        the card of one topic, with "new" marks
 GET  /api/history?id=     imported past messages and the topic's own session
 POST /api/focus           {id, source}            make a topic current (start its session if needed)
@@ -220,7 +222,8 @@ class App:
             L.sync(tabs)
             # the map is taken once, after the sync (which may reload it): topics and version always match
             st, by_id, nb, version = self.map.view()
-            open_ids = sorted({x['topic'] for x in tabs or [] if x['topic'] in by_id})
+            # in the terminal's order: for tmux the order the sessions were opened in (the page's tabs)
+            open_ids = list(dict.fromkeys(x['topic'] for x in tabs or [] if x['topic'] in by_id))
             day = cards.today()
             tlist = []
             for t in st['topics']:
@@ -234,6 +237,7 @@ class App:
             return {'version': version, 'default': st['default'], 'canvas': st['canvas'],
                     'families': st['families'], 'modes': MODES, 'topics': tlist, 'links': st['links'],
                     'current': L.current, 'history_count': self.history_count(L.current), 'open': open_ids,
+                    'open_in_order': True,
                     'terminal': tabs is not None, 'launching': L.launching, 'queue': list(L.queue),
                     'sessions': len(open_ids), 'notice': L.current_notice(tabs), 'term': self.term_view(),
                     'ui': {'n': L.ui['n'], 'action': L.ui['action'], 'age': time.time() - L.ui['at']}}

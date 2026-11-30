@@ -50,5 +50,8 @@ python3 -m pytest -q tests/test_repo_hygiene.py
   45-degree runs (one line per neighbour, routed by a small search), a topic's own colour.
 - [design/terminal-selection.md](design/terminal-selection.md): mouse selection, the "Text copied" note,
   Shift+Enter and typing in the embedded terminal (tmux bindings, the script added to ttyd's page).
+- [design/session-tabs-and-settings.md](design/session-tabs-and-settings.md): the tabs of the open sessions
+  above the terminal (their order, Ctrl+Tab and Ctrl+Alt+digit from the map and from the terminal).
+  Later: the settings panel.
 - [research/deepseek-as-model.md](research/deepseek-as-model.md): DeepSeek as the model behind topic
   sessions; evaluated 2026-11-29, recommendation: do not switch.
