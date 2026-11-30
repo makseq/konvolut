@@ -463,6 +463,11 @@ access token, browser profile, session settings, and `activity/`: when each sess
 from you, when its agent last finished answering, when it last asked you something, and when its Claude
 Code process started).
 
+## More
+
+Design records (what was decided, why, and what is still open) and research notes are in
+[docs/](docs/README.md).
+
 ## License
 
 Konvolut is released under the [Apache License 2.0](LICENSE). Copyright 2026 makseq.
