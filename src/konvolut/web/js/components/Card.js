@@ -302,15 +302,26 @@ function SeenBy({ c }) {
 // the chosen one is ringed. It is the current topic's as the map has it, so it never waits for the card. The drawn
 // topic takes the choice at once, as a dragged dot takes its place (and gets its colour back if the server refuses
 // it); the state file's new version then brings it to the map, the card head and other topics' link lists.
+// Choices made one after the other before their answers come: only the latest one's answer counts, and a failure
+// gives back the colour the server last confirmed, not one of the choices it never took.
+const colorWait = Object.create(null);    // topic id -> {req: its latest choice, ok: its confirmed colour}
+let colorReq = 0;
+
 function ColorRow() {
   const t = store.byId[store.cur];
   if (!t) return null;
   function choose(v) {
-    const was = t.color;
+    const req = ++colorReq;
+    // with no choice of the topic on its way, the colour drawn is the one the server has
+    const w = colorWait[t.id] || (colorWait[t.id] = { ok: t.color });
+    w.req = req;
     t.color = v;
     setState({});
     call('/api/topic/color', { id: t.id, color: v }).then(function (res) {
-      if (!res.ok) { t.color = was; setState({}); }
+      if (res.ok) w.ok = v;
+      if (w.req !== req) return;
+      delete colorWait[t.id];
+      if (!res.ok) { t.color = w.ok; setState({}); }
     });
   }
   const own = t.color != null ? t.color : null;
