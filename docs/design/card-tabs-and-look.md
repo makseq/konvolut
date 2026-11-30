@@ -219,13 +219,17 @@ radius of 6, at most a third of either part, so a short part never gets a loop.
 - without room for two runs of 16 and a 45-degree diagonal, the runs keep 16 and the middle part takes the
   slope it needs (steeper than 45 degrees);
 - without room even for two runs of 16 (the dots close together), one straight line joins the two dots;
-- without room for an arrowhead between the dots (almost on each other), the link is not drawn; it is still
-  listed in Settings.
+- a straight line shorter than its arrowhead starts 10 before the arrow's tip, so the arrowhead is whole; its
+  base lies under the other dot or under the current topic's halo, which are painted over the links;
+- without room for the tip under the current topic's label (a dot below it, up against the label), the arrow
+  stops outside the halo, as from the other sides, and passes behind the label;
+- only with the other dot almost touching the current topic's halo (6 or less between them, 19 or less between
+  the circles) is the link not drawn; it is still listed in Settings.
 
 **Ends.** A line starts 3 beyond an ordinary source and at the edge of the current topic's halo (r + 13),
 which hides whatever lies under it. Its arrow's tip stops 6 beyond an ordinary target and outside the halo
-of the current topic (r + 16), or, when it comes from below, under the current topic's label, whose bold
-letters had hidden the arrowhead. The arrowhead is 10 long and 8
+of the current topic (r + 16), or, when it comes from below and there is room, under the current topic's
+label, whose bold letters had hidden the arrowhead. The arrowhead is 10 long and 8
 wide; the line ends 6 before the tip, inside the arrowhead, so its width never blunts the point. A line that
 meets a dot beside the centre line starts and stops where that offset line really meets those circles (or,
 under the label, that level), in the runs and in the straight fallback alike (`a223c4e`; before, the tip of a
@@ -342,6 +346,9 @@ keeps the swatches responsive.
 ## Known limits
 
 - **No obstacle avoidance:** a link may cross another dot or pass behind a label.
+- **Close dots:** near the limit where a link is left out, its line is only the arrowhead, and an arrow out of
+  the current topic shows only its point beyond the halo. A dot right under the current topic's label gets an
+  arrow that ends behind the label's letters.
 - **Crowded sides:** with many links at one side of a small current topic (eight lines on a radius of 10.4),
   the lines are about 4 apart and their arrowheads, 8 wide, overlap into one jagged edge; every line still
   ends at the dot. At the upper right of a small current topic, the tip of the outermost arrow can end partly

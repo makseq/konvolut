@@ -40,8 +40,9 @@ function wrapLabel(s) {          // the same rule as layout.py: long names with 
 // the slope it needs; without room even for that (dots very close), a straight line joins the two circles. The
 // line starts LINE_OFF outside an ordinary source and at the edge of the current topic's halo (r + 13), which hides
 // what lies under it; the arrow's tip stops 6 beyond an ordinary target and outside the halo of the current topic,
-// or under its label. A line beside the centre line starts and stops where it really meets those circles, so its
-// arrow's tip lies on them too. Dots are not avoided: another dot may lie on the way.
+// or from below under its label, where there is room. A line beside the centre line starts and stops where it
+// really meets those circles, so its arrow's tip lies on them too. Dots are not avoided: another dot may lie on
+// the way.
 // When two topics link to each other, both lines take one way, each PAIR to its own right: side by side, 2 * PAIR
 // apart, and they do not swap places when the current topic changes. Links that meet a dot at the same side (the
 // current topic often has several there) do not meet in one point: they lie SPREAD apart along that side (a pair
@@ -122,14 +123,24 @@ function edgePath(s, t, os, ot, h) {
   pts = pts.filter(function (p, i) { return !i || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 0.01; });
   if (h) pts = shiftRight(pts, h);
   // Its ends are cut back to where it meets the dots: the start on the source's circle, the arrow's tip on the
-  // target's. Without room left between them for the arrowhead (the dots almost on each other), no line.
-  const x = axes(s, t), below = !x.across && x.g < 0, n = pts.length, a = pts[n - 2], b = pts[n - 1];
-  const start = meet(pts[1], pts[0], s, startAt(s)), tip = meet(a, b, t, stopAt(t, below), below && t.id === store.cur);
-  if (!start || !tip) return null;
+  // target's. A dot below the current topic and up against its label leaves no room for the tip under the label:
+  // the arrow then stops outside the halo, as from the other sides, and passes behind the label. With the tip still
+  // not beyond the start (the other dot almost touching the current topic's halo), no line.
+  const x = axes(s, t), flat = !x.across && x.g < 0 && t.id === store.cur, n = pts.length, a = pts[n - 2], b = pts[n - 1];
+  const start = meet(pts[1], pts[0], s, startAt(s));
+  if (!start) return null;
   pts[0] = start;
-  const f = pts[n - 2], le = Math.hypot(tip[0] - f[0], tip[1] - f[1]);
-  if (!(le >= ARROW_L) || (tip[0] - f[0]) * (b[0] - a[0]) + (tip[1] - f[1]) * (b[1] - a[1]) <= 0) return null;
-  pts[n - 1] = [tip[0] - (tip[0] - f[0]) / le * ARROW_SINK, tip[1] - (tip[1] - f[1]) / le * ARROW_SINK];
+  const f = pts[n - 2];
+  const beyond = function (p) { return !!p && (p[0] - f[0]) * (b[0] - a[0]) + (p[1] - f[1]) * (b[1] - a[1]) > 0; };
+  let tip = meet(a, b, t, stopAt(t, flat), flat);
+  if (flat && !beyond(tip)) tip = meet(a, b, t, stopAt(t, false), false);
+  if (!beyond(tip)) return null;
+  const le = Math.hypot(tip[0] - f[0], tip[1] - f[1]), u = [(tip[0] - f[0]) / le, (tip[1] - f[1]) / le];
+  // Close dots leave the straight line between them shorter than its arrowhead (a run is longer): the line then
+  // starts ARROW_L before the tip, so the arrowhead is whole and points at its dot, and its base lies under the
+  // source dot or the current topic's halo, which are painted over the links.
+  if (le < ARROW_L) pts[n - 2] = [tip[0] - u[0] * ARROW_L, tip[1] - u[1] * ARROW_L];
+  pts[n - 1] = [tip[0] - u[0] * ARROW_SINK, tip[1] - u[1] * ARROW_SINK];
   const xy = function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); };
   let d = 'M' + xy(pts[0]);
   for (let i = 1; i < pts.length - 1; i++) {
