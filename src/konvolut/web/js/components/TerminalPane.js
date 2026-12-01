@@ -8,7 +8,9 @@
 // current topic's underlined. A press on a tab makes its topic current, as a press on its dot does, and gives
 // the keyboard to its terminal. Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+Alt+<n> switch tabs wherever the keyboard is:
 // keys.js catches them on the page, the script added to the terminal page (ttyd_page.js) inside a frame, which
-// tells the page by a message. The tabs never take the keyboard themselves (see switchTab and pickTab).
+// tells the page by a message. Neither the bar nor its tabs ever take the keyboard: a press anywhere on the bar
+// leaves it where it was, except that a press on a tab then moves it into that tab's terminal (see switchTab and
+// pickTab).
 //
 // The terminals' look (settings.js): every frame is sent it when it changes, and a frame again whenever its
 // terminal says it has connected ({konvolut: 'terminal-ready'}, after ttyd has set its own start options), so a
@@ -318,8 +320,9 @@ export function switchTab(move) {
 }
 
 // a press on a tab: its topic becomes current, as with a press on its dot, and the keyboard goes into its
-// terminal. The tab takes no focus (onMouseDown below): the keyboard is either still in the frame it was in
-// or on the page, and is moved from there as Ctrl+Alt+Space moves it, unless it is in this topic's frame already
+// terminal. The tab takes no focus (the bar cancels the press, Tabs below): the keyboard is either still in the
+// frame it was in or on the page, and is moved from there as Ctrl+Alt+Space moves it, unless it is in this
+// topic's frame already
 function pickTab(id) {
   focusTopic(id);
   if (!(keyboardInTerminal() && document.activeElement === frames.get(id))) focusTerminal();
@@ -389,14 +392,20 @@ function showCurrentTab(ids) {
 const TAB_KEYS = '\nCtrl+Tab, Ctrl+Shift+Tab: the next, the previous tab (in the map\'s own window: an ordinary ' +
   'browser window keeps Ctrl+Tab for itself)';
 
+// A press anywhere on the bar is cancelled before the browser moves the focus: on a tab, beside the tabs or on
+// the bar's padding, the keyboard stays in the terminal or the element of the page that had it (the browser would
+// move it to the page's body, where the map's keys act and typed letters reach no terminal). The bar is out of
+// the Tab order too: Chrome lets Tab stop at a box that scrolls and holds nothing focusable, as the bar does when
+// its tabs do not fit.
 function Tabs(props) {
-  return html`<div className="term-tabs" role="group" aria-label="Open sessions" ref=${tabsRef} onWheel=${wheelTabs}>
+  return html`<div className="term-tabs" role="group" aria-label="Open sessions" tabIndex="-1" ref=${tabsRef}
+      onWheel=${wheelTabs} onMouseDown=${function (e) { e.preventDefault(); }}>
     ${props.ids.map(function (id, i) {
       const t = store.byId[id], cur = id === store.cur;
       return html`<button type="button" key=${id} className=${'term-tab ' + colorClass(t) + (cur ? ' is-current' : '')}
           tabIndex="-1" aria-current=${cur ? 'true' : null}
           title=${t.name + (i < 9 ? ' (Ctrl+Alt+' + (i + 1) + ')' : '') + TAB_KEYS}
-          onMouseDown=${function (e) { e.preventDefault(); }} onClick=${function () { pickTab(id); }}>
+          onClick=${function () { pickTab(id); }}>
         <span className="term-tab-dot"></span><span className="term-tab-name">${t.label}</span>
       </button>`;
     })}

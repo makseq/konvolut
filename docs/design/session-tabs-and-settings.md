@@ -61,9 +61,13 @@ brought into view when it changes, not on every poll, so a bar moved by hand sta
 tooltip gives the topic's full name, its Ctrl+Alt+digit (the first nine) and the Ctrl+Tab keys.
 
 **A press on a tab works like a press on the dot, and the keyboard goes into the terminal.** The tab makes its
-topic current with the same call as the map. The tab takes no focus itself (the press is cancelled before the
-browser moves the focus, and the tabs are out of the Tab order): a focused button inside the terminal pane
-would be a third place the pane's focus rules do not know. The keyboard is then moved into the topic's
+topic current with the same call as the map. Neither a tab nor the bar takes the focus itself: a press
+anywhere on the bar is cancelled before the browser moves the focus, and neither is in the Tab order (Chrome
+lets Tab stop at a box that scrolls and holds nothing focusable, which the bar is when its tabs do not fit). A
+focused element inside the terminal pane would be a third place the pane's focus rules do not know, and
+without the cancel a press beside the tabs would move the keyboard to the page's body, where typed letters
+reach no terminal and the arrows move the map. So a press beside the tabs leaves the keyboard where it was,
+in the terminal or on the page. After a press on a tab the keyboard is moved into the topic's
 terminal as Ctrl+Alt+Space moves it, unless it is already in that topic's frame (a press on the current tab
 while typing in it reloads nothing).
 
@@ -110,7 +114,11 @@ keyboard on the map and inside a terminal frame, the terminals receive nothing a
 scrolled up (a plain Tab, as a control, arrives and ends that view); with the new-topic form open nothing
 switches; messages of another shape, from a hidden frame or from the page itself are ignored; the bar's edges
 match the header's at 0 and 40 px at several divider positions, in the light and the dark scheme; the kitty
-layout draws no bar and leaves the keys alone.
+layout draws no bar and leaves the keys alone. The acceptance pass found that a press beside the tabs or on
+the bar's padding took the keyboard out of the terminal, and that the bar was a Tab stop with a focus ring;
+after the fix, presses on the empty part of the bar, its padding at both ends and its bottom rule leave the
+keyboard in the terminal (the letters typed next and an arrow key arrive there) or on the map, a press on a
+tab still puts it into that tab's terminal, and Tab goes past the bar.
 
 # The settings panel
 
