@@ -307,9 +307,9 @@ Shift+Enter starts a new line in Claude Code's input, as in kitty: the terminal 
 Claude Code's line break for any terminal (Alt+Enter works too); in a shell it acts like Enter. The note,
 Shift+Enter, the return to the end before typing, the tab keys typed in the terminal, the hidden
 scrollbar of the terminal and a change of its look while it runs come from a small script that `konvolut
-start` adds to ttyd's own page; if it cannot read that page, the terminal starts without them (a change of
-the look then shows once the map is restarted) (an empty scrollbar then shows at its right edge, partly under the last column) and
-`konvolut start` says so.
+start` adds to ttyd's own page. If it cannot read that page, the terminal starts without them and `konvolut
+start` says so: an empty scrollbar then shows at the terminal's right edge, partly under the last column,
+and a change of the look shows only once the map is restarted.
 
 **Access protection.** A terminal in a web page means: whoever can talk to ttyd and get a session
 can run commands as you. What protects it:
