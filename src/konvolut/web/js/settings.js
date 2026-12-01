@@ -72,9 +72,11 @@ export function settingsFromServer(s, mark) {
   if (saver.fresh(mark)) take(s);
 }
 
-// an edit in the panel: `patch` changes some keys of the terminal's settings, null clears them all (Reset)
+// an edit in the panel: `patch` changes some keys of the terminal's settings (a key set to null goes back to its
+// default), null clears them all (Reset)
 export function editTerminal(patch) {
   const terminal = patch ? Object.assign({}, store.settings.terminal, patch) : {};
+  Object.keys(terminal).forEach(function (k) { if (terminal[k] === null) delete terminal[k]; });
   setState({ settings: Object.assign({}, store.settings, { terminal: terminal }) });
   pushLook();
   saver.edit(terminal);

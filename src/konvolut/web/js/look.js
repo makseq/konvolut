@@ -1,7 +1,7 @@
 // The look of the terminal in the map window, as the settings panel keeps it: the parts without the page, so
 // node can check them (tests/js/look_test.mjs). This module imports nothing.
 //
-// The settings come from the server ({terminal: {theme, fontFamily, fontSize, lineHeight}, defaults: {...}}; see
+// The settings come from the server ({terminal: {theme, background, fontFamily, fontSize, lineHeight}, defaults}; see
 // settings.py): `terminal` holds what the owner chose, every key optional, `defaults` what the terminal has without
 // it. The themes are web/terminal-themes.json ({default, themes: [{id, name, dark, colors}]}).
 
@@ -10,6 +10,8 @@ export const FONTS = ['JetBrains Mono', 'DejaVu Sans Mono', 'Menlo', 'Consolas',
   'Source Code Pro', 'Cascadia Code', 'Liberation Mono', 'Noto Sans Mono', 'monospace'];
 export const SIZES = [11, 24];         // px, in steps of 1 (settings.py's FONT_SIZES)
 export const LINES = [1, 1.6];         // line height, in steps of 0.1 (settings.py's LINE_HEIGHTS)
+// the backgrounds the panel offers besides the theme's own and a colour of the owner's choice (#rrggbb, settings.py)
+export const BACKGROUNDS = ['#000000', '#111111', '#1e1e1e', '#1d2330', '#f7f7f5', '#ffffff'];
 
 // the terminal's font for a family of the list: the family, then the system's monospace font (as settings.py)
 export function fontCss(name) {
@@ -52,7 +54,7 @@ export function step(value, dir, bounds, by) {
 // that goes back to its default (Reset) goes back in the terminal too
 export function lookOf(s, themes) {
   const t = themeIn(s, themes), out = {};
-  if (t) out.theme = t.colors;
+  if (t) out.theme = s.terminal.background ? Object.assign({}, t.colors, { background: s.terminal.background }) : t.colors;
   const family = s.terminal.fontFamily ? fontCss(s.terminal.fontFamily) : s.defaults.fontFamily;
   if (typeof family === 'string') out.fontFamily = family;
   out.fontSize = sizeIn(s);

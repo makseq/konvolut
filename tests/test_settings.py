@@ -60,7 +60,8 @@ def test_reading_drops_what_is_not_good(path):
     for bad in ({'theme': 'nope'}, {'theme': 3}, {'fontFamily': 'Fira Code", serif'}, {'fontFamily': 'a;b'},
                 {'fontFamily': ''}, {'fontSize': 10}, {'fontSize': 25}, {'fontSize': 15.5}, {'fontSize': '15'},
                 {'fontSize': True}, {'lineHeight': 0.9}, {'lineHeight': 1.7}, {'lineHeight': float('nan')},
-                {'lineHeight': None}):
+                {'lineHeight': None}, {'background': 'red'}, {'background': '#fff'}, {'background': '#12345g'},
+                {'background': None}):
         put(path, {'terminal': bad})
         assert settings.read(path) == {'terminal': {}}, bad
 
@@ -188,6 +189,15 @@ def test_ttyd_starts_with_the_kept_look(sinst, path):
     assert opts['scrollback'] == '0' and opts['disableLeaveAlert'] == 'true'          # the rest as before
     settings.write(path, {'terminal': {'fontFamily': 'monospace'}})
     assert options(desktop.ttyd_argv(sinst))['fontFamily'] == 'monospace'
+    # a background over the chosen theme, over the map's own palette, over the default theme
+    settings.write(path, {'terminal': {'theme': 'dracula', 'background': '#000000'}})
+    assert json.loads(options(desktop.ttyd_argv(sinst))['theme']) == dict(settings.themes()[1]['dracula'],
+                                                                          background='#000000')
+    settings.write(path, {'terminal': {'background': '#111111'}})
+    assert json.loads(options(desktop.ttyd_argv(sinst))['theme']) == dict(settings.themes()[1]['ttyd'],
+                                                                          background='#111111')
+    own = {'background': '#202020', 'foreground': '#eeeeee'}
+    assert settings.ttyd_options(settings.read(path), json.dumps(own))['theme'] == dict(own, background='#111111')
 
 
 # ---------- the page's side ----------

@@ -3,13 +3,14 @@
 // Esc). It stays drawn while hidden, out of reach (inert), and so do the map and the card while it shows.
 //
 // Its only section so far is the terminal's look: a colour theme (a card per preset of web/terminal-themes.json:
-// its background, text and the 8 normal colours), a font family (the families of look.js's list the browser
+// its background, text and the 8 normal colours), a background over the theme's (its own, a few presets or any
+// colour of the browser's colour field), a font family (the families of look.js's list the browser
 // has, each written in its own face), the size and the line height, and "Reset to defaults". The terminal on the
 // left is the preview: every change goes to it at once, and is kept for every map on the computer.
 import { html } from '../lib.js';
 import { store } from '../store.js';
 import { icon } from '../icons.js';
-import { FONTS, SIZES, LINES, fontCss, themeIn, familyIn, sizeIn, lineIn, step } from '../look.js';
+import { FONTS, SIZES, LINES, BACKGROUNDS, fontCss, themeIn, familyIn, sizeIn, lineIn, step } from '../look.js';
 import { editTerminal } from '../settings.js';
 
 const ANSI = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
@@ -48,6 +49,32 @@ function ThemeCard({ t, on }) {
   </label>`;
 }
 
+// The background: the theme's own (no key kept), one of the presets, or any colour (the browser's colour field,
+// marked when the kept colour is none of the presets). Each change shows in the terminal at once.
+function Background({ chosen, theme }) {
+  const other = !!chosen && BACKGROUNDS.indexOf(chosen) < 0;
+  const own = theme ? theme.colors.background : '#2b2b2b';
+  function swatch(value, label, colour, text) {
+    return html`<label key=${label} className="set-bg" title=${label}>
+      <input type="radio" name="set-bg" value=${value || ''} checked=${(chosen || null) === value} aria-label=${label}
+        onChange=${function () { editTerminal({ background: value }); }} />
+      <span className=${'set-bg-sw' + (text ? ' is-text' : '')} style=${{ background: colour, color: text }} aria-hidden="true">${text ? 'Theme' : null}</span>
+    </label>`;
+  }
+  return html`<div className="set-group" role="radiogroup" aria-labelledby="set-bg-h">
+    <h4 id="set-bg-h">Background</h4>
+    <div className="set-bgs">
+      ${swatch(null, "The theme's own", own, theme ? theme.colors.foreground : '#d2d2d2')}
+      ${BACKGROUNDS.map(function (c) { return swatch(c, c, c); })}
+      <label className=${'set-bg set-bg-other' + (other ? ' is-on' : '')} title="Any colour">
+        <input type="color" value=${chosen || own} aria-label="Any colour"
+          onInput=${function (e) { editTerminal({ background: e.currentTarget.value.toLowerCase() }); }} />
+        <span className="set-bg-sw" style=${{ background: other ? chosen : null }} aria-hidden="true">${other ? null : icon('plus', 14)}</span>
+      </label>
+    </div>
+  </div>`;
+}
+
 // A button that can do nothing now (a stepper at its bound, Reset with nothing kept) is marked unavailable with
 // aria-disabled, not disabled: a disabled button loses the keyboard, which falls to the page's body, and the next
 // Tab starts again from the top of the page. Its press does nothing.
@@ -81,6 +108,7 @@ function Terminal() {
         return html`<${ThemeCard} key=${t.id} t=${t} on=${!!theme && theme.id === t.id} />`;
       })}</div>
     </div>
+    <${Background} chosen=${s.terminal.background || null} theme=${theme} />
     <div className="set-group" role="radiogroup" aria-labelledby="set-font-h">
       <h4 id="set-font-h">Font</h4>
       <div className="set-fonts">${fonts.map(function (name) {

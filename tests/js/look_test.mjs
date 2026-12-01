@@ -40,6 +40,10 @@ s = { terminal: {}, defaults: Object.assign({}, DEFAULTS, { palette: own }) };
 check(same(L.lookOf(s, THEMES).theme, own) && L.themeIn(s, THEMES).id === null, 'no theme chosen: the map\'s own palette, no card marked');
 s = { terminal: { theme: 'dracula' }, defaults: Object.assign({}, DEFAULTS, { palette: own }) };
 check(L.lookOf(s, THEMES).theme === dracula.colors, 'a chosen theme over the map\'s own palette');
+// a background of its own: over the chosen theme's, the rest of the theme as it is
+s = { terminal: { theme: 'dracula', background: '#000000' }, defaults: DEFAULTS };
+check(same(L.lookOf(s, THEMES).theme, Object.assign({}, dracula.colors, { background: '#000000' })) &&
+  dracula.colors.background !== '#000000', 'a background over the theme\'s');
 
 // the family the panel marks
 s = { terminal: {}, defaults: DEFAULTS };

@@ -419,7 +419,8 @@ def ttyd_argv(inst):
         argv += ['-I', ttyd_page_path(inst)]
     # the look chosen in the page's settings panel (settings.py), over config.json's: every terminal of this run
     # starts with it (the page sends a later change to the terminals that are open, and to those that open later)
-    options = dict(inst.terminal_options, **settings.ttyd_options(settings.read(inst.settings_path)))
+    options = dict(inst.terminal_options, **settings.ttyd_options(settings.read(inst.settings_path),
+                                                                 inst.terminal_options.get('theme')))
     for key, value in options.items():
         argv += ['-t', '%s=%s' % (key, client_option(value))]
     # ttyd takes option-like words anywhere on its command line as its own options, so the command it

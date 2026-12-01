@@ -21,7 +21,7 @@ and excerpts are sorted by theme into bundles, each of them a *Konvolut*.
 - The page is light or dark as the system is set; the switch in the header (Auto, Light, Dark)
   fixes one of them, and the browser remembers the choice. The terminal keeps its own colours in both:
   with the terminal in the window, the gear next to the switch opens the settings, where its colour
-  theme, font, size and line height are chosen (see "The map window with the terminal").
+  theme, background, font, size and line height are chosen (see "The map window with the terminal").
 
 ## Three link modes
 
@@ -269,7 +269,8 @@ The header and the terminal stay. While the settings show, the map's keys do not
 topic) and M (hide Konvolut); Ctrl+Alt+Space in the terminal closes them and gives the keyboard to the
 map. So far they hold the terminal's look: a colour theme (ttyd's own, the look the terminal had
 before, Solarized Dark, Solarized Light, Dracula, Nord and Gruvbox Dark, each shown as a small terminal
-in its colours), a font (those of JetBrains Mono, DejaVu Sans Mono, Menlo, Consolas, Ubuntu Mono, Fira
+in its colours), a background over the theme's (the theme's own, a few presets or any colour; the tabs above
+the terminal take it too), a font (those of JetBrains Mono, DejaVu Sans Mono, Menlo, Consolas, Ubuntu Mono, Fira
 Code, Source Code Pro, Cascadia Code, Liberation Mono and Noto Sans Mono that the computer has, and the
 system's monospace font), the size (11 to 24 px) and the line height (1.0 to 1.6), and "Reset to
 defaults". The terminal on the left shows each change at once, every open session's terminal takes it,

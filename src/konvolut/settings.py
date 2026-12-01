@@ -1,5 +1,5 @@
 """Konvolut's own settings, the same for every map on the computer: for now the look of the terminal in the map
-window (its colour theme, font, size and line height), chosen in the page's settings panel (the gear in the
+window (its colour theme, its background, font, size and line height), chosen in the page's settings panel (the gear in the
 header).
 
 They are kept in one file, settings.json in BASE (config.py; the folder of all maps), or in the file
@@ -8,8 +8,10 @@ again whenever it changed (Cached), and gives it to its page with the map's stat
 window reaches the pages of the other maps with their next poll. POST /api/settings writes it. A ttyd started
 later starts with the look it keeps (ttyd_options, used by desktop.ttyd_argv).
 
-  {"terminal": {"theme": "<the id of a theme of web/terminal-themes.json>", "fontFamily": "<a font family>",
-                "fontSize": <11 to 24>, "lineHeight": <1.0 to 1.6>}}
+  {"terminal": {"theme": "<the id of a theme of web/terminal-themes.json>", "background": "#rrggbb",
+                "fontFamily": "<a font family>", "fontSize": <11 to 24>, "lineHeight": <1.0 to 1.6>}}
+
+"background" replaces the background of whichever theme the terminal has (missing: the theme's own).
 
 Every key is optional (missing: the default, that is config.json's terminal_options over config.TERMINAL_OPTIONS,
 and ttyd's own theme); unknown keys and bad values are dropped when the file is read. The page sends the theme's
@@ -28,7 +30,8 @@ FONT_SIZES = (11, 24)          # the panel's stepper, in px
 LINE_HEIGHTS = (1.0, 1.6)      # in steps of 0.1 in the panel
 # a family's name as the panel lists it (no quotes, no commas: the terminal gets it as '"<name>", monospace')
 FAMILY = re.compile(r'[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}\Z')
-KEYS = ('theme', 'fontFamily', 'fontSize', 'lineHeight')
+BACKGROUND = re.compile(r'#[0-9A-Fa-f]{6}\Z')   # as the panel's colour field gives it
+KEYS = ('theme', 'background', 'fontFamily', 'fontSize', 'lineHeight')
 
 _themes = None
 
@@ -53,6 +56,8 @@ def _number(v):
 def _good(key, v):
     if key == 'theme':
         return isinstance(v, str) and v in themes()[1]
+    if key == 'background':
+        return isinstance(v, str) and bool(BACKGROUND.match(v))
     if key == 'fontFamily':
         return isinstance(v, str) and bool(FAMILY.match(v))
     if key == 'fontSize':
@@ -103,12 +108,16 @@ def font_css(name):
     return name if name == 'monospace' else '"%s", monospace' % name
 
 
-def ttyd_options(s):
-    """The ttyd client options of the kept look, for a ttyd that starts now: the theme as its colours."""
+def ttyd_options(s, own=None):
+    """The ttyd client options of the kept look, for a ttyd that starts now: the theme as its colours. `own` is the
+    theme of the map's config.json terminal_options, which a kept background alone goes over."""
     term = s['terminal']
     opts = {}
     if 'theme' in term:
         opts['theme'] = themes()[1][term['theme']]
+    if 'background' in term:
+        base = opts.get('theme') or option_palette(own) or themes()[1][themes()[0]]
+        opts['theme'] = dict(base, background=term['background'])
     if 'fontFamily' in term:
         opts['fontFamily'] = font_css(term['fontFamily'])
     for key in ('fontSize', 'lineHeight'):

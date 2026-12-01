@@ -51,10 +51,12 @@ the pane's line of text now sit in a box under the bar. The bar is `--bar-h` hig
 included), the same custom property as the header's, so the two bars' top and bottom edges line up across the
 window and the divider between them is not shifted.
 
-**The look follows the page's scheme, not the terminal's.** The pane under the bar keeps the terminal's own
-colours in both schemes (dark unless a light theme is chosen in the settings panel, below), but the bar is the left half of the window's top row, next to the header: it takes the header's surface and
-rule colours (light or dark with the page), the topic's colour as a small dot, its short name in the
-secondary ink, and the current topic's name in full ink with a 2 px underline in the accent colour. Plain
+**The look is the terminal's.** At first the bar took the header's surface and rule colours (light or dark
+with the page); the owner then asked for the bar in the terminal's colours, so it now has the terminal's
+background and text colour (the theme and the background chosen in the settings panel, below), whichever
+scheme the page has, with a faint rule under it. Each tab shows the topic's colour as a small dot and its short
+name dimmed, and the current topic's name in the terminal's text colour with a 2 px underline in the accent
+colour. Plain
 words, no boxes, no close buttons. All tabs have the same weight, so switching does not shift them. Tabs that
 do not fit scroll sideways without a scrollbar (the mouse wheel moves them), and the current topic's tab is
 brought into view when it changes, not on every poll, so a bar moved by hand stays where it was. Each tab's
@@ -238,3 +240,13 @@ and Tab goes on to the next control.
   (its server and ttyd) makes the kept look ttyd's start look.
 - A theme's colours that its source sets equal to the background (Gruvbox's and Solarized's black, Solarized
   Light's white) do not show on it; that is the palette as published.
+
+## Later: a background of its own
+
+The owner asked for the terminal's background as a separate setting. The settings panel has a "Background"
+row under the colour themes: the theme's own (no key kept), six presets, and any colour through the browser's
+colour field. The choice is kept as `"background": "#rrggbb"` in the shared settings file and replaces only the
+background of whichever theme the terminal has (the chosen one, the map's own palette, or the default); the
+theme's other colours stay. A ttyd started later gets the theme with that background. The tab bar above the
+terminal takes the same background.
+
