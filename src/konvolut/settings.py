@@ -132,12 +132,18 @@ def option_number(v):
     return int(f) if f == int(f) else f
 
 
-COLOR = re.compile(r'#[0-9A-Fa-f]{3,8}\Z|rgba?\([0-9., %]{1,40}\)\Z')
+# the colours a terminal frame takes (ttyd_page.js: COLOR, THEME_KEYS, and a theme needs its background and text)
+COLOR = re.compile(r'#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\Z')
+THEME_KEYS = ('foreground', 'background', 'cursor', 'cursorAccent', 'selectionBackground', 'selectionForeground',
+              'selectionInactiveBackground', 'black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
+              'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan',
+              'brightWhite')
 
 
 def option_palette(v):
-    """The colours of a theme in config.json's terminal_options (an object, or its JSON text), only the colour
-    strings; None when there is none."""
+    """The colours of a theme in config.json's terminal_options (an object, or its JSON text) as a terminal frame
+    takes them (ttyd_page.js): the known keys whose colours are #hex; None when there is no background and text
+    colour among them, so the page never sends a palette the frames would refuse."""
     if isinstance(v, str):
         try:
             v = json.loads(v)
@@ -145,8 +151,8 @@ def option_palette(v):
             return None
     if not isinstance(v, dict):
         return None
-    out = {k: c for k, c in v.items() if isinstance(k, str) and isinstance(c, str) and COLOR.match(c)}
-    return out or None
+    out = {k: v[k] for k in THEME_KEYS if isinstance(v.get(k), str) and COLOR.match(v[k])}
+    return out if 'background' in out and 'foreground' in out else None
 
 
 class Cached:

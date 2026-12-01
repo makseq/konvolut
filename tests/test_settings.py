@@ -129,16 +129,33 @@ def test_the_defaults_follow_the_maps_options(home, path, terminal):
     # ttyd takes numbers written as text too, and a theme of the map's own: the page gets numbers, and the
     # palette's colours (only those) as what the terminal shows while no theme is chosen
     cfg['terminal_options'] = {'fontSize': '17', 'lineHeight': '1.1',
-                               'theme': {'background': '#101010', 'foreground': 'rgb(1, 2, 3)', 'x': 'url(evil)'}}
+                               'theme': {'background': '#101010', 'foreground': '#eeeeee', 'cursor': 'rgb(1, 2, 3)',
+                                         'x': '#123456', 'red': 'url(evil)'}}
     with open(os.path.join(home, 'config.json'), 'w', encoding='utf-8') as f:
         json.dump(cfg, f)
     s = Server(Instance(home, env=clean_env(home, KONVOLUT_SETTINGS=path)), terminal)
     try:
         d = s.get('/api/state')[1]['settings']['defaults']
         assert (d['fontSize'], d['lineHeight']) == (17, 1.1)
-        assert d['palette'] == {'background': '#101010', 'foreground': 'rgb(1, 2, 3)'}
+        assert d['palette'] == {'background': '#101010', 'foreground': '#eeeeee'}
     finally:
         s.close()
+
+
+def test_a_palette_is_what_a_terminal_frame_takes():
+    # the frames (ttyd_page.js) take only these keys, only #hex colours, and a theme with its background and text
+    # colour: a palette the server sends must pass there, or Reset would leave the chosen theme on screen
+    with open(os.path.join(os.path.dirname(settings.__file__), 'ttyd_page.js'), encoding='utf-8') as f:
+        js = f.read()
+    keys = re.search(r'var THEME_KEYS = \[([^\]]*)\]', js).group(1)
+    assert tuple(re.findall(r"'([A-Za-z]+)'", keys)) == settings.THEME_KEYS
+    assert re.search(r'var COLOR = /\^#\(\?:\[0-9a-fA-F\]\{3\}\|\[0-9a-fA-F\]\{6\}\|\[0-9a-fA-F\]\{8\}\)\$/;', js)
+    assert settings.option_palette({'background': '#000', 'foreground': '#fff'}) == {'background': '#000', 'foreground': '#fff'}
+    assert settings.option_palette({'background': '#000'}) is None                       # no text colour
+    assert settings.option_palette({'background': '#000', 'foreground': 'rgb(1,2,3)'}) is None
+    assert settings.option_palette('{"background": "#000000", "foreground": "#ffffff", "red": "#ff0000ff"}') == {
+        'background': '#000000', 'foreground': '#ffffff', 'red': '#ff0000ff'}
+    assert settings.option_palette('not json') is None and settings.option_palette(['#000']) is None
 
 
 def test_a_huge_number_is_only_a_bad_value(sinst, path, terminal):
