@@ -1,16 +1,21 @@
 // Keyboard. Letter and digit shortcuts match the physical key (event.code), so they work in any layout.
 // installKeys() is called once by App and returns the function that removes the handlers.
-// Keys typed inside a terminal frame never reach the page: those go through tmux and the server.
+// Keys typed inside a terminal frame never reach the page: those go through tmux and the server, except the
+// tab keys (Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Alt+<digit>), which the terminal page sends to the page as a message
+// (ttyd_page.js, TerminalPane.js). Here only the new-topic form's keys come before them, wherever the keyboard is.
 // A control of the card that handles a key itself keeps it from the handler here: the tab strip cancels
 // the arrows it uses (Left, Right, Home, End), the Conversation tab stops the arrows that scroll it, and the
 // choosers of the link form keep every key while their list is open (Choosers.js).
+// While the settings panel takes the place of the map and the card, the map's keys do nothing, except N (a new
+// topic) and M (hide Konvolut); Esc closes the panel. Its radio buttons keep their arrows.
 import { store, setState } from './store.js';
 import { resetView } from './view.js';
 import { moveTo, moveFromTerminal } from './api.js';
 import { toast } from './components/Toast.js';
 import { setSpace, spaceForMap } from './components/MapCanvas.js';
 import { openNew, closeNew, submitNew } from './components/NewTopicDialog.js';
-import { embedded, keyboardInTerminal, focusTerminal, focusMap, toggleSide } from './components/TerminalPane.js';
+import { embedded, keyboardInTerminal, focusTerminal, focusMap, toggleSide, switchTab } from './components/TerminalPane.js';
+import { closeSettings } from './settings.js';
 
 const DIRS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
@@ -18,8 +23,30 @@ function isShift(e) { return e.code === 'ShiftLeft' || e.code === 'ShiftRight'; 
 // the arrow-key caps at the neighbours show while Shift is held (the map keeps drawing them)
 function showHints(on) { if (store.hints !== on) setState({ hints: on }); }
 
+// the tabs above the terminal: Ctrl+Tab and Ctrl+Shift+Tab the next and the previous one ({step}), Ctrl+Alt+1..9
+// the one at that place ({index}); ttyd_page.js knows the same keys
+function tabMove(e) {
+  if (e.metaKey) return null;
+  if (e.key === 'Tab' && e.ctrlKey && !e.altKey) return { step: e.shiftKey ? -1 : 1 };
+  if (e.ctrlKey && e.altKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) return { index: Number(e.code.slice(5)) };
+  return null;
+}
+
 function inField(e) {
   return !!e && (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.tagName === 'SELECT' || e.isContentEditable);
+}
+
+// a field that letters are typed into (a radio button or a checkbox takes none)
+function typing(e) {
+  return inField(e) && !(e.tagName === 'INPUT' && (e.type === 'radio' || e.type === 'checkbox'));
+}
+
+function settingsKey(e) {
+  const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+  if (e.key === 'Escape') { e.preventDefault(); closeSettings(true); }
+  else if (!plain || typing(e.target)) return;
+  else if (e.code === 'KeyN') { e.preventDefault(); openNew(); }
+  else if (e.code === 'KeyM' && embedded()) { e.preventDefault(); toggleSide(); }
 }
 
 function onKeyDown(e) {
@@ -28,6 +55,8 @@ function onKeyDown(e) {
     else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitNew(); }
     return;
   }
+  const tab = embedded() ? tabMove(e) : null;
+  if (tab) { e.preventDefault(); switchTab(tab); return; }
   const ctrlAlt = e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey;
   if (keyboardInTerminal()) {
     // the terminal side has the keyboard but the topic has no session to type into: the terminal's keys still work
@@ -38,6 +67,7 @@ function onKeyDown(e) {
   }
   if (ctrlAlt && e.code === 'Space' && embedded()) { e.preventDefault(); focusTerminal(); return; }
   if (e.defaultPrevented) return;          // a control of the page has handled the key already
+  if (store.settingsOpen) { settingsKey(e); return; }
   if (inField(e.target)) {                 // typing: arrows and letters belong to the field
     if (e.key === 'Escape') e.target.blur();
     return;

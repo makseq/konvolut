@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 import zlib
 
-from . import claude, state
+from . import claude, settings, state
 from .terminal import KittyTerminal, TmuxTerminal, i3_focus, make_token
 
 TERM_CLASS = KittyTerminal.WINDOW_CLASS
@@ -417,7 +417,10 @@ def ttyd_argv(inst):
     argv = [inst.ttyd, '-W', '-O', '-a', '-i', '127.0.0.1', '-p', str(inst.terminal_port)]
     if os.path.isfile(ttyd_page_path(inst)):
         argv += ['-I', ttyd_page_path(inst)]
-    for key, value in inst.terminal_options.items():
+    # the look chosen in the page's settings panel (settings.py), over config.json's: every terminal of this run
+    # starts with it (the page sends a later change to the terminals that are open, and to those that open later)
+    options = dict(inst.terminal_options, **settings.ttyd_options(settings.read(inst.settings_path)))
+    for key, value in options.items():
         argv += ['-t', '%s=%s' % (key, client_option(value))]
     # ttyd takes option-like words anywhere on its command line as its own options, so the command it
     # runs for a frame has none: the home comes in $KONVOLUT_HOME, topic and token from the frame's address

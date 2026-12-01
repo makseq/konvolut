@@ -1,11 +1,14 @@
 // The header (the app's name; "Hide" with the terminal in the window: it hides Konvolut, the header, the
-// map and the card, not the map alone; "New topic"; the colour scheme; the session counter) and the
-// message bar under it.
+// map and the card, not the map alone; "New topic"; the colour scheme; with the terminal in the window, the
+// gear of the settings panel, whose only settings so far are the terminal's look, so there is none without a
+// terminal, nor with a map server older than this page; the session counter) and the message bar under it. The
+// header is one line, exactly --bar-h high (style.css), whatever the width.
 import { html } from '../lib.js';
 import { store, setState, THEME_KEY } from '../store.js';
 import { icon } from '../icons.js';
 import { openNew } from './NewTopicDialog.js';
 import { toggleSide } from './TerminalPane.js';
+import { toggleSettings } from '../settings.js';
 
 function Status() {
   const st = store.live;
@@ -27,7 +30,8 @@ const THEMES = [
 ];
 
 // The scheme is remembered by the browser and set on <html>, where the stylesheet picks it up; Auto leaves
-// it to the system (the stylesheet alone follows a change there). The terminal pane stays dark in all three.
+// it to the system (the stylesheet alone follows a change there). The terminal keeps its own colours in all
+// three (the settings panel chooses them).
 function setTheme(theme) {
   try {
     if (theme === 'auto') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, theme);
@@ -50,6 +54,9 @@ export function Header() {
     ${store.embedded ? html`<button type="button" className="hbtn" id="side-hide" title="Hide Konvolut, the map and the card: the terminal takes the whole window (key M; Ctrl+Alt+Space in the terminal, or the bar at the right edge, shows Konvolut again)" onClick=${toggleSide}>Hide<kbd>M</kbd></button>` : null}
     <button type="button" className="hbtn is-primary" id="new-btn" title="Create a new topic next to the current one (key N; in the terminal Ctrl+Alt+N)" onClick=${openNew}>${icon('plus', 16)}New topic<kbd>N</kbd></button>
     <${ThemeSwitch} />
+    ${store.embedded && store.settings ? html`<button type="button" className="hbtn is-icon" id="settings-btn"
+      aria-label="Settings" aria-pressed=${String(store.settingsOpen)} aria-controls="settings"
+      title="Konvolut settings" onClick=${toggleSettings}>${icon('gear', 16)}</button>` : null}
     <${Status} />
   </header>`;
 }

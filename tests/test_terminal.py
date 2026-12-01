@@ -93,6 +93,25 @@ def test_open_list_switch_and_session_end(tmux, tmp_path):
 
 
 @needs_tmux
+def test_sessions_are_listed_in_the_order_they_were_opened(tmux, tmp_path):
+    """tmux lists its sessions by name; the map lists them as they were opened (the page's tabs above the
+    terminal), also when several start within one second, after the map server restarts and when a session
+    is closed and opened again (it goes to the end)."""
+    for tid in ('shed', 'kitchen', 'garden'):                   # reverse alphabetical, all within a second
+        assert tmux.open_tab(tid, tid, tid, str(tmp_path), {}, ['sleep', '30'], True)[0]
+    assert names(tmux) == ['shed', 'kitchen', 'garden']
+    assert [x['index'] for x in tmux.tabs(fresh=True)] == [1, 2, 3]
+    again = TmuxTerminal(tmux.tmux, tmux.sock, tmux.conf, attach_wait=0)   # the map server started again
+    assert names(again) == ['shed', 'kitchen', 'garden']
+    assert tmux.run('kill-session', '-t', '=kitchen')[0]
+    assert names(tmux) == ['shed', 'garden']
+    assert tmux.open_tab('kitchen', 'kitchen', 'kitchen', str(tmp_path), {}, ['sleep', '30'], True)[0]
+    assert names(tmux) == ['shed', 'garden', 'kitchen']
+    assert tmux.open_tab('attic', 'attic', 'attic', str(tmp_path), {}, ['sleep', '30'], True)[0]
+    assert names(again) == ['shed', 'garden', 'kitchen', 'attic']
+
+
+@needs_tmux
 def test_a_new_session_waits_for_the_page(tmp_path):
     """The command starts once a client is attached or after attach_wait, so it can start at its frame's size."""
     conf = tmp_path / 'tmux.conf'

@@ -10,12 +10,13 @@
   side stay within their dot), `cfe777f` (a failed colour choice gives back the confirmed colour),
   `b5c93c5` (every item stamp shown as stored), `7753d2d` (the migration texts name the Conversation tab).
 - **Code:** `src/konvolut/web/` (`style.css`; `js/theme.js`, `js/store.js`, `js/api.js`, `js/keys.js`,
-  `js/constants.js`, `js/edges.js` (the link routing), `js/rich.js` (paths and code in card texts);
+  `js/constants.js`, `js/edges.js` (the link routing), `js/rich.js` (paths and code in card texts), `js/order.js` (the order of card items);
   `js/components/Card.js`, `Choosers.js` (the link form's choosers), `HistoryPanel.js`, `MapCanvas.js`,
   `MapSplit.js` (the bar between the map and the card), `Header.js`, `Legend.js`), `src/konvolut/cards.py` (stamps), `src/konvolut/layout.py` (the
   shapes new topics must not overlap), `src/konvolut/state.py` and `src/konvolut/server.py` (the topic's
-  colour). Tests: `tests/test_cards.py`, `tests/test_state.py`, `tests/test_server.py`, `tests/test_edges.py`
-  and `tests/test_rich.py` (they run `tests/js/edges_test.mjs` and `tests/js/rich_test.mjs` with node). The page itself was checked with scripted headless Chromium
+  colour). Tests: `tests/test_cards.py`, `tests/test_state.py`, `tests/test_server.py`, `tests/test_edges.py`,
+  `tests/test_rich.py` and `tests/test_order.py` (they run `tests/js/edges_test.mjs`, `tests/js/rich_test.mjs`
+  and `tests/js/order_test.mjs` with node). The page itself was checked with scripted headless Chromium
   on throwaway maps, outside the test suite (a standing project rule: no browser tests in the suite).
   User-facing description: the README's introduction (the page, its tabs, the scheme switch) and "Card
   file".
@@ -124,6 +125,16 @@ its status ("done 2026-...", "deferred until ...", which left the button row); o
 "new" ends the head line. Items have 12 px above and below, the head 2 px over the text, the buttons 6 px under
 it. A quick-add field is the first row of its list, with the same hairline under it.
 
+**Newest first.** The lists were later turned round, as the owner asked: the inbox (unread and read), the open,
+deferred and closed debts and the conclusions show their newest item first, under the quick-add field. Notes and
+conclusions are ordered by their stamp, a date alone counting as that day's 00:00:00; items without a stamp come
+after the dated ones, and equal stamps and undated items go by their place in the file, the later one first. Debts
+go by number, the highest first: numbers grow as debts are written, while a debt's stamp is its last status change.
+Only the page sorts (`js/order.js`, a pure module tested with node in `tests/js/order_test.mjs`, which returns
+sorted copies and keeps every item's key); the card file keeps its order and the texts sessions receive are not
+changed. The Conversation tab stays oldest first. The focus after an action is kept as before: it follows the same
+item into its new list, or to that list's summary when the list is folded.
+
 **Paths and code in item texts** are set apart: text in backticks (shown without them) and file paths are drawn
 as code, in a monospace system font a little smaller than the text, on a quiet wash with rounded corners,
 wrapping anywhere. `js/rich.js` cuts a text into plain and code pieces; it has no imports, so node tests it
@@ -179,6 +190,14 @@ where the map would (Ctrl+Alt+Space from the terminal).
 Konvolut side (header, map and card) and gave the window to the terminal, so its old name was wrong, and
 "Hide map" now names the card's button. The bar that brings the side back says "Show Konvolut".
 
+**The header was later lowered**, as the owner asked, from 48 to 40 px, so that a bar beside it (the session
+tabs above the terminal) can be exactly as high and their edges line up across the window. The height is one
+custom property, `--bar-h` on `:root` (the header's bottom border included); the buttons (Hide, New topic, the
+scheme switch) are 28 px high with a smaller key cap, the name and the session counter keep their sizes. The
+header no longer wraps to a second line: at a Konvolut side of 600 px everything fits on one line, whatever the
+counter says; in a narrower side the name gives way first, then the counter (each ends in an ellipsis), and what
+still does not fit is cut off. The toast sits 8 px under the header (`calc(var(--bar-h) + 8px)`).
+
 **The bar between the map and the card is dragged** (pointer capture) to share the height between them.
 The stylesheet lays out the rows of `.main` with two custom properties as the shares (`--map-fr`,
 `--card-fr`, 46 and 54 by default); the bar (`MapSplit.js`) only sets those, so "Hide map" (one row)
@@ -194,7 +213,7 @@ still takes the whole strip.
 
 **The mock-up was followed for its surface, not copied.** Taken: one system font
 (`system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif`), a flat surface with thin
-dividers instead of boxed sections (a hairline between the columns), a lighter 48 px header with a primary
+dividers instead of boxed sections (a hairline between the columns), a lighter 48 px header (later 40 px) with a primary
 blue "New topic", a 20 px card title, a tab strip with an accent underline, room above and below each item
 (14 px at first, 12 px since the items got their head line), quiet item buttons with a small icon before each word, 34 px quick-add fields, and the same style
 for the mode pill, the "new" mark, the empty states, the toast, the notice bar (now red, as the failures it
@@ -210,7 +229,9 @@ and Dark set `data-theme` on `<html>`, which fixes `color-scheme`. Every colour 
 `light-dark(light value, dark value)`, which takes the value of the scheme in use, so there is one token list
 and no second stylesheet. The choice is stored by the browser (`konvolut.theme`; nothing stored means Auto),
 and a small classic script, `js/theme.js`, loaded before the stylesheet, sets it before the first paint, so
-the page never shows the other scheme first. The terminal pane stays dark in all three.
+the page never shows the other scheme first. The terminal pane keeps its own colours in all three (ttyd's
+dark ones unless another theme is chosen in the settings panel); the bar of session tabs above it follows the
+page's scheme, as the header beside it does (see [session-tabs-and-settings.md](session-tabs-and-settings.md)).
 
 The tokens (`style.css`, `:root`):
 

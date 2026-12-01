@@ -150,18 +150,27 @@ class TmuxTerminal(Terminal):
             return None, '', str(e)
 
     def tabs(self, fresh=False):
-        """None only when the tmux program cannot be run or does not answer. No tmux server is not
-        an error: tmux exits with its last session and starts again with the next one, so it is
-        simply no sessions."""
+        """In the order the sessions were opened, the oldest first (the page's tabs above the terminal
+        follow it). None only when the tmux program cannot be run or does not answer. No tmux server
+        is not an error: tmux exits with its last session and starts again with the next one, so it
+        is simply no sessions."""
         now = time.time()
         if not fresh and now - self._cache[0] < 0.3:
             return self._cache[1]
-        ok, out, _ = self.run('list-sessions', '-F', '#{session_name}', timeout=3)
+        # tmux lists its sessions by name. Its session id ("$" and a number) grows by one with every
+        # session the server makes, so it orders them as they were opened: session_created has whole
+        # seconds only, and two sessions often start within one
+        ok, out, _ = self.run('list-sessions', '-F', '#{session_id} #{session_name}', timeout=3)
         if ok is None:
             tabs = None
         else:
-            names = [n for n in out.splitlines() if TOPIC_ID.fullmatch(n)] if ok else []
-            tabs = [{'index': i + 1, 'id': n, 'topic': n, 'active': n == self.active} for i, n in enumerate(names)]
+            listed = []
+            for line in out.splitlines() if ok else []:
+                sid, _, name = line.partition(' ')
+                if TOPIC_ID.fullmatch(name) and sid[1:].isdigit():
+                    listed.append((int(sid[1:]), name))
+            tabs = [{'index': i + 1, 'id': n, 'topic': n, 'active': n == self.active}
+                    for i, (_, n) in enumerate(sorted(listed))]
         self._cache = (now, tabs)
         return tabs
 

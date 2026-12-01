@@ -28,6 +28,10 @@ export const store = {
   embedded: false,   // the terminal is in the map window (the state's "term" says so): the terminal pane shows
   sideHidden: false, // with the terminal in the window: Konvolut (header, map, card) is hidden, the terminal takes the window
   cardFull: false,   // the map is hidden and the card takes the whole height (not remembered across reloads)
+  settingsOpen: false, // the settings panel takes the place of the map and the card (settings.js; not remembered)
+  settings: null,    // Konvolut's settings as the page shows them: the server's, or the latest edit (settings.js);
+                     // null with a server older than this page
+  themes: null,      // the terminal's colour themes, web/terminal-themes.json, once loaded
   serverDown: false, // the last poll got no answer
   card: null,        // the card on screen: the last /api/card answer or card-change answer applied
   cardMsg: null,     // a message line above the card (null: none; '' shows an empty line, as before)

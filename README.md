@@ -14,11 +14,14 @@ and excerpts are sorted by theme into bundles, each of them a *Konvolut*.
   of notes from other topics. Sessions write to their card with short commands; you can mark
   debts on the canvas or edit the card file by hand. The card's tabs: Debts (the inbox and the
   debts side by side), Conclusions, Conversation (the topic's messages) and Settings (its links,
-  its colour and its description). The bar between the map and the card is dragged to share
-  the height between them (the browser remembers it); "Hide map" at the end of the tabs gives
-  the card the map's height.
+  its colour and its description). The lists of notes, debts and conclusions show the newest
+  item first; the Conversation tab reads as a conversation, oldest first. The bar between the
+  map and the card is dragged to share the height between them (the browser remembers it);
+  "Hide map" at the end of the tabs gives the card the map's height.
 - The page is light or dark as the system is set; the switch in the header (Auto, Light, Dark)
-  fixes one of them, and the browser remembers the choice. The terminal stays dark in both.
+  fixes one of them, and the browser remembers the choice. The terminal keeps its own colours in both:
+  with the terminal in the window, the gear next to the switch opens the settings, where its colour
+  theme, font, size and line height are chosen (see "The map window with the terminal").
 
 ## Three link modes
 
@@ -180,7 +183,9 @@ Keys: on the canvas the arrow keys move between topics, N opens the new-topic fo
 terminal Ctrl+Alt+arrows and Ctrl+Alt+N do the same. Shortcuts follow the physical keys, so they
 also work in a non-Latin keyboard layout. Holding Shift on the canvas shows, next to each neighbouring
 topic, the arrow key that leads to it; the arrow keys still move while Shift is held. With the terminal in the map window, Ctrl+Alt+Space moves
-the keyboard between the terminal and the map (both ways), and M hides or shows the map side.
+the keyboard between the terminal and the map (both ways), M hides or shows the map side, and Ctrl+Tab,
+Ctrl+Shift+Tab and Ctrl+Alt+1 to 9 switch between the open sessions' tabs above the terminal, from the
+map and from the terminal alike.
 On the canvas the mouse wheel zooms, and pressing on an empty spot and dragging moves the map; with
 Space held, dragging moves the map from anywhere, also from a dot (which then stays in place). A double
 click on an empty spot, the 0 key or "Reset view" brings back the automatic view. Dragging a dot moves it:
@@ -237,6 +242,18 @@ and card are on the right. Drag the bar between them to change the widths, and "
 Konvolut, giving the terminal the whole window; the bar then shows a button that brings Konvolut back.
 Both are remembered by the browser.
 
+Above the terminal, a bar as high as Konvolut's header holds a tab for every open session, with the
+topic's colour and short name, in the order the sessions were opened (a new one is added at the end;
+one that was closed and opened again moves to the end). The current topic's tab is underlined. Tabs
+that do not fit scroll sideways (the mouse wheel moves them). Clicking a tab makes its topic current,
+as clicking its dot does, and puts the keyboard into its terminal. Ctrl+Tab and Ctrl+Shift+Tab go to
+the next and the previous tab (round at the ends), Ctrl+Alt+1 to Ctrl+Alt+9 to the tab at that place;
+they work with the keyboard on the map or in the terminal (the terminal gets nothing of them), and
+they leave the keyboard on its side. Chrome keeps Ctrl+Tab for itself in an ordinary browser window;
+in the map's own window (the app window `konvolut start` opens) the map gets it. A map server older
+than this page lists the sessions by name: the tabs then keep the order in which the page first saw
+them until the map is restarted.
+
 - Clicking a dot or using the arrow keys on the map keeps the keyboard on the map.
 - Ctrl+Alt+arrows in the terminal switch topics and keep the keyboard in the terminal: it goes into
   the new topic's terminal.
@@ -245,6 +262,21 @@ Both are remembered by the browser.
 - Ctrl+Alt+Space moves the keyboard from the terminal to the map (showing Konvolut if it was hidden;
   to the card while the card takes the map's place) and from the map to the terminal.
 - When the current topic has no session yet, the terminal side says so; click its dot to start it.
+
+**Settings.** The gear at the right of the header (next to the colour scheme switch) slides the map and
+the card out to the left and the settings in, in their place; the gear again, or Esc, brings them back.
+The header and the terminal stay. While the settings show, the map's keys do nothing, except N (a new
+topic) and M (hide Konvolut); Ctrl+Alt+Space in the terminal closes them and gives the keyboard to the
+map. So far they hold the terminal's look: a colour theme (ttyd's own, the look the terminal had
+before, Solarized Dark, Solarized Light, Dracula, Nord and Gruvbox Dark, each shown as a small terminal
+in its colours), a font (those of JetBrains Mono, DejaVu Sans Mono, Menlo, Consolas, Ubuntu Mono, Fira
+Code, Source Code Pro, Cascadia Code, Liberation Mono and Noto Sans Mono that the computer has, and the
+system's monospace font), the size (11 to 24 px) and the line height (1.0 to 1.6), and "Reset to
+defaults". The terminal on the left shows each change at once, every open session's terminal takes it,
+and a terminal opened later starts with it. The settings are kept for every map on the computer, in
+`~/.local/share/konvolut/settings.json`: a change made in one map window reaches the others within a
+second, and a restarted terminal starts with them. A map server older than the page (before the map is
+restarted) has no settings, and the gear is not shown; nor is it with the kitty terminal.
 
 Each topic's terminal is loaded once and kept, so switching topics on the map is instant. When the
 keyboard has to go into a terminal that is already loaded (Ctrl+Alt+arrows, Ctrl+Alt+Space, closing the
@@ -273,10 +305,11 @@ browser's own menu.
 
 Shift+Enter starts a new line in Claude Code's input, as in kitty: the terminal sends Ctrl+J for it,
 Claude Code's line break for any terminal (Alt+Enter works too); in a shell it acts like Enter. The note,
-Shift+Enter, the return to the end before typing and the hidden scrollbar of the terminal come from a
-small script that `konvolut start` adds to ttyd's own page; if it cannot read that page, the terminal
-starts without them (an empty scrollbar then shows at its right edge, partly under the last column) and
-`konvolut start` says so.
+Shift+Enter, the return to the end before typing, the tab keys typed in the terminal, the hidden
+scrollbar of the terminal and a change of its look while it runs come from a small script that `konvolut
+start` adds to ttyd's own page. If it cannot read that page, the terminal starts without them and `konvolut
+start` says so: an empty scrollbar then shows at the terminal's right edge, partly under the last column,
+and a change of the look shows only once the map is restarted.
 
 **Access protection.** A terminal in a web page means: whoever can talk to ttyd and get a session
 can run commands as you. What protects it:
@@ -430,11 +463,19 @@ it in one step, so your edits and the sessions' edits do not overwrite each othe
 `terminal_options` are ttyd's client options (xterm.js options and a few of ttyd's own); the defaults
 are `{"fontSize": 15, "fontFamily": "JetBrains Mono, DejaVu Sans Mono, Menlo, Consolas, monospace",
 "disableLeaveAlert": true, "scrollback": 0}`. The history of a session is tmux's (the mouse wheel
-scrolls it), so the terminal keeps none of its own and shows no scrollbar.
+scrolls it), so the terminal keeps none of its own and shows no scrollbar. What is chosen in the page's
+settings (the theme, `fontFamily`, `fontSize`, `lineHeight`) goes over them; "Reset to defaults" there
+brings back these.
+
+`~/.local/share/konvolut/settings.json` holds the settings chosen in the page, the same for every map:
+`{"terminal": {"theme": "dracula", "fontFamily": "Fira Code", "fontSize": 16, "lineHeight": 1.2}}`, every
+key optional. Unknown keys and values out of range are ignored. The themes' colours are in
+`src/konvolut/web/terminal-themes.json`, each with the address it was taken from.
 
 Environment: `KONVOLUT_HOME`, `KONVOLUT_PORT`, `KONVOLUT_DWELL`, `KONVOLUT_TERMINAL`,
-`KONVOLUT_TERMINAL_PORT`, `KONVOLUT_SOCK` (kitty socket), `KONVOLUT_KEEP_WORKSPACE=1` (i3: stay on
-the current workspace).
+`KONVOLUT_TERMINAL_PORT`, `KONVOLUT_SOCK` (kitty socket), `KONVOLUT_SETTINGS` (another file for the
+settings of the page, instead of `~/.local/share/konvolut/settings.json`), `KONVOLUT_KEEP_WORKSPACE=1`
+(i3: stay on the current workspace).
 Test mode: `KONVOLUT_CMD='printf "%s\n" "$@"; sleep 100000' konvolut start` runs this shell
 command in the topic tabs instead of Claude (the would-be claude command line comes as `"$@"`).
 
@@ -444,6 +485,7 @@ command in the topic tabs instead of Claude (the would-be claude command line co
 bin/konvolut            the command (runs from a checkout)
 src/konvolut/
   config.py             where a map lives, its settings
+  settings.py           the settings chosen in the page, the same for every map (the terminal's look)
   storage.py            write lock, atomic replace
   cards.py              card parser, renderer and actions
   state.py, layout.py   the map: topics, links, arrow-key neighbours, free spots for new topics
@@ -463,6 +505,7 @@ src/konvolut/
   web/                  the canvas page: Preact function components written with htm (no build step),
                         nothing loaded from the internet
     index.html, style.css
+    terminal-themes.json  the terminal's colour themes (read by the page and by settings.py)
     vendor/             Preact and htm as published (see its README.md); only js/lib.js imports them
     js/main.js          entry point: draws the page, polls the server
     js/lib.js           the libraries for the components
@@ -470,8 +513,11 @@ src/konvolut/
     js/api.js           polling the map state and applying it; sending changes
     js/view.js          zoom, pan and the automatic view
     js/keys.js          keyboard (shortcuts follow the physical keys)
+    js/settings.js      the settings panel's state: saving one at a time, sending the look to the terminals
+    js/look.js          the terminal's look from the settings, and the order of saves (tested with node)
     js/edges.js         the routes of the current topic's links on the map (plain geometry, tested with node)
     js/rich.js          the file paths and `code` in the texts of card items (tested with node)
+    js/order.js         the order of card items on the page, newest first (tested with node)
     js/dates.js, constants.js, icons.js, marks.js   small shared parts (icons: the line icons of the
                         buttons; marks: the moving marks of a dot, for the map and the legend)
     js/theme.js         a classic script run before the stylesheet: the chosen colour scheme, so the
@@ -479,12 +525,14 @@ src/konvolut/
     js/components/      App, Header (with the message bar), MapCanvas (+ Legend), MapSplit (the bar
                         between the map and the card), Card (its tabs; the Conversation tab is
                         HistoryPanel, the link form's topic and mode choosers are Choosers),
-                        NewTopicDialog, Toast, and TerminalPane: the terminal in the map window
-                        (a frame per topic, the divider, hiding Konvolut)
+                        NewTopicDialog, Toast, TerminalPane: the terminal in the map window
+                        (a frame per topic, the tabs of the open sessions above it, the divider,
+                        hiding Konvolut), and SettingsPanel (the gear's panel)
 .claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
 tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, ttyd, browser or network;
                         the tests that need tmux skip themselves without it, the tests of the link
-                        routing and of the card texts' paths (tests/js/) without node)
+                        routing, of the card texts' paths, of the card items' order, of the settings
+                        panel's logic and of the terminal page's script (tests/js/) without node)
 ```
 
 The map folder holds `config.json`, `state.json` (topics, places, colours, links, session ids),

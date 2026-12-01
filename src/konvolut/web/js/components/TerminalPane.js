@@ -4,6 +4,19 @@
 // current and has a session; frames stay loaded, hidden under the current one, so switching is instant.
 // With a kitty terminal nothing of this is drawn and the page is the map alone.
 //
+// Above the frames, a tab per open session, in the order the sessions were opened (the server's "open"), the
+// current topic's underlined. A press on a tab makes its topic current, as a press on its dot does, and gives
+// the keyboard to its terminal. Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+Alt+<n> switch tabs wherever the keyboard is:
+// keys.js catches them on the page, the script added to the terminal page (ttyd_page.js) inside a frame, which
+// tells the page by a message. Neither the bar nor its tabs ever take the keyboard: a press anywhere on the bar
+// leaves it where it was, except that a press on a tab then moves it into that tab's terminal (see switchTab and
+// pickTab).
+//
+// The terminals' look (settings.js): every frame is sent it when it changes, and a frame again whenever its
+// terminal says it has connected ({konvolut: 'terminal-ready'}, after ttyd has set its own start options), so a
+// frame made, loaded again or reconnected ends with the owner's look. The pane under the frames takes the theme's
+// background (--term-bg, style.css).
+//
 // The keyboard: the page can focus a frame but not the terminal inside it, and the browser takes the
 // focus away from that terminal whenever the keyboard leaves its frame. A terminal page takes the
 // keyboard by itself when it connects, so a frame the keyboard has to go into is loaded again (tmux keeps
@@ -15,17 +28,20 @@
 //
 // The frames and the re-renders: a frame that is moved in the page, made anew or given its address again
 // reloads (its terminal connects again and the keyboard is lost), and the page re-renders on every poll.
-// So Preact draws only the fixed parts (the pane, its line of text, an empty box for the frames, the
-// divider) and never a frame: sync() makes, shows, hides and removes the frames inside that box, which
+// So Preact draws only the fixed parts (the pane, its tabs, its line of text, an empty box for the frames,
+// the divider) and never a frame: sync() makes, shows, hides and removes the frames inside that box, which
 // Preact draws without children and so never looks into. sync() runs after every render and changes
 // nothing while what it reads stays the same: the current topic, the open sessions, the token, where the
 // keyboard is, and the wait for a new topic's frame.
 import { html, useEffect, useLayoutEffect } from '../lib.js';
 import { store, setState } from '../store.js';
+import { focusTopic } from '../api.js';
+import { currentLook, closeSettings } from '../settings.js';
+import { colorClass } from './MapCanvas.js';
 
 // the key of the hidden side keeps its old name, so a choice saved before the button was renamed still holds
 const SPLIT_KEY = 'konvolut.split', HIDDEN_KEY = 'konvolut.mapHidden';
-const paneRef = { current: null }, msgRef = { current: null }, boxRef = { current: null };
+const paneRef = { current: null }, msgRef = { current: null }, boxRef = { current: null }, tabsRef = { current: null };
 const frames = new Map();   // topic id -> its frame (a Map: a topic may be called "constructor")
 let token = null;           // the access token the frames were made with
 let restored = false;       // the saved width and hidden side were applied (with the first embedded state)
@@ -38,6 +54,8 @@ let outside = null;         // the element of the page (outside the pane) that h
 let wait = null;            // {from}: a topic was created from the terminal and `from` is still current; the
                             // keyboard waits on the pane's text and no frame shows (the old topic's frame,
                             // loaded again to take the keyboard, would keep it while hidden)
+let seen = [];              // an older server lists the open sessions by name: the order this page first saw them in
+let tabShown = null;        // the current topic and the tabs when the bar last brought the current tab into view
 
 function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
 function save(key, value) {
@@ -45,7 +63,8 @@ function save(key, value) {
 }
 
 // the element of the page that takes the keyboard when no other one has it: the map, or the card while the
-// card takes the map's place (a hidden map cannot take it)
+// card takes the map's place (a hidden map cannot take it; neither can the map or the card while the settings
+// panel takes their place: whatever focuses them closes the panel first)
 function stage() { return document.getElementById(store.cardFull ? 'card' : 'stage'); }
 
 export function embedded() { return store.embedded; }
@@ -122,6 +141,7 @@ export function focusMap() {
   if (!store.embedded || !msgRef.current) return;
   wait = null;
   showFrames();
+  closeSettings(false);
   if (store.sideHidden) setSideHidden(false);
   const s = stage();
   if (s) { outside = s; s.focus({ preventScroll: true }); }
@@ -272,6 +292,126 @@ function onBlur() {        // the keyboard went into a frame (or out of the wind
   setTimeout(giveBack, 0);
 }
 
+/* ---------- the tabs of the open sessions ---------- */
+
+// the topics whose sessions are open, in the order their sessions were opened. An older server sorts them by
+// name ("open_in_order" missing): then each keeps the place it had when this page first saw it, new ones last
+export function tabIds() {
+  const live = store.live, open = live && live.terminal ? (live.open || []) : [];
+  let ids = open;
+  if (live && !live.open_in_order) {
+    seen = seen.filter(function (id) { return open.indexOf(id) >= 0; })
+      .concat(open.filter(function (id) { return seen.indexOf(id) < 0; }));
+    ids = seen;
+  }
+  return ids.filter(function (id) { return !!store.byId[id]; });
+}
+
+// Ctrl+Tab, Ctrl+Shift+Tab ({step: 1 or -1}, round at the ends) and Ctrl+Alt+<n> ({index: n}, nothing when there
+// is no such tab): the topic becomes current as with an arrow key, and the keyboard stays on its side, on the page
+// or in the terminal (sync() then moves it into the new topic's frame)
+export function switchTab(move) {
+  const ids = tabIds();
+  if (!ids.length || store.pending > 2) return;      // a key held down: do not pile up requests
+  const at = ids.indexOf(store.cur);
+  const i = move.index ? move.index - 1
+    : at < 0 ? (move.step > 0 ? 0 : ids.length - 1) : (at + move.step + ids.length) % ids.length;
+  if (i < ids.length && ids[i] !== store.cur) focusTopic(ids[i]);
+}
+
+// a press on a tab: its topic becomes current, as with a press on its dot, and the keyboard goes into its
+// terminal. The tab takes no focus (the bar cancels the press, Tabs below): the keyboard is either still in the
+// frame it was in or on the page, and is moved from there as Ctrl+Alt+Space moves it, unless it is in this
+// topic's frame already
+function pickTab(id) {
+  focusTopic(id);
+  if (!(keyboardInTerminal() && document.activeElement === frames.get(id))) focusTerminal();
+}
+
+/* ---------- the terminals' look ---------- */
+
+function frameOrigin() {
+  return location.protocol + '//' + location.hostname + ':' + store.live.term.port;
+}
+
+function sendLook(f, look) {
+  // a frame whose page is still loading has another origin for a moment: the browser drops the message, and
+  // the frame asks once its terminal has connected
+  if (look && f.contentWindow) f.contentWindow.postMessage({ konvolut: 'terminal-options', options: look }, frameOrigin());
+}
+
+export function lookToFrames(look) {
+  if (store.embedded && store.live) frames.forEach(function (f) { sendLook(f, look); });
+}
+
+function frameOf(win) {
+  let found = null;
+  frames.forEach(function (f) { if (f.contentWindow === win) found = f; });
+  return found;
+}
+
+// A message of a terminal frame (ttyd_page.js), taken only from one of the frames, in the shapes they send. Its
+// terminal has connected: it is sent the look. A tab chord: taken only from the frame that shows, and not while
+// the new-topic form is open (the form is modal).
+function onMessage(e) {
+  const d = e.data;
+  if (!d || typeof d !== 'object') return;
+  if (d.konvolut === 'terminal-ready') {
+    const from = frameOf(e.source);
+    if (from) sendLook(from, currentLook());
+    return;
+  }
+  const f = wait ? null : frames.get(store.cur);
+  if (!f || e.source !== f.contentWindow || store.newOpen || d.konvolut !== 'tab') return;
+  if (d.step === 1 || d.step === -1) switchTab({ step: d.step });
+  else if (Number.isInteger(d.index) && d.index >= 1 && d.index <= 9) switchTab({ index: d.index });
+}
+
+// the bar has no scrollbar: the mouse wheel moves it sideways when the tabs do not fit
+function wheelTabs(e) {
+  const bar = e.currentTarget;
+  if (bar.scrollWidth <= bar.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+  e.preventDefault();
+  bar.scrollLeft += e.deltaY;
+}
+
+// the current topic's tab in view when it or the tabs changed (not on every render: a bar moved by hand stays),
+// with the bar's padding (style.css, .term-tabs) beside it, so the first and the last tab show whole
+const TAB_AIR = 6;
+function showCurrentTab(ids) {
+  const bar = tabsRef.current, key = store.cur + ' ' + ids.join(' ');
+  if (!bar || key === tabShown) return;
+  tabShown = key;
+  const a = bar.querySelector('.term-tab.is-current');
+  if (!a) return;
+  const l = a.offsetLeft - TAB_AIR, r = a.offsetLeft + a.offsetWidth + TAB_AIR;
+  if (l < bar.scrollLeft) bar.scrollLeft = l;
+  else if (r > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = r - bar.clientWidth;
+}
+
+const TAB_KEYS = '\nCtrl+Tab, Ctrl+Shift+Tab: the next, the previous tab (in the map\'s own window: an ordinary ' +
+  'browser window keeps Ctrl+Tab for itself)';
+
+// A press anywhere on the bar is cancelled before the browser moves the focus: on a tab, beside the tabs or on
+// the bar's padding, the keyboard stays in the terminal or the element of the page that had it (the browser would
+// move it to the page's body, where the map's keys act and typed letters reach no terminal). The bar is out of
+// the Tab order too: Chrome lets Tab stop at a box that scrolls and holds nothing focusable, as the bar does when
+// its tabs do not fit.
+function Tabs(props) {
+  return html`<div className="term-tabs" role="group" aria-label="Open sessions" tabIndex="-1" ref=${tabsRef}
+      onWheel=${wheelTabs} onMouseDown=${function (e) { e.preventDefault(); }}>
+    ${props.ids.map(function (id, i) {
+      const t = store.byId[id], cur = id === store.cur;
+      return html`<button type="button" key=${id} className=${'term-tab ' + colorClass(t) + (cur ? ' is-current' : '')}
+          tabIndex="-1" aria-current=${cur ? 'true' : null}
+          title=${t.name + (i < 9 ? ' (Ctrl+Alt+' + (i + 1) + ')' : '') + TAB_KEYS}
+          onClick=${function () { pickTab(id); }}>
+        <span className="term-tab-dot"></span><span className="term-tab-name">${t.label}</span>
+      </button>`;
+    })}
+  </div>`;
+}
+
 /* ---------- the divider: dragged, it sets the width of the terminal ---------- */
 function resizing() { return document.body.classList.contains('is-resizing'); }
 
@@ -299,19 +439,25 @@ export function TerminalPane() {
     document.addEventListener('focusin', onFocusIn, true);
     window.addEventListener('focus', onWindowFocus);
     window.addEventListener('blur', onBlur);
+    window.addEventListener('message', onMessage);
     return function () {
       document.removeEventListener('keydown', onPageInput, true);
       document.removeEventListener('pointerdown', onPageInput, true);
       document.removeEventListener('focusin', onFocusIn, true);
       window.removeEventListener('focus', onWindowFocus);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('message', onMessage);
     };
   }, []);
-  useLayoutEffect(function () { bodyClasses(); sync(); });
+  const ids = store.embedded ? tabIds() : [];
+  useLayoutEffect(function () { bodyClasses(); sync(); showCurrentTab(ids); });
   if (!store.embedded) return null;
   return html`<div className="term" id="term" ref=${paneRef}>
-      <p className="term-msg" id="term-msg" tabIndex="-1" ref=${msgRef}></p>
-      <div className="term-frames" ref=${boxRef}></div>
+      <${Tabs} ids=${ids} />
+      <div className="term-body">
+        <p className="term-msg" id="term-msg" tabIndex="-1" ref=${msgRef}></p>
+        <div className="term-frames" ref=${boxRef}></div>
+      </div>
     </div>
     <div className="split" id="split" role="separator" aria-orientation="vertical" aria-controls="term"
         title="Drag to change the width of the terminal" onPointerDown=${splitDown} onPointerMove=${splitMove}
