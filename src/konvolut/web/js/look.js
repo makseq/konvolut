@@ -22,9 +22,11 @@ export function themeOf(themes, id) {
   return null;
 }
 
-// the theme in use: the one chosen, else the default one
+// the theme in use: the one chosen, else the map's own palette (config.json's terminal_options, no id: no card of
+// the panel is marked), else the default one
 export function themeIn(s, themes) {
-  return themeOf(themes, s.terminal.theme) || themeOf(themes, s.defaults.theme) || themeOf(themes, themes && themes.default);
+  const own = s.defaults.palette && typeof s.defaults.palette === 'object' ? { id: null, colors: s.defaults.palette } : null;
+  return themeOf(themes, s.terminal.theme) || own || themeOf(themes, s.defaults.theme) || themeOf(themes, themes && themes.default);
 }
 
 // the family the panel marks: the one chosen, else the first of the default list (a CSS font-family list) the
@@ -36,8 +38,9 @@ export function familyIn(s, available) {
   return 'monospace';
 }
 
-export function sizeIn(s) { return s.terminal.fontSize || s.defaults.fontSize || 15; }
-export function lineIn(s) { return s.terminal.lineHeight || s.defaults.lineHeight || 1; }
+// numbers (the server sends numbers; a map's config.json may hold "17", which ttyd takes too)
+export function sizeIn(s) { return Number(s.terminal.fontSize) || Number(s.defaults.fontSize) || 15; }
+export function lineIn(s) { return Number(s.terminal.lineHeight) || Number(s.defaults.lineHeight) || 1; }
 
 // one step of the size or the line height, within its bounds (a default from config.json outside them comes in)
 export function step(value, dir, bounds, by) {

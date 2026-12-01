@@ -138,8 +138,11 @@ content is `{"terminal": {"theme", "fontFamily", "fontSize", "lineHeight"}}`, ev
 drops unknown keys and bad values (a theme that does not exist, a size outside 11 to 24, a line height outside
 1.0 to 1.6, a family name with anything but letters, digits, spaces, dots, dashes and underscores). Every map
 server reads it again when it changed and gives it to its page in the state answer, with the defaults (what
-the map's own `terminal_options` and ttyd's theme give), so a change made in one map window reaches the other
-maps' windows with their next poll. `POST /api/settings` takes the whole `terminal` object, refuses a bad value
+the map's own `terminal_options` and ttyd's theme give: numbers as numbers, since ttyd also takes `"17"`, and a
+`theme` set there as `palette`, only its colour strings, which the terminal shows while no theme is chosen and
+after Reset), so a change made in one map window reaches the other maps' windows with their next poll. A number
+in the file is checked as it is: a huge integer is a bad value, never a float overflow that would fail every
+map's state answer. `POST /api/settings` takes the whole `terminal` object, refuses a bad value
 and writes the file in one step (a temporary file renamed over it).
 
 **The page sends a theme's name, never its colours.** The palettes are kept once, in

@@ -44,7 +44,10 @@ def themes():
 
 
 def _number(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    # an int is compared as it is: math.isfinite would turn a huge one into a float and overflow
+    if isinstance(v, bool):
+        return False
+    return isinstance(v, int) or (isinstance(v, float) and math.isfinite(v))
 
 
 def _good(key, v):
@@ -112,6 +115,38 @@ def ttyd_options(s):
         if key in term:
             opts[key] = term[key]
     return opts
+
+
+def option_number(v):
+    """A number of config.json's terminal_options (ttyd takes "17" as well as 17) as a number; None if it is none."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    try:
+        f = float(v)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(f):
+        return None
+    return int(f) if f == int(f) else f
+
+
+COLOR = re.compile(r'#[0-9A-Fa-f]{3,8}\Z|rgba?\([0-9., %]{1,40}\)\Z')
+
+
+def option_palette(v):
+    """The colours of a theme in config.json's terminal_options (an object, or its JSON text), only the colour
+    strings; None when there is none."""
+    if isinstance(v, str):
+        try:
+            v = json.loads(v)
+        except ValueError:
+            return None
+    if not isinstance(v, dict):
+        return None
+    out = {k: c for k, c in v.items() if isinstance(k, str) and isinstance(c, str) and COLOR.match(c)}
+    return out or None
 
 
 class Cached:

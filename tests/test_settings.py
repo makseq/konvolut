@@ -126,13 +126,31 @@ def test_state_and_saving(sinst, path, terminal):
 def test_the_defaults_follow_the_maps_options(home, path, terminal):
     with open(os.path.join(home, 'config.json'), encoding='utf-8') as f:
         cfg = json.load(f)
-    cfg['terminal_options'] = {'fontSize': 17, 'lineHeight': 1.1}
+    # ttyd takes numbers written as text too, and a theme of the map's own: the page gets numbers, and the
+    # palette's colours (only those) as what the terminal shows while no theme is chosen
+    cfg['terminal_options'] = {'fontSize': '17', 'lineHeight': '1.1',
+                               'theme': {'background': '#101010', 'foreground': 'rgb(1, 2, 3)', 'x': 'url(evil)'}}
     with open(os.path.join(home, 'config.json'), 'w', encoding='utf-8') as f:
         json.dump(cfg, f)
     s = Server(Instance(home, env=clean_env(home, KONVOLUT_SETTINGS=path)), terminal)
     try:
         d = s.get('/api/state')[1]['settings']['defaults']
         assert (d['fontSize'], d['lineHeight']) == (17, 1.1)
+        assert d['palette'] == {'background': '#101010', 'foreground': 'rgb(1, 2, 3)'}
+    finally:
+        s.close()
+
+
+def test_a_huge_number_is_only_a_bad_value(sinst, path, terminal):
+    huge = 10 ** 400                       # valid JSON; as a float it would overflow
+    put(path, '{"terminal": {"fontSize": %d, "lineHeight": %d, "theme": "nord"}}' % (huge, huge))
+    assert settings.read(path) == {'terminal': {'theme': 'nord'}}
+    assert settings.bad_keys({'fontSize': huge, 'lineHeight': -huge}) == ['fontSize', 'lineHeight']
+    s = Server(sinst, terminal)
+    try:
+        assert s.get('/api/state')[1]['settings']['terminal'] == {'theme': 'nord'}
+        code, res = s.post('/api/settings', {'terminal': {'fontSize': huge}})
+        assert res['ok'] is False and 'fontSize' in res['message']
     finally:
         s.close()
 

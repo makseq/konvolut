@@ -257,9 +257,14 @@ class App:
         """The settings as kept, and what the page shows and the terminal gets for what is not kept: the options
         ttyd starts with without them (config.json's terminal_options over TERMINAL_OPTIONS) and ttyd's theme."""
         opts = self.inst.terminal_options
-        return dict(self.settings.get(), defaults={
-            'theme': settings.themes()[0], 'fontFamily': opts.get('fontFamily'), 'fontSize': opts.get('fontSize'),
-            'lineHeight': opts.get('lineHeight', 1)})
+        family = opts.get('fontFamily')
+        defaults = {'theme': settings.themes()[0], 'fontFamily': family if isinstance(family, str) else None,
+                    'fontSize': settings.option_number(opts.get('fontSize')),
+                    'lineHeight': settings.option_number(opts.get('lineHeight', 1))}
+        palette = settings.option_palette(opts.get('theme'))
+        if palette:
+            defaults['palette'] = palette      # the map's own theme: the terminal's colours while none is chosen
+        return dict(self.settings.get(), defaults=defaults)
 
     def history_view(self, tid):
         past, labels = self.history.archive()

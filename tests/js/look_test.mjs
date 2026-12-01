@@ -31,6 +31,15 @@ s = { terminal: { theme: 'nope' }, defaults: DEFAULTS };
 check(L.lookOf(s, THEMES).theme === ttyd.colors, 'an unknown theme falls back to the default one');
 // a default without a size or a line height (an older config): 15 and 1
 check(L.sizeIn({ terminal: {}, defaults: {} }) === 15 && L.lineIn({ terminal: {}, defaults: {} }) === 1, 'the defaults of the defaults');
+// a default written as text in a map's config.json (ttyd takes "17"): a number, so the stepper and toFixed work
+check(L.sizeIn({ terminal: {}, defaults: { fontSize: '17' } }) === 17 && L.lineIn({ terminal: {}, defaults: { lineHeight: '1.2' } }) === 1.2,
+  'a default given as text is a number');
+// the map's own palette (config.json's theme): the terminal's colours while no theme is chosen, a chosen one over it
+const own = { background: '#101010', foreground: '#eeeeee' };
+s = { terminal: {}, defaults: Object.assign({}, DEFAULTS, { palette: own }) };
+check(same(L.lookOf(s, THEMES).theme, own) && L.themeIn(s, THEMES).id === null, 'no theme chosen: the map\'s own palette, no card marked');
+s = { terminal: { theme: 'dracula' }, defaults: Object.assign({}, DEFAULTS, { palette: own }) };
+check(L.lookOf(s, THEMES).theme === dracula.colors, 'a chosen theme over the map\'s own palette');
 
 // the family the panel marks
 s = { terminal: {}, defaults: DEFAULTS };
