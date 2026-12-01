@@ -260,8 +260,9 @@ kbd {
   display: inline-flex; align-items: center; justify-content: center; width: 32px; padding: 0;
   border: 0; border-radius: 7px; background: transparent; color: var(--c-ink); cursor: pointer;
 }
-.stepper button:hover:not(:disabled) { background: var(--c-wash); }
-.stepper button:disabled { color: var(--c-field); cursor: default; }
+/* a button that can do nothing now is marked aria-disabled, not disabled, so it keeps the keyboard (SettingsPanel.js) */
+.stepper button:hover:not([aria-disabled]) { background: var(--c-wash); }
+.stepper button[aria-disabled] { color: var(--c-field); cursor: default; }
 .stepper button:focus-visible { outline-offset: -2px; }
 .stepper output {
   display: inline-flex; align-items: center; justify-content: center; min-width: 58px; padding: 0 6px;
@@ -269,7 +270,7 @@ kbd {
 }
 .set-reset { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--c-rule); }
 .set-reset .vbtn { border-color: var(--c-rule); }
-.set-reset .vbtn:disabled { opacity: 0.55; cursor: default; background: var(--c-panel); }
+.set-reset .vbtn[aria-disabled] { opacity: 0.55; cursor: default; background: var(--c-panel); }
 
 /* map on top, the bar, card of the current topic below. Dragging the bar sets the shares of the map and the card
    (--map-fr, --card-fr on .main; MapSplit.js keeps the map's 140 px and the card's title in view); "Hide map" in

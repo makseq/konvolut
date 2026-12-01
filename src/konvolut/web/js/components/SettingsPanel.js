@@ -48,17 +48,23 @@ function ThemeCard({ t, on }) {
   </label>`;
 }
 
+// A button that can do nothing now (a stepper at its bound, Reset with nothing kept) is marked unavailable with
+// aria-disabled, not disabled: a disabled button loses the keyboard, which falls to the page's body, and the next
+// Tab starts again from the top of the page. Its press does nothing.
 function Stepper({ label, value, text, bounds, by }) {
+  function go(dir) {
+    if (dir < 0 ? value <= bounds[0] : value >= bounds[1]) return;
+    const v = step(value, dir, bounds, by);
+    editTerminal(label === 'size' ? { fontSize: v } : { lineHeight: v });
+  }
   return html`<div className="set-field">
     <span className="set-label" id=${'set-' + label + '-l'}>${label === 'size' ? 'Size' : 'Line height'}</span>
     <div className="stepper" role="group" aria-labelledby=${'set-' + label + '-l'}>
       <button type="button" aria-label=${label === 'size' ? 'Smaller' : 'Less space between lines'}
-        disabled=${value <= bounds[0]}
-        onClick=${function () { editTerminal(label === 'size' ? { fontSize: step(value, -1, bounds, by) } : { lineHeight: step(value, -1, bounds, by) }); }}>${icon('minus', 14)}</button>
+        aria-disabled=${value <= bounds[0] ? 'true' : null} onClick=${function () { go(-1); }}>${icon('minus', 14)}</button>
       <output aria-live="polite">${text}</output>
       <button type="button" aria-label=${label === 'size' ? 'Larger' : 'More space between lines'}
-        disabled=${value >= bounds[1]}
-        onClick=${function () { editTerminal(label === 'size' ? { fontSize: step(value, 1, bounds, by) } : { lineHeight: step(value, 1, bounds, by) }); }}>${icon('plus', 14)}</button>
+        aria-disabled=${value >= bounds[1] ? 'true' : null} onClick=${function () { go(1); }}>${icon('plus', 14)}</button>
     </div>
   </div>`;
 }
@@ -91,7 +97,8 @@ function Terminal() {
       <${Stepper} label="line" value=${line} text=${line.toFixed(1)} bounds=${LINES} by=${0.1} />
     </div>
     <div className="set-group set-reset">
-      <button type="button" className="vbtn" id="set-reset" disabled=${!kept} onClick=${function () { editTerminal(null); }}>
+      <button type="button" className="vbtn" id="set-reset" aria-disabled=${kept ? null : 'true'}
+        onClick=${function () { if (kept) editTerminal(null); }}>
         ${icon('back')}Reset to defaults</button>
       <span className="set-note">${kept ? 'Back to the look the terminal has without these settings.'
         : 'The terminal has its default look.'}</span>

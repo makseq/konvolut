@@ -174,6 +174,11 @@ terminal) closes the panel first. The map's keys do nothing meanwhile, except N 
 Konvolut); "Hide map" is kept as it was when the panel closes, and Konvolut hidden while the panel shows
 comes back with it.
 
+**The keyboard keeps its place in the panel.** A button that can do nothing now (a stepper at the end of its
+range, "Reset to defaults" with nothing kept) is greyed and marked unavailable for screen readers
+(`aria-disabled`) rather than disabled, and a press on it does nothing: a disabled button loses the keyboard,
+which falls to the page's body, and the next Tab starts again from the top of the page.
+
 **Only with the terminal in the window.** The panel's only settings are those of that terminal, so neither the
 gear nor the panel is drawn with the kitty terminal, nor with a map server older than the page (no settings in
 its state answer).
@@ -216,7 +221,10 @@ closes and gives the keyboard back to the gear; with "Hide map" the card still t
 the panel closes, and Konvolut hidden (M) while the panel shows comes back with the panel; Tab never reaches the map or the card while the panel shows, nor the panel while it is
 hidden; light and dark page; a side 600 px wide; a state answer without settings draws no gear and logs no
 error; the kitty layout draws neither. The node tests check the script of the terminal page in a stand-in page
-and the order of the saves.
+and the order of the saves. The acceptance pass found that the keyboard fell to the page's body after Enter on
+"Reset to defaults" and when a stepper reached its end; after the fix it stays on that button (with its focus
+ring, in the light and the dark scheme), a further press by key or mouse changes nothing and saves nothing,
+and Tab goes on to the next control.
 
 ## Open items
 
