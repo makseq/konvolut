@@ -135,7 +135,8 @@ items).
 
 1. Look at the screen (`capture-pane -p -e`) twice, half a second apart. No input box: hold (the session is
    starting, or a dialog or a menu is open, where an Enter would answer a question or approve a permission).
-   Text the owner typed in the box: hold.
+   Text the owner typed in the box, or a box scrolled to the end of a longer text (even when the rows shown are
+   blank): hold.
 2. Leave copy mode (it would eat the Enter), only now, so that a request held for a minute does not end the
    owner's scrolling twice a second.
 3. Load the text into a tmux buffer and paste it as a bracketed paste: the text stays one message and nothing

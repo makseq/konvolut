@@ -330,8 +330,8 @@ class TmuxTerminal(Terminal):
                 b = box()                               # (the live screen, also while the owner scrolls)
                 if b is None:
                     return 'hold', 'no_box'
-                if b[1]:
-                    return 'hold', 'draft'
+                if b[1] or b[2]:                        # a scrolled box has text above, even when the
+                    return 'hold', 'draft'              # rows shown are blank
             # copy mode (the owner scrolled) would eat the Enter; left only now, so that a held request does
             # not end the owner's scrolling twice a second
             tmux('copy-mode', '-q', '-t', pane)

@@ -273,10 +273,12 @@ def test_enter_is_pressed_only_on_a_box_that_holds_the_request(monkeypatch):
                          (pasted, screen('[Pasted text #2 +8 lines]'))):
         t = Scripted(empty, empty, shown, after)
         assert t.send_request('garden', REQUEST) == ('sent', '') and t.calls.count('Enter') == 1, after
-    # held: no box, the owner's draft (also one that appears on the second look); nothing typed, and the owner's
-    # scrolling (copy mode) is left alone
+    # held: no box, the owner's draft (also one that appears on the second look, and a box scrolled to the end of a
+    # longer text whose rows shown are blank); nothing typed, and the owner's scrolling (copy mode) is left alone
+    assert terminal.input_box(scrolled('', '')) == ('', '', True)
     for captures, why in (((screen(),), 'no_box'), ((screen('my draft'),), 'draft'), ((empty, screen()), 'no_box'),
-                          ((empty, screen('my draft')), 'draft')):
+                          ((empty, screen('my draft')), 'draft'), ((empty, scrolled('', '')), 'draft'),
+                          ((scrolled('', ''), scrolled('', ''), scrolled(REQUEST[40:70], REQUEST[70:]), empty), 'draft')):
         t = Scripted(*captures)
         assert t.send_request('garden', REQUEST) == ('hold', why) and set(t.calls) == {'capture-pane'}
 
