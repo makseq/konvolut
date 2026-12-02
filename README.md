@@ -11,13 +11,16 @@ and excerpts are sorted by theme into bundles, each of them a *Konvolut*.
 - Both sit in one browser window (the terminal is served by ttyd from tmux). A dedicated kitty
   window with one tab per topic is the alternative (see "Choosing the terminal").
 - A card holds the topic's **conclusions**, its **debts** (what is left open) and an **inbox**
-  of notes from other topics. Sessions write to their card with short commands; you can mark
-  debts on the canvas or edit the card file by hand. The card's tabs: Debts (the inbox and the
-  debts side by side), Conclusions, Conversation (the topic's messages) and Settings (its links,
-  its colour and its description). The lists of notes, debts and conclusions show the newest
-  item first; the Conversation tab reads as a conversation, oldest first. The bar between the
-  map and the card is dragged to share the height between them (the browser remembers it);
-  "Hide map" at the end of the tabs gives the card the map's height.
+  of notes from other topics. Sessions write to their card with short commands; you can close
+  debts, archive conclusions and decide what becomes of a note on the canvas, or edit the card
+  file by hand. Every item says who changed it last, when and why. With the terminal in the map
+  window, buttons on the card also ask the topic's own session to check or implement a debt, to
+  check the conclusions and to sort out the inbox (see "Working the card"). The card's tabs:
+  Debts (the inbox and the debts side by side), Conclusions, Conversation (the topic's messages)
+  and Settings (its links, its colour and its description). The lists of notes, debts and
+  conclusions show the newest item first; the Conversation tab reads as a conversation, oldest
+  first. The bar between the map and the card is dragged to share the height between them (the
+  browser remembers it); "Hide map" at the end of the tabs gives the card the map's height.
 - The page is light or dark as the system is set; the switch in the header (Auto, Light, Dark)
   fixes one of them, and the browser remembers the choice. The terminal keeps its own colours in both:
   with the terminal in the window, the gear next to the switch opens the settings, where its colour
@@ -36,8 +39,10 @@ Topics are not isolated: a link from topic A to topic B says how much A sees of 
 A session gets the fresh card of its topic and what it sees in other topics when it starts (and
 after a resume or a compaction). Before each of your messages it gets only what changed since
 then: new conclusions and debts in the topics it sees, changed links, new notes. When nothing
-changed, nothing is added. Texts are kept under Claude Code's 10 000 character limit for hook
-output: long lists show their latest items and point to the card file.
+changed, nothing is added. Archived conclusions are never sent, and notes come with the request
+to decide at once what becomes of each one (see "Working the card"). Texts are kept under Claude
+Code's 10 000 character limit for hook output: long lists show their latest items and point to the
+card file.
 
 ## Requirements
 
@@ -66,7 +71,11 @@ sessions"), a dot may go on pulsing after you stopped its agent with Esc, a "?" 
 answered, and the number of background tasks may be wrong, until
 `src/konvolut/sessions.py` is adapted (all knowledge of that format is in this one file). The rest uses documented features only: command line
 options, hooks (SessionStart, UserPromptSubmit, Stop, StopFailure, PreToolUse for the AskUserQuestion and
-ExitPlanMode tools, and PermissionRequest) and settings.
+ExitPlanMode tools, and PermissionRequest) and settings. The one exception is the card's requests to a
+session (see "Working the card"): the map types them into the session's terminal only while it sees
+Claude Code's input box on that terminal's screen (a box between two rules that starts with the prompt
+sign), and it reads from the screen whether you have typed something there. If an update draws the box
+differently, the requests wait, with the reason shown on the card, instead of going astray.
 
 ## Install
 
@@ -90,6 +99,16 @@ lives") and records the folder as the map's project folder, where the topic sess
 stop` closes the window, the terminal and the server and ends the sessions; they continue where they
 were the next time you open a topic. Closing only the browser window keeps the sessions running:
 `konvolut start` opens the window again.
+
+**Updating.** Topic sessions, their hooks and the session commands run the checkout's code, so a
+`git pull` reaches them at once; a running map server and an open map page keep the code they
+started with. So stop each running map before you update and start it again after: `konvolut
+stop`, `git pull`, `konvolut start`. To keep the sessions running instead, end only the map server
+(`kill $(cat <map folder>/run/server.pid)`), update, run `konvolut start`, which then starts only the
+server (it makes the map's default topic current again), and reload the map page. This matters
+most when an update changes the lines of the card files, as the one that numbered conclusions and
+notes did: an older server reads such lines wrongly, and deciding a note on its page damages the
+note's line.
 
 ## Where a map lives
 
@@ -150,13 +169,30 @@ which every tab sets). They change the card files directly, so they work with or
 server, and each answers with one line:
 
 ```
-konvolut conclude "text"                       record a conclusion
+konvolut conclude "text" [--replaces N,M]      record a conclusion (it replaces conclusions N and M)
 konvolut debt "text"                           add a debt
 konvolut done N | drop N | reopen N            debt N is done | dropped | open again
 konvolut defer N YYYY-MM-DD                    defer debt N until that date
+konvolut keep N --why "..."                    a check found debt N still needed
+konvolut archive N --why "..." | restore N     conclusion N no longer holds | holds again
+konvolut confirm N --why "..."                 a check found conclusion N still holds
+konvolut inbox N debt [--text "..."]           note N becomes an open debt (worded by --text)
+konvolut inbox N noted --why "..."             note N is taken into account (or: obsolete --why "...")
 konvolut note TOPIC_ID "text"                  send a note to another topic
 konvolut new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
 ```
+
+N is the number in square brackets in the card (`3` or `[3]`); conclusions, debts and notes each
+have their own numbers. `done`, `drop`, `defer` and `reopen` take `--why "one line"` (for done: the
+evidence, such as a commit, a file or a command's result). `--by check` (on done, drop and archive)
+and `--by build` (on done) say that the change answers one of the card's requests (see "Working the
+card"); such a change needs `--why`, as `keep`, `confirm`, `archive` and the fates noted and obsolete
+always do. Without `--by` a change is written as the session's own; the owner's changes come from
+the page. The conclusions named by `--replaces` (`4,7`, `4, 7` or `[4] [7]`) are archived as
+"replaced by" the new one in the same write, and nothing is written when one of them is not a
+conclusion of the topic that holds. An option is a word of its own (`--why "..."` or `--why=...`), so
+a quoted text that merely contains `--why` stays text; a word a command does not take is refused
+rather than lost.
 
 A session can also read, on demand, the original Claude Code conversation of its own topic (also
 what was said before a compaction) and of the topics it sees everything in, with the helpers
@@ -217,9 +253,10 @@ Marks on a topic's dot show what its agent is doing.
   also when the agent itself has finished its answer. Only tasks started since the session was last
   started count: none survives its Claude Code process.
 
-Hovering a dot also says whether its topic's session is open (its tab, with the kitty terminal). Sessions
-opened before this version show none of these marks: they get the hooks behind them when they are started
-again.
+Hovering a dot also says whether its topic's session is open (its tab, with the kitty terminal), how many
+open debts its card has and how many undecided notes (notes whose fate is not decided yet, see "Working
+the card"). Sessions opened before this version show none of these marks: they get the hooks behind them
+when they are started again.
 
 New sessions start one at a time, in the order you open their topics, and a session starts only
 for a topic you stay on: walking past topics with the arrow keys starts nothing.
@@ -417,6 +454,75 @@ on your default model.
   starts an empty session, as without seeding. The Conversation tab and the history file still hold the
   imported conversation either way.
 
+## Working the card
+
+**Who and why.** The head line of every item says who changed it last and when, in short words:
+"dropped · by check · 2 Dec", "archived · manually · 2 Nov", "became debt [11] · by session · 2 Dec",
+or "checked 2 Dec" on an open debt or a conclusion that a check found still true. "Manually" is you on
+the page, "by session" the topic's session on its own, "by check" and "by build" the session answering
+one of the requests below. When a reason was given, these words are a button: a click, Enter or Space
+opens a small box with the reason and, under it, who and the full time; Esc, a click elsewhere or a
+second click closes it. An item closed before this was recorded shows its status and day alone ("done ·
+2 Mar").
+
+**Your own changes** work with either terminal. A debt is done, dropped, deferred until a date or
+reopened. A conclusion is archived (sessions stop receiving it, and it moves to the folded "Archived"
+list) or restored. A note from another topic gets its fate: "make a debt" (an open debt with the note's
+text), "noted" (you have taken it into account) or "obsolete" (it no longer matters); "back to inbox"
+makes it undecided again, except for a note that became a debt (its debt carries on). The Inbox lists
+the undecided notes, and they are what its count, the count on the Debts tab and a dot's tooltip
+count; the decided ones are in the folded "Decided" list. The Conclusions tab counts the conclusions
+that hold.
+
+**Requests to the session**, only with the terminal in the map window:
+
+- "check" on an open or deferred debt: the session looks whether it is still needed. It marks the debt
+  done only with evidence (a commit, a file, a command's result), drops it when it has lost its meaning,
+  and otherwise keeps it (the debt stays as it was, marked "checked"), always with the reason.
+- "build" on an open debt: the session implements it and marks it done with what was done, or says in
+  one line what is missing.
+- "check all" at the top of the Debts column: one request for all open debts, which the session ends
+  with one line such as "checked 12: 3 done, 2 dropped, 7 kept". While it is there, the single debts'
+  "check" does nothing (their "build" still works).
+- "check" on a conclusion that holds, and "check all" at the top of the Conclusions tab: the session
+  confirms each conclusion that still holds (marked "checked", with why) and archives each one that does
+  not, with the reason ("replaced by [M]" when a newer conclusion replaces it).
+- "process" at the top of the Inbox: the session decides the fate of every undecided note. With no
+  undecided note it reads "processed" and does nothing.
+
+A request is one line of text that starts with "Konvolut request:" and names the exact konvolut
+commands to run. The map types it into the topic's terminal and presses Enter, as if you had typed it,
+so you watch the session work on it in the terminal on the left and can argue with its verdict there.
+A busy session gets it at once: Claude Code queues it and shows it to the agent at its next step. A
+line next to the button (under the heading for a whole column) says where the request is: "waiting to
+be sent", "sending…", "sent to the session", or:
+
+- "opening the session…": the topic had no open session, so the map opened it at once (in the
+  background if you have moved on to another topic) and sends the request once Claude Code is ready;
+- "held: the session is asking you something": a question, a plan or a permission waits for your
+  answer, and typed text would answer it, so the request waits until it is answered;
+- "held: the session is starting, or shows a menu or a dialog": no input box is on its screen;
+- "held: you have unsent text in the session's input": the request waits until you send or clear it.
+
+A sent request stays on the card until every item it named has changed there since (the session's
+verdict, or a change of your own), or until the session closes; a build the session could not finish
+leaves its debt as it was, so its line stays until you forget it. The small x on the line withdraws a
+request that is held, or forgets one that was sent (the session keeps it). The same request cannot be
+made twice while its line is there: its button says so in its tooltip and does nothing, as does a
+button with nothing to do. A request that cannot be sent is removed, and the message bar says why, for
+example: the session did not open within 30 seconds, the terminal stopped answering for 30 seconds, or
+a dialog opened or you typed in the session while the request was being typed. In those last two cases
+nothing is pressed, and the request's text may be left in the session's input or in a question's
+answer field. Requests are kept in the map server's memory only: when the server restarts, the held
+ones are lost (click again; the sent ones are already in the session).
+
+With the kitty terminal the request buttons are not shown: before the map types into a session it
+reads the session's input box from the screen, which it can do only with tmux so far. Everything else
+in this section works with kitty too.
+
+Sessions learn the commands from their start-up text. A session that was already running when
+Konvolut was updated is told about them once, with your next message.
+
 ## Card file
 
 ```
@@ -426,24 +532,46 @@ on your default model.
 Where the beds go and what grows in them.
 
 ## Conclusions
-- 2026-03-01 · Beds go to the south side.
-- 2026-03-04 09:12:40 · The soil is clay: add sand.
+- [1] 2026-03-01 · Beds go to the south side.
+- [2] 2026-03-04 09:12:40 · The soil is clay: add sand. · archived 2026-03-20 10:00:00 by check: the soil test showed loam
+- [3] 2026-03-06 10:15:02 · Carrots need full sun. · checked 2026-03-20 10:02:11 by check: the shaded bed still grows thin ones
 
 ## Debts
 - [1] open · 2026-03-01 14:05:09 · Buy seeds for carrots.
-- [2] done · 2026-03-02 18:30:00 · Measure the beds.
-- [3] deferred until 2026-04-01 · 2026-03-03 11:02:57 · Build a greenhouse.
+- [2] done · 2026-03-02 18:30:00 · Measure the beds. · by build: the sizes are in beds.txt
+- [3] deferred until 2026-04-01 · 2026-03-03 11:02:57 · Build a greenhouse. · by owner
+- [4] open · 2026-03-03 12:00:00 · Fix the tap. · checked 2026-03-20 10:06:30 by check: it still drips
+- [5] open · 2026-03-07 09:00:00 · Check the beams. (from a note of topic "Attic")
 
 ## Inbox
-- 2026-03-05 16:44:21 · new · from kitchen "Kitchen" · Herbs could grow on the kitchen sill.
+- [1] 2026-03-05 16:44:21 · new · from kitchen "Kitchen" · Herbs could grow on the kitchen sill.
+- [2] 2026-03-06 08:10:00 · read · from attic "Attic" · Check the beams. · debt [5] 2026-03-07 09:00:00 by session
+- [3] 2026-03-06 08:20:00 · read · from shed "Shed" · The mower is sold. · noted 2026-03-07 09:01:00 by session: nothing here used it
 ```
 
 An item is stamped with the local date and time to the second when it was written; a debt's stamp
 is that of its last status change. Items written before the program wrote times carry the date
-alone and keep it. A deferral's `until` is a date; a note is `new` or `read`. The parser is
-lenient (`- [ ] text`, `- [x] text`, a debt line without number or status) and never touches
-lines and sections it does not know. Every change re-reads the file under one lock and replaces
-it in one step, so your edits and the sessions' edits do not overwrite each other.
+alone and keep it. A deferral's `until` is a date. Conclusions, debts and notes each have their own
+numbers in square brackets; a line without one (added by hand, or written by an older version) gets
+the next free number the next time the program writes the card, which it does before it shows that
+number anywhere.
+
+A numbered line may end with a tail that says who changed the item last and why: `by owner` (you, on
+the page), `by session`, `by check` or `by build`, then, after a colon, the reason in one line. A
+reason never holds `·` (the program writes a comma for it), and the program writes an item whose own
+text ends like a tail with a comma there, so the line reads back the same. On a debt the tail is just
+that, or `checked STAMP by check: ...` when a check kept it (its own stamp stays that of its last
+status change). On a conclusion it is `archived STAMP by ...` (sessions no longer receive it) or
+`checked STAMP by check: ...`. A note is `new` until its fate is decided and `read` after, and its
+tail names the fate: `noted`, `obsolete` or `debt [N]` (the debt it became), with a stamp of its own;
+a `read` note without a tail counts as noted (an older version's "mark read"). You can do the same by
+hand: add ` · archived by owner` to archive a conclusion, delete the tail to restore it.
+
+The parser is lenient (`- [ ] text`, `- [x] text`, a debt line without number or status) and never
+touches lines and sections it does not know. A tail is read only on a numbered line: a line without a
+number is read exactly as older versions read it, all of its rest being text. Every change re-reads the
+file under one lock and replaces it in one step, so your edits and the sessions' edits do not overwrite
+each other.
 
 ## Configuration
 
@@ -496,10 +624,13 @@ src/konvolut/
   migrate.py            konvolut migrate: extract, check, apply, install-skill
   claude.py             claude command line, hooks and permissions of a topic session
   commands.py           the session commands
+  delivery.py           requests of the card's buttons to a topic's session: the queue, the thread that
+                        types them in, when they are finished
   reader.py             konvolut read: a topic's own conversation and its helpers, page by page
   visits.py             what is "new" since your last visit of a topic
   terminal.py           terminal interface: tmux sessions (the terminal in the map window) and kitty;
-                        the access check of `konvolut term-attach`
+                        the access check of `konvolut term-attach`; typing a request into a session
+                        (tmux only)
   launcher.py           switching topics, start queue
   server.py             HTTP API and static files
   desktop.py, cli.py    start / stop / status, the command line
@@ -519,6 +650,8 @@ src/konvolut/
     js/edges.js         the routes of the current topic's links on the map (plain geometry, tested with node)
     js/rich.js          the file paths and `code` in the texts of card items (tested with node)
     js/order.js         the order of card items on the page, newest first (tested with node)
+    js/fates.js         the card's words for who changed an item, when and why, and for a request's
+                        state (tested with node)
     js/dates.js, constants.js, icons.js, marks.js   small shared parts (icons: the line icons of the
                         buttons; marks: the moving marks of a dot, for the map and the legend)
     js/theme.js         a classic script run before the stylesheet: the chosen colour scheme, so the
@@ -532,8 +665,9 @@ src/konvolut/
 .claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
 tests/                  python3 -m pytest   (a few seconds; no Claude, kitty, ttyd, browser or network;
                         the tests that need tmux skip themselves without it, the tests of the link
-                        routing, of the card texts' paths, of the card items' order, of the settings
-                        panel's logic and of the terminal page's script (tests/js/) without node)
+                        routing, of the card texts' paths, of the card items' order, of the card's
+                        who-and-why words, of the settings panel's logic and of the terminal page's
+                        script (tests/js/) without node)
 ```
 
 The map folder holds `config.json`, `state.json` (topics, places, colours, links, session ids),

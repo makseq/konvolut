@@ -294,12 +294,12 @@ class TmuxTerminal(Terminal):
         return bool(TOPIC_ID.fullmatch(topic_id or '')) and self.run('has-session', '-t', '=' + topic_id)[0] is True
 
     def send_request(self, topic_id, text):
-        """Pastes text into Claude Code's input box in the topic's session and presses Enter (observed recipe, see
-        delivery.py). A bracketed paste keeps the text one message and nothing in it is read as a key. Enter is
-        pressed only right after a look at the screen that shows the box holding exactly the request (or Claude
-        Code's placeholder for a long paste), at most twice: an Enter that reached a question or a permission
-        dialog instead would answer it. Any tmux command that fails fails the request. Never sends Escape, Ctrl+C
-        or Ctrl+S: they interrupt the turn, clear the box or swap the owner's draft."""
+        """Pastes text into Claude Code's input box in the topic's session and presses Enter (the recipe observed in
+        a live session: docs/design/card-actions.md). A bracketed paste keeps the text one message and nothing in it
+        is read as a key. Enter is pressed only right after a look at the screen that shows the box holding exactly
+        the request (or Claude Code's placeholder for a long paste), at most twice: an Enter that reached a question
+        or a permission dialog instead would answer it. Any tmux command that fails fails the request. Never sends
+        Escape, Ctrl+C or Ctrl+S: they interrupt the turn, clear the box or swap the owner's draft."""
         pane = '=%s:' % topic_id        # a pane target needs the ":"; "=name" alone names the session
 
         def tmux(*args, input=None):

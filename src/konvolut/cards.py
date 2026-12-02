@@ -26,9 +26,11 @@ or deciding changes no key. The program never writes a text that would read back
 An item's stamp is its date and the local time to the second; items written before the program
 wrote times have the date alone and keep it. The parser is lenient: a debt line without number
 or status, "- [ ] text" and "- [x] text", and dates written as DD.MM.YYYY are understood; such a
-line is rewritten in the canonical form only when the program changes it. Indented lines are
-details of the item above and are kept as text. Every change re-reads the card under the write
-lock and replaces the file atomically.
+line is rewritten in the canonical form when the program changes it, and an item line without a
+number whenever the program writes the card (ready_card writes it before a number is shown or
+sent); every other line is written back byte for byte. Indented lines are details of the item
+above and are kept as text. Every change re-reads the card under the write lock and replaces the
+file atomically.
 """
 import datetime
 import hashlib
