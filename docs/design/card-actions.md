@@ -366,11 +366,12 @@ files.
 **The delivery record** (`run/delivered/<topic id>.json`, version 3) keeps, per topic the session sees, the
 keys of the conclusions that hold (`c`) and, under "sees everything", the open debts (`d`), each debt as its
 number with a short hash of its wording, so a debt reworded under the same number, or a number used again, is
-named as no longer holding in its old wording and arrives as new; an entry of an older version (the number
-alone) matches by number. `n` keeps the incoming notes' keys and `o` the own card's conclusions that hold,
-open debts and undecided notes. A record of version 2 or without a version is told once what the session now
-hears and the `read --card` command (and, before a message, to run it once, since the owner's earlier changes
-were never reported); its first text names nothing about the own card.
+named once in one line that says how it reads now (its new wording counts as received only when that line is
+printed); an entry of an older version (the number alone) matches by number. `n` keeps the incoming notes'
+keys and `o` the own card's conclusions that hold, open debts and undecided notes. A record of version 2 or
+without a version is told once what the session now hears and the `read --card` command (and, before a
+message, to run it once, since the owner's earlier changes were never reported); its first text names nothing
+about the own card.
 
 **Told only when printed.** A key leaves the record, or a key that entered the own card goes in, exactly when
 the whole line that names it is in the printed text. What a cap or the final size cut leaves out stays and
@@ -382,11 +383,11 @@ registration of what `read --card` printed) holds one lock file in the delivered
 It is taken before the cards' lock, never inside it. A hook that cannot get it says nothing and changes
 nothing, so the next message tells all of it.
 
-**The commands acknowledge their own changes.** After a session command succeeds, exactly the items it
-changed (and, for `conclude --replaces`, the conclusions it replaced) are put into `o` or taken out of it by
-their resulting state. Not two snapshots of the card around the command, and not a rewrite of `o` from the
-card: either would swallow a change the owner made meanwhile. When the record cannot be written, the command
-still answers and says on a second line that the change may be mentioned again; the exit code stays 0.
+**The commands acknowledge their own changes.** After a session command succeeds, exactly the items it changed
+(and, for `conclude --replaces`, the conclusions that the same write archived) are put into `o` or taken out
+of it by their resulting state. Not two snapshots of the card around the command, and not a rewrite of `o`
+from the card: either would swallow a change the owner made meanwhile. When the record cannot be written, the
+command still answers and says on a second line that the change may be mentioned again; the exit code stays 0.
 
 **Rejected.** Pull only (the owner's first idea): a session does not know when to look, and reading every
 neighbour before each answer costs tokens and is forgotten. Keeping the texts of delivered items in the

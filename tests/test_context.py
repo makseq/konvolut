@@ -1013,21 +1013,20 @@ def reword(inst, tid, old, new):
         f.write(text.replace(old, new))
 
 
-def test_a_debt_reworded_under_its_number_no_longer_holds_and_arrives_as_new(inst):
+def test_a_debt_reworded_under_its_number_is_named_once_with_how_it_reads_now(inst):
     start(inst, 'kitchen')                          # it sees everything in garden
     start(inst, 'garden')
     reword(inst, 'garden', 'Buy seeds for carrots.', 'Buy seeds for beets.')
     assert delta(inst, 'kitchen') == (
-        '# Konvolut: new since the previous message\n\nNo longer open in "Garden" (garden):\n- [1] was reworded: the '
-        'earlier wording no longer holds (the present one is listed as new)\nNew open debts in "Garden" (garden):\n'
-        '- [1] Buy seeds for beets.\n')
+        '# Konvolut: new since the previous message\n\nNo longer open in "Garden" (garden):\n- [1] was reworded, it '
+        'now reads: Buy seeds for beets.\n')
     assert delta(inst, 'garden') == own_changes('- debt [1] was reworded: Buy seeds for beets.')
     assert delta(inst, 'kitchen') == '' and delta(inst, 'garden') == ''
     # a number used again after its line was deleted, at a resume
     reword(inst, 'garden', '2026-03-01 · Buy seeds for beets.', '2026-03-07 · Rake the leaves.')
     text = start(inst, 'kitchen')
-    assert ('In "Garden" (garden):\n- [1] was reworded: the earlier wording no longer holds (the present one is among '
-            'the open debts below)\n') in text and 'Open debts:\n- [1] Rake the leaves.\n' in text
+    assert 'In "Garden" (garden):\n- [1] was reworded, it now reads: Rake the leaves.\n' in text
+    assert 'Open debts:\n- [1] Rake the leaves.\n' in text
     assert "On this topic's own card:\n- debt [1] was reworded: Rake the leaves.\n" in start(inst, 'garden')
     assert delta(inst, 'kitchen') == '' and delta(inst, 'garden') == ''
     # an entry of an older version (the number alone) matches the debt by its number: nothing is named
@@ -1039,6 +1038,37 @@ def test_a_debt_reworded_under_its_number_no_longer_holds_and_arrives_as_new(ins
         context.save_delivered(inst, tid, rec)
     assert delta(inst, 'kitchen') == '' and delta(inst, 'garden') == ''
     assert json.load(open(context.delivered_path(inst, 'kitchen')))['d']['garden'] == [entry]
+
+
+def test_more_reworded_debts_than_the_cap_shows_each_reach_the_session_once(inst):
+    """Each reworded debt of a topic it sees reaches the session in one line with how it reads now, over the following
+    messages, before a message or at a resume; one the cap left out keeps its old entry, and its present one stays
+    out of the record until then."""
+    for i in range(11):
+        cards.add_debt(inst, 'garden', 'Weed bed %02d.' % i)
+    start(inst, 'kitchen')
+    for told_first, word in ((delta, 'Twice.'), (start, 'Again.')):
+        debts = cards.open_debts(cards.load_card(inst, 'garden'))
+        assert len(debts) == 12
+        for d in debts:
+            reword(inst, 'garden', ' %s\n' % d['text'], ' %s %s\n' % (d['text'], word))
+        now = cards.open_debts(cards.load_card(inst, 'garden'))
+        first = told_first(inst, 'kitchen')
+        assert '\n- (4 more will follow with the next message)\n' in first
+        shown = {int(n) for n in re.findall(r'^- \[(\d+)\] was reworded', first, re.M)}
+        assert len(shown) == 8
+        rec = json.load(open(context.delivered_path(inst, 'kitchen')))['d']['garden']
+        assert sorted(rec) == sorted(context.debt_entry(d if d['num'] in shown else was) for d, was in zip(now, debts))
+        texts = [first] + drain(inst, 'kitchen')
+        assert len(texts) == 2
+        lines = [line for t in texts for line in t.split('\n')]
+        for d in now:
+            assert lines.count('- [%d] was reworded, it now reads: %s' % (d['num'], d['text'])) == 1, d['text']
+            # before a message in no other line; a start text has them in its list of open debts too
+            assert told_first is start or sum(d['text'] in line for line in lines) == 1, d['text']
+        assert 'New open debts' not in ''.join(texts)
+        assert json.load(open(context.delivered_path(inst, 'kitchen')))['d']['garden'] == [context.debt_entry(d)
+                                                                                           for d in now]
 
 
 def test_the_owners_changes_beyond_the_cap_or_the_size_cut_follow_with_the_next_message(inst, monkeypatch, built):
@@ -1085,6 +1115,58 @@ def test_the_owners_changes_beyond_the_cap_or_the_size_cut_follow_with_the_next_
         cut = delta(inst, 'garden')
     assert '- conclusion [1] archived ' in cut and 'Herbs' not in cut
     cards.set_note_fate(inst, 'garden', 'noted', 'owner', key=n['key'])
+    assert delta(inst, 'garden') == ''
+
+
+def test_a_resumed_session_is_told_what_entered_its_card_beyond_the_fresh_lists(inst, monkeypatch, built):
+    """At a resume, an item the owner put on the session's own card counts as told only when its line in the fresh
+    lists is printed: one the caps or the size cut left out is named with the next message, once."""
+    for i in range(20):
+        cards.add_debt(inst, 'garden', 'Weed bed %02d.' % i)
+    cards.set_debt_status(inst, 'garden', 23, 'done', by='owner', why='weeded')
+    start(inst, 'garden')
+    # (a) a debt reopened early in the list, and one at its end
+    cards.set_debt_status(inst, 'garden', 2, 'open', by='owner', why='measured wrong')
+    cards.set_debt_status(inst, 'garden', 23, 'open', by='owner', why='weeds again')
+    text = start(inst, 'garden')
+    assert '- [23] Weed bed 19.' in text and '- [2] Measure the beds.' not in text
+    assert delta(inst, 'garden') == own_changes(
+        '- debt [2] is open (added or reopened, by owner: measured wrong): Measure the beds.')
+    assert delta(inst, 'garden') == ''
+    # (b) conclusions the owner added beyond the cap
+    beds = [cards.add_conclusion(inst, 'garden', 'Bed %02d gets compost.' % i) for i in range(12)]
+    text = start(inst, 'garden')
+    assert beds[2]['text'] in text and beds[1]['text'] not in text
+    assert delta(inst, 'garden') == own_changes(
+        *['- conclusion [%d] is on the card (added or restored): %s' % (b['num'], b['text']) for b in beds[:2]])
+    assert delta(inst, 'garden') == ''
+    # (c) the size cut ends the start text before the own debts
+    fence = cards.add_debt(inst, 'garden', 'Fix the fence')
+    with monkeypatch.context() as m:
+        m.setattr(context, 'LIMIT', 300)            # measured on the last build, with the tightest caps; not delivered
+        last = '\n'.join(built[context.session_start_text(inst, 'garden')[0]])
+        m.setattr(context, 'LIMIT', last.index('## Open debts of this topic') + 120)
+        cut = start(inst, 'garden')
+    assert 'cut to fit' in cut and 'Fix the fence' not in cut and beds[-1]['text'] in cut
+    assert delta(inst, 'garden') == own_changes('- debt [%d] is open (added or reopened): Fix the fence' % fence['num'])
+    assert delta(inst, 'garden') == ''
+
+
+def test_a_resumed_session_whose_notes_the_cut_left_out_keeps_those_it_had(inst, monkeypatch):
+    """The size cut ends a session start before its notes: a note the session had received stays known, so the
+    owner's decision is named; one that arrived meanwhile is sent as new with the next message."""
+    herbs = cards.add_note(inst, 'garden', 'kitchen', 'Kitchen', 'Herbs need a sunny bed')
+    start(inst, 'garden')
+    cards.add_note(inst, 'garden', 'attic', 'Attic', 'Seeds keep in the attic')
+    full = context.session_start_text(inst, 'garden')[0]
+    with monkeypatch.context() as m:
+        m.setattr(context, 'LIMIT', full.index('## Undecided notes for this topic') + 120)
+        cut = start(inst, 'garden')
+    assert 'cut to fit' in cut and 'Herbs' not in cut and 'Seeds keep' not in cut
+    cards.set_note_fate(inst, 'garden', 'noted', 'owner', 'planned', key=herbs['key'])
+    text = delta(inst, 'garden')
+    assert '\n%s\n- note [1] from "Kitchen" was decided: noted, by owner: planned\n' % OWN_HEAD in text
+    assert text.endswith(' from "Attic" (attic): Seeds keep in the attic\n') and 'New notes for this topic' in text
     assert delta(inst, 'garden') == ''
 
 

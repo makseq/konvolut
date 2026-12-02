@@ -639,6 +639,22 @@ def test_archive_restore_and_replaces(inst):
     assert '- [3] %s · Beds go north, in sandy soil.' % new['date'] in lines
 
 
+def test_add_conclusion_hands_back_what_it_archived_once(inst, monkeypatch):
+    """The list given to add_conclusion holds the conclusions that write archived, also when the card changed under
+    the first try and the change ran again."""
+    write, tries = cards.atomic_write, []
+
+    def first_fails(path, text, expect_sig=None):
+        tries.append(path)
+        return len(tries) > 1 and write(path, text, expect_sig=expect_sig)
+    monkeypatch.setattr(cards, 'atomic_write', first_fails)
+    old = ['left from before']
+    new = cards.add_conclusion(inst, 'garden', 'Beds go north.', replaces=[2, 1], archived=old)
+    assert len(tries) == 2 and new['num'] == 3
+    assert [(c['num'], c['state'], c['why']) for c in old] == [(2, 'archived', 'replaced by [3]'),
+                                                               (1, 'archived', 'replaced by [3]')]
+
+
 def test_note_fates(inst):
     nk = cards.load_card(inst, 'kitchen').items('inbox')[0]
     assert cards.note_fate(nk) == 'undecided' and cards.card_summary(cards.load_card(inst, 'kitchen'))['unread'] == 1

@@ -159,11 +159,9 @@ def _command(inst, argv, env, changed):
         t, _ = _own_topic(st, env)
         opts, words = _opts(cmd, args)
         nums = _replaces(opts['replaces']) if 'replaces' in opts else []
-        it = cards.add_conclusion(inst, t['id'], ' '.join(words), t['name'], nums)
-        changed.append(it)
-        if nums:        # the conclusions it replaced, archived in the same write
-            card = cards.load_card(inst, t['id'])
-            changed += [c for c in (card.numbered('conclusions', n) for n in nums) if c is not None]
+        old = []        # the conclusions it replaced, as the same write archived them
+        it = cards.add_conclusion(inst, t['id'], ' '.join(words), t['name'], nums, old)
+        changed += [it] + old
         said = 'Conclusion [%d] recorded in the card of topic "%s" (%s).' % (it['num'], t['label'], it['date'])
         if nums:
             said += ' Archived as replaced by [%d]: %s.' % (it['num'], ', '.join('[%d]' % n for n in nums))

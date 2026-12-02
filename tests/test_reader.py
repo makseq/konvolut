@@ -615,6 +615,33 @@ def test_read_card_registers_what_it_printed_of_other_topics(inst, monkeypatch):
     assert 'New conclusions' not in text
 
 
+def test_read_card_replaces_an_older_wording_of_a_debt(inst):
+    """A debt shown by read --card in its present wording replaces the entry of its older wording, so the next message
+    does not name it as reworded; the session has just been shown how it reads."""
+    start(inst, 'kitchen')                          # it sees everything in garden: debt [1] in its first wording
+    p = inst.card_path('garden')
+    with open(p, encoding='utf-8') as f:
+        text = f.read()
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(text.replace('Buy seeds for carrots.', 'Buy seeds for beets.'))
+    assert '- [1] Buy seeds for beets.' in read(inst, 'garden', '--card')
+    entry = context.debt_entry(cards.load_card(inst, 'garden').debt(1))
+    assert json.load(open(context.delivered_path(inst, 'kitchen')))['d']['garden'] == [entry]
+    assert delta(inst, 'kitchen') == ''
+
+
+def test_read_card_shows_the_page_when_the_record_cannot_be_written(inst, monkeypatch):
+    start(inst, 'kitchen')
+    page = read(inst, 'garden', '--card')
+
+    def busy(*a):
+        raise KonvolutError('The cards have been busy with another program for more than 3 seconds, try again.')
+    monkeypatch.setattr(context, 'register', busy)
+    assert body(read(inst, 'garden', '--card')) == body(page) + reader.NOT_NOTED + '\n'
+    assert reader.NOT_NOTED == 'Konvolut could not note what was shown, so these items may be sent again as new.'
+    assert reader.NOT_NOTED not in read(inst, 'garden', '--card', topic=None)        # the owner's shell notes nothing
+
+
 def test_read_card_through_the_command_line(home, inst):
     def cli(*argv, **env):
         p = subprocess.run([sys.executable, EXE] + list(argv), capture_output=True, env=clean_env(home, **env),

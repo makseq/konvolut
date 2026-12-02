@@ -157,11 +157,14 @@ line. The owner's shell sees every topic as under "sees everything". `--card` ta
 **Pages.** The same pages as above, one piece per line, but the first page is the default: the own
 conclusions come first. The page commands keep `--card`.
 
-**It counts as received.** When a session asks, the other topics' conclusions and debts whose lines are on
-the printed page are added to its delivery record, under the record's lock; nothing is ever taken out, and
-nothing happens before the session's first delivery. So an item first seen here is not sent again as new
-with the next message, and the session is told when it stops holding. The own topic's items are not added:
-the owner's changes to them are still announced. The owner's shell adds nothing.
+**It counts as received.** When a session asks, the other topics' conclusions and debts whose lines are on the
+printed page are added to its delivery record, under the record's lock; nothing is taken out but the entry of
+a debt's older wording when the page shows the debt under the same number, and nothing happens before the
+session's first delivery. So an item first seen here is not sent again as new with the next message, and the
+session is told when it stops holding. The own topic's items are not added: the owner's changes to them are
+still announced. The owner's shell adds nothing. When the record cannot be written (its lock stays busy, or
+the write fails), the page is shown all the same, with one more line saying that Konvolut could not note what
+was shown, so these items may be sent again as new.
 
 ## Open items
 

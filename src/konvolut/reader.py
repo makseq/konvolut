@@ -35,6 +35,7 @@ MIN_PREFIX = 4              # characters of a helper id that --agent needs at le
 SUMMARY_MARK = ('(automatic summary of the earlier part, not the owner\'s words; skipped: the earlier turns '
                 'are above)')
 VALUED = ('--turns', '--grep', '--since', '--page', '--agent')
+NOT_NOTED = 'Konvolut could not note what was shown, so these items may be sent again as new.'
 
 USAGE = '''Usage:
   konvolut read [TOPIC_ID] [--turns A[-B]] [--grep TEXT] [--since YYYY-MM-DD] [--page N]
@@ -311,14 +312,19 @@ def _card_mode(st, by_id, me, tid):
 
 
 def card(inst, st, me, tid, cmd, want):
-    """The page of the --card view; a session's record gets the other topics' items whose lines are whole on it."""
+    """The page of the --card view; a session's record gets the other topics' items whose lines are whole on it.
+    When the record cannot be written, the page comes all the same, with a line that says so."""
     by_id = topics_by_id(st)
     what, lines, refs = context.card_view(inst, st, tid, me, _card_mode(st, by_id, me, tid))
     pieces = [line + '\n' for line in lines]
     text, start, end = page(pieces, what, cmd + ['--card'], want, first=True)
     if me:
         ends = list(itertools.accumulate(len(p) for p in pieces))
-        context.register(inst, me, [ref for i, ref in refs if start <= ends[i] - len(pieces[i]) and ends[i] <= end])
+        try:
+            context.register(inst, me, [ref for i, ref in refs
+                                        if start <= ends[i] - len(pieces[i]) and ends[i] <= end])
+        except Exception:   # noqa: BLE001 - the page is made: the session gets it
+            text += NOT_NOTED + '\n'
     return text
 
 

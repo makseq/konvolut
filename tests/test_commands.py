@@ -336,6 +336,20 @@ def test_the_sessions_own_commands_are_not_named_as_changes_of_its_card(inst):
     assert [cards.note_fate(x) for x in c.items('inbox')] == ['debt', 'noted', 'obsolete']
 
 
+def test_conclude_replaces_acknowledges_what_its_own_write_archived(inst, monkeypatch):
+    """The conclusions a conclude --replaces archived come from the write that archived them, not from a second read of
+    the card, where a change made in between would pass for the command's own."""
+    begin(inst, 'garden')
+
+    def no_read(*a, **k):
+        raise AssertionError('the card was read again')
+    with monkeypatch.context() as m:
+        m.setattr(cards, 'load_card', no_read)
+        said = run(inst, 'conclude', 'Beds go east.', '--replaces', '1,2')
+    assert said.endswith(' Archived as replaced by [3]: [1], [2].')
+    assert told(inst, 'garden') == ''
+
+
 def test_an_owners_change_made_before_a_sessions_command_is_still_named(inst):
     begin(inst, 'garden')
     a = cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'shaded', num=1)     # the owner, on the page

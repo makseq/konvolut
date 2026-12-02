@@ -498,16 +498,19 @@ def _changed(card, it, **fields):
     return it
 
 
-def add_conclusion(inst, tid, text, title=None, replaces=()):
+def add_conclusion(inst, tid, text, title=None, replaces=(), archived=None):
     """A new conclusion; replaces names (by number) active conclusions of the topic that it replaces: they
     are archived in the same write, by the session, as "replaced by [the new number]". When one of them is
-    not an active conclusion nothing is written."""
+    not an active conclusion nothing is written. archived: a list that gets the conclusions archived, as
+    the write left them."""
     text = one_line(text)
     if not text:
         raise KonvolutError('Empty conclusion: write some text.')
     nums = list(dict.fromkeys(replaces))
 
     def fn(card):
+        if archived is not None:
+            del archived[:]         # update_card may run this again on a card read anew
         old = []
         for n in nums:
             it = card.numbered('conclusions', n)
@@ -518,6 +521,8 @@ def add_conclusion(inst, tid, text, title=None, replaces=()):
         new = card.add('conclusions', {'t': 'c', 'date': now_stamp(), 'text': text})
         for it in old:
             _changed(card, it, verb='archived', at=new['date'], by='session', why='replaced by [%d]' % new['num'])
+        if archived is not None:
+            archived.extend(old)
         return new
     return update_card(inst, tid, fn, title)
 
