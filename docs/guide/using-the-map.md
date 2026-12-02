@@ -246,13 +246,18 @@ When a session gets it:
   topics it sees, changed links, new notes. When nothing changed, nothing is added.
 - Archived conclusions are never sent, and notes come with the request to decide at once what becomes of
   each one (see [Working the card](#working-the-card)).
-- **Not yet told:** a session is not told when something it has already received stops holding: a
-  conclusion of a topic it sees that was archived or replaced, a debt of such a topic that was closed, or
-  one of its own topic's conclusions you archived on the page. It keeps them in mind until it starts
-  again, is resumed or compacts; then its fresh card leaves them out. Until this is fixed, tell the
-  session yourself when it matters, or close its tab and open the topic again.
+- **When something stops holding:** a session is told when a conclusion of a topic it sees, which it has
+  already received, is archived or replaced, and, when it sees everything in that topic, when one of its
+  debts is closed, dropped or deferred. It is told with your next message, or in its fresh start text when
+  it is resumed or compacted first. The line says who did it and why (for a replacement, the text of the
+  new conclusion) and asks the session to stop relying on the item and to check what in its own topic rests
+  on it. A line deleted or reworded by hand in that card is only counted.
+- **Not yet told:** changes you make on the topic's own card on the page (a conclusion you archive or
+  restore, a debt you close, defer or reopen, an item you add). Until this is fixed, tell the session
+  yourself when it matters, or close its tab and open the topic again.
 - Texts are kept under Claude Code's 10 000 character limit for hook output: long lists show their latest
-  items and point to the card file.
+  items and point to the card file; a list of what stopped holding shows its first items, and the rest
+  comes with the next message.
 
 **To link two topics**, open topic A and its card's Settings tab. Under "What this topic sees", choose
 topic B (type to filter the list), choose the mode, and press "Link": A now sees B. Each link there has a

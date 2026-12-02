@@ -395,6 +395,7 @@ cards, 32 items) found no difference; 22 of their item lines get their numbers o
   change to the card needs the same check again.
 - **Found while checking, not changed:** when reading a card takes longer than the half-second poll, the page
   asks for it again on every poll and drops the older answers, so the card never appears. Real reads are fast.
-- **Not done:** kitty; requests that survive a restart of the server; telling linked sessions that a conclusion
-  they received earlier was archived. **Not established by the spike:** the start screens of a long resumed
-  session, the plan-approval dialog, and other Claude Code versions.
+- **Not done:** kitty; requests that survive a restart of the server. Telling linked sessions that a conclusion
+  they received earlier was archived (or a debt closed) was added later: see "When something stops holding" in
+  [Links between topics](../guide/using-the-map.md#links-between-topics). **Not established by the spike:**
+  the start screens of a long resumed session, the plan-approval dialog, and other Claude Code versions.

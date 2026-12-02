@@ -194,6 +194,10 @@ def test_startup_text(inst):
     assert '%s conclude "text" --replaces 4,7 (they are archived as replaced)' % inst.executable in text
     assert 'Add --why "one line" to say why (for done: the evidence' in text
     assert 'Requests from the map start with "Konvolut request:"' in text
+    assert ('new conclusions in the topics this topic sees, what stopped holding there (archived or replaced '
+            'conclusions, closed debts), and new notes for it.') in text
+    assert ('When an item stops holding, stop relying on it; if a conclusion of this topic rests on it, check that '
+            'conclusion and archive or replace it; tell the owner when work was based on it.') in text
     assert '- Give every new note from another topic its fate as soon as you receive it.' in text
     assert 'The numbers are in square brackets in the card and in the texts Konvolut sends.' in text
     assert 'The earlier conversation of this topic is in the file %s' % os.path.join(inst.history_dir, 'garden.md') in text
@@ -444,7 +448,12 @@ def test_the_numbers_a_session_is_shown_are_in_the_card(inst):
 def test_prompt_delta_never_sends_an_archived_conclusion(inst):
     start(inst, 'kitchen')
     c1 = cards.load_card(inst, 'garden').items('conclusions')[0]
-    cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', key=c1['key'])
+    it = cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'the south side is shaded now', key=c1['key'])
+    # the session received it: it is told once that it no longer holds, with who and why, never as a conclusion
+    text = delta(inst, 'kitchen')
+    assert text == ('# Konvolut: new since the previous message\n\nNo longer holds in "Garden" (garden): stop relying '
+                    'on these, and check anything of this topic that rests on them:\n- 2026-03-01 · Beds go to the '
+                    'south side. (archived %s by owner: the south side is shaded now)\n' % it['at'])
     assert delta(inst, 'kitchen') == ''
     assert c1['key'] not in json.load(open(context.delivered_path(inst, 'kitchen')))['c']['garden']
     # a conclusion archived before the session saw it is never sent; a check that confirms one sends nothing
@@ -457,6 +466,238 @@ def test_prompt_delta_never_sends_an_archived_conclusion(inst):
     text = delta(inst, 'kitchen')
     assert 'New conclusions in "Garden" (garden):\n- 2026-03-01 · Beds go to the south side.\n' in text
     assert 'Beds go north' not in text and delta(inst, 'kitchen') == ''
+
+
+def gone_head(label, tid):
+    return ('No longer holds in "%s" (%s): stop relying on these, and check anything of this topic that rests on '
+            'them:' % (label, tid))
+
+
+def test_a_session_is_told_once_when_a_conclusion_it_received_is_archived_or_replaced(inst):
+    start(inst, 'kitchen')
+    # by the owner on the page, and by a check (kitchen sees only conclusions in attic)
+    a = cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'the south side is shaded now', num=1)
+    b = cards.set_conclusion_state(inst, 'attic', 'archived', 'check', 'the attic stays unheated', num=1)
+    text = delta(inst, 'kitchen')
+    assert ('%s\n- 2026-03-01 · Beds go to the south side. (archived %s by owner: the south side is shaded now)\n'
+            % (gone_head('Garden', 'garden'), a['at'])) in text
+    assert ('%s\n- 2026-03-03 · Insulate before winter. (archived %s by check: the attic stays unheated)\n'
+            % (gone_head('Attic', 'attic'), b['at'])) in text
+    assert 'New conclusions' not in text and delta(inst, 'kitchen') == ''
+    # replaced by a conclusion that holds: its text is quoted (a session sees another topic's conclusions without
+    # numbers), before the new conclusion itself
+    new = cards.add_conclusion(inst, 'garden', 'The soil is loam now.', replaces=[2])
+    assert delta(inst, 'kitchen') == (
+        '# Konvolut: new since the previous message\n\n%s\n- 2026-03-04 · The soil is clay: add sand. (archived %s '
+        'by session; replaced by: "The soil is loam now.")\nNew conclusions in "Garden" (garden):\n- %s · The soil '
+        'is loam now.\n' % (gone_head('Garden', 'garden'), new['date'], new['date']))
+    assert delta(inst, 'kitchen') == ''
+    # further words of the reason are kept after the quote
+    wool = cards.add_conclusion(inst, 'attic', 'Use wool insulation.')
+    cellulose = cards.add_conclusion(inst, 'attic', 'Use cellulose insulation.')
+    delta(inst, 'kitchen')
+    c = cards.set_conclusion_state(inst, 'attic', 'archived', 'check', 'replaced by [%d]: wool is hard to find'
+                                   % cellulose['num'], num=wool['num'])
+    assert delta(inst, 'kitchen') == (
+        '# Konvolut: new since the previous message\n\n%s\n- %s · Use wool insulation. (archived %s by check; '
+        'replaced by: "Use cellulose insulation.": wool is hard to find)\n' % (gone_head('Attic', 'attic'),
+                                                                             wool['date'], c['at']))
+    # the replacement no longer holds either: the reason is printed as written, and the replacement, which the
+    # session never received, is not named at all
+    dawn = cards.add_conclusion(inst, 'garden', 'Water at dawn.')
+    delta(inst, 'kitchen')
+    dusk = cards.add_conclusion(inst, 'garden', 'Water at dusk.', replaces=[dawn['num']])
+    cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'too late in the day', num=dusk['num'])
+    assert delta(inst, 'kitchen') == (
+        '# Konvolut: new since the previous message\n\n%s\n- %s · Water at dawn. (archived %s by session: replaced '
+        'by [%d])\n' % (gone_head('Garden', 'garden'), dawn['date'], dusk['date'], dusk['num']))
+    assert delta(inst, 'kitchen') == ''
+
+
+def test_a_session_is_told_once_when_a_debt_it_received_is_closed(inst):
+    nums = [cards.add_debt(inst, 'garden', text)['num'] for text in ('Water the beds', 'Fix the fence', 'Oil the gate')]
+    assert nums == [4, 5, 6]
+    start(inst, 'kitchen')                          # kitchen sees everything in garden: its open debts 1, 4, 5, 6
+    cards.set_debt_status(inst, 'garden', 1, 'done', by='session', why='bought at the market')
+    cards.set_debt_status(inst, 'garden', 4, 'dropped', by='owner', why='the rain is enough')
+    cards.set_debt_status(inst, 'garden', 5, 'deferred', '2099-06-01', by='owner', why='after the harvest')
+    cards.set_debt_status(inst, 'garden', 6, 'done')                # no tail: who and why are not known
+    assert delta(inst, 'kitchen') == ('# Konvolut: new since the previous message\n\n'
+                                      'No longer open in "Garden" (garden):\n'
+                                      '- [1] Buy seeds for carrots. (done, by session: bought at the market)\n'
+                                      '- [4] Water the beds (dropped, by owner: the rain is enough)\n'
+                                      '- [5] Fix the fence (deferred until 2099-06-01, by owner: after the harvest)\n'
+                                      '- [6] Oil the gate (done)\n')
+    assert delta(inst, 'kitchen') == ''
+    # a link changed from "everything" to "only conclusions" names no debt as closed
+    cards.add_debt(inst, 'garden', 'Paint the gate')
+    assert '- [7] Paint the gate' in delta(inst, 'kitchen')
+    cards.set_debt_status(inst, 'garden', 7, 'done', by='session', why='painted')
+    set_link(inst, 'kitchen', 'garden', 'conclusions_only')
+    text = delta(inst, 'kitchen')
+    assert '### "Garden" (garden): this topic now sees only conclusions in it' in text
+    assert 'No longer' not in text and 'Paint' not in text
+    assert delta(inst, 'kitchen') == ''
+
+
+def test_a_session_is_told_how_many_items_it_received_are_no_longer_on_the_card(inst):
+    start(inst, 'kitchen')
+    p = inst.card_path('garden')
+    text = open(p, encoding='utf-8').read()
+    for old, new in (('- 2026-03-01 · Beds go to the south side.\n', ''),
+                     ('The soil is clay: add sand.', 'The soil is clay: add a lot of sand.'),
+                     ('- [1] open · 2026-03-01 · Buy seeds for carrots.\n', '')):
+        assert old in text
+        text = text.replace(old, new)
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(text)
+    # a deleted line and a reworded one (its key changed) are counted; the reworded one also arrives as new
+    assert delta(inst, 'kitchen') == (
+        '# Konvolut: new since the previous message\n\n%s\n- (3 more that this session received are no longer on '
+        'that card: removed or reworded by hand)\nNew conclusions in "Garden" (garden):\n- 2026-03-04 · The soil is '
+        'clay: add a lot of sand.\n' % gone_head('Garden', 'garden'))
+    assert delta(inst, 'kitchen') == ''
+
+
+def test_what_stopped_holding_beyond_the_cap_follows_with_the_next_message(inst):
+    beds = ['Bed %d gets compost.' % i for i in range(10)]
+    for text in beds:
+        cards.add_conclusion(inst, 'garden', text)
+    start(inst, 'kitchen')
+    for c in cards.load_card(inst, 'garden').items('conclusions'):
+        cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'the beds moved', num=c['num'])
+    texts = [delta(inst, 'kitchen') for _ in range(3)]
+    lines = texts[0].split('\n')
+    i = lines.index(gone_head('Garden', 'garden'))
+    assert [line for line in lines if '(archived ' in line] == lines[i + 1:i + 9]
+    assert lines[i + 9] == '- (4 more will follow with the next message)'
+    assert 'Beds go to the south side.' in texts[0] and 'Bed 9 gets compost.' in texts[1]
+    assert texts[1].count('(archived ') == 4 and 'will follow' not in texts[1] and texts[2] == ''
+    # nothing is lost and nothing is told twice; none of them is sent as a conclusion
+    both = texts[0] + texts[1]
+    for text in ['Beds go to the south side.', 'The soil is clay: add sand.'] + beds:
+        assert both.count(text) == 1, text
+    assert 'New conclusions' not in both
+
+
+def seen_rooms(inst, n=60):
+    """n invented topics that kitchen sees only the conclusions of, each with one conclusion; their ids."""
+    rooms = ['room%02d' % i for i in range(n)]
+
+    def fn(st):
+        for i, rid in enumerate(rooms):
+            st['topics'].append({'id': rid, 'label': 'Room %02d' % i, 'name': 'Room %02d' % i, 'family': 'indoor',
+                                 'x': 100, 'y': 100})
+            st['links'].append({'from': 'kitchen', 'to': rid, 'mode': 'conclusions_only'})
+    MapState(inst).update(fn)
+    for i, rid in enumerate(rooms):     # written directly: making a card that is not there yet waits a second
+        with open(inst.card_path(rid), 'w', encoding='utf-8') as f:
+            f.write('# Room %02d\n\n## Conclusions\n- [1] 2026-03-06 · Room %02d keeps the winter clothes, '
+                    'sorted by size and season.\n' % (i, i))
+    return rooms
+
+
+def drain(inst, tid):
+    """The texts before the next messages, until one is empty."""
+    out = [delta(inst, tid) for _ in range(8)]
+    assert all(len(t) <= context.LIMIT for t in out) and out[-1] == ''
+    return [t for t in out if t]
+
+
+def whole_lines(text):
+    """The lines of a hook text that are whole: a text cut to fit ends in a part of a line and the note."""
+    lines = text.split('\n')[:-1]
+    return lines[:-2] if lines and lines[-1].endswith('(cut to fit; the full text is in the card files)') else lines
+
+
+def test_what_stopped_holding_where_the_size_cut_ended_the_text_arrives_later(inst):
+    beds = ['Bed %d gets compost.' % i for i in range(6)]
+    for text in beds:
+        cards.add_conclusion(inst, 'garden', text)
+    rooms = seen_rooms(inst)
+    start(inst, 'kitchen')
+    drain(inst, 'kitchen')                          # what the cut left out of the start text
+    for tid in ['garden'] + rooms:
+        for c in cards.active_conclusions(cards.load_card(inst, tid)):
+            cards.set_conclusion_state(inst, tid, 'archived', 'owner', 'moved to the cellar', num=c['num'])
+    texts = drain(inst, 'kitchen')
+    assert 'cut to fit' in texts[0] and not all('Room %02d keeps' % i in texts[0] for i in range(60))
+    got = '\n'.join(line for t in texts for line in whole_lines(t))
+    for text in ['Beds go to the south side.', 'The soil is clay: add sand.'] + beds + \
+            ['Room %02d keeps' % i for i in range(60)]:
+        assert got.count(text) == 1, text
+
+
+def test_what_stopped_holding_where_the_size_cut_ended_a_session_start_arrives_later(inst):
+    rooms = seen_rooms(inst)
+    start(inst, 'kitchen')
+    drain(inst, 'kitchen')
+    for rid in rooms:
+        cards.set_conclusion_state(inst, rid, 'archived', 'owner', 'the clothes moved to the cellar, where it is dry '
+                                   'and there is room for all of them', num=1)
+    first = start(inst, 'kitchen')                  # resumed: the list of what stopped holding is cut too
+    assert 'cut to fit' in first and '## No longer holds since' in first
+    assert not all('Room %02d keeps' % i in first for i in range(60))
+    got = '\n'.join(line for t in [first] + drain(inst, 'kitchen') for line in whole_lines(t))
+    for i in range(60):
+        assert got.count('Room %02d keeps' % i) == 1, i
+
+
+def test_a_withdrawal_printed_before_the_size_cut_is_told_once(inst, monkeypatch):
+    """The cut ends the text inside a topic's section after its withdrawal line: the section's new items
+    arrive later, the withdrawal is not named again, and a restore that follows is news."""
+    start(inst, 'kitchen')
+    for num, text in ((1, '2026-03-01 · Beds go to the south side.'), (2, '2026-03-04 · The soil is clay: add sand.')):
+        cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'shaded', num=num)
+        beds = [cards.add_conclusion(inst, 'garden', 'Bed %d of %d gets a full barrow of compost every spring.'
+                                     % (i, num))['text'] for i in range(4)]
+        with monkeypatch.context() as m:
+            m.setattr(context, 'LIMIT', 400)
+            cut = delta(inst, 'kitchen')
+        assert 'cut to fit' in cut and beds[-1] not in cut
+        assert [line for line in whole_lines(cut) if '(archived ' in line] == [
+            '- %s (archived %s by owner: shaded)' % (text, cards.load_card(
+                inst, 'garden').numbered('conclusions', num)['at'])]
+        if num == 2:
+            cards.set_conclusion_state(inst, 'garden', 'active', num=2)     # restored before the next message
+        later = delta(inst, 'kitchen')
+        assert '(archived ' not in later and all(b in later for b in beds)
+        assert (text in later) == (num == 2) and delta(inst, 'kitchen') == ''
+
+
+def test_a_resumed_session_is_told_what_stopped_holding_since_it_was_last_told(inst):
+    head = '## No longer holds since this session was last told (it may still be in your memory or in a summary)'
+    assert head not in start(inst, 'kitchen')       # a first start: no record yet, nothing to name
+    a = cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'the south side is shaded now', num=1)
+    cards.set_debt_status(inst, 'garden', 1, 'done', by='session', why='bought at the market')
+    lines = start(inst, 'kitchen').split('\n')      # resumed, or compacted
+    i = lines.index(head)
+    assert lines[i - 2].startswith("Read this topic's own conversation") and lines[i - 1] == ''
+    assert lines[i + 1:i + 5] == [
+        'In "Garden" (garden):',
+        '- 2026-03-01 · Beds go to the south side. (archived %s by owner: the south side is shaded now)' % a['at'],
+        '- no longer open: [1] Buy seeds for carrots. (done, by session: bought at the market)', '']
+    assert lines[i + 5].startswith('## Conclusions of this topic')
+    assert delta(inst, 'kitchen') == '' and head not in start(inst, 'kitchen')     # told once
+    # more than the cap: the rest follows with the next message
+    beams = ['Beam %d is sound.' % i for i in range(10)]
+    for text in beams:
+        cards.add_conclusion(inst, 'attic', text)
+    delta(inst, 'kitchen')
+    for c in cards.active_conclusions(cards.load_card(inst, 'attic')):
+        cards.set_conclusion_state(inst, 'attic', 'archived', 'check', 'rot found', num=c['num'])
+    text = start(inst, 'kitchen')
+    assert text.count('(archived ') == 8 and '- (3 more will follow with the next message)\n\n## Conclusions' in text
+    rest = delta(inst, 'kitchen')
+    assert gone_head('Attic', 'attic') in rest and rest.count('(archived ') == 3
+    assert all((text + rest).count(b) == 1 for b in beams) and delta(inst, 'kitchen') == ''
+    # a session of an older version that is resumed: the update lines come first
+    cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'clay after all', num=2)
+    old_record(inst, 'kitchen')
+    text = start(inst, 'kitchen')
+    update = '\n'.join(context.update_lines(inst, 'kitchen'))
+    assert text.index(update) < text.index(head) < text.index('## Conclusions of this topic')
+    assert 'The soil is clay: add sand. (archived ' in text
 
 
 def test_prompt_delta_lists_only_undecided_notes(inst):
