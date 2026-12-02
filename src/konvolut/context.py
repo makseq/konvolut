@@ -112,7 +112,14 @@ def _fit(build):
         if len(text) <= LIMIT:
             return text, len(lines)
     head = text[:LIMIT - 120].rstrip()
-    return head + '\n' + ELLIPSIS + ' (cut to fit; the full text is in the card files)\n', head.count('\n')
+    # line i is whole when its end (without its newline) is in head: the last one may end exactly at the cut
+    kept, end = 0, -1
+    for line in lines:
+        end += len(line) + 1
+        if end > len(head):
+            break
+        kept += 1
+    return head + '\n' + ELLIPSIS + ' (cut to fit; the full text is in the card files)\n', kept
 
 
 # ---------- what stopped holding in the topics a session sees ----------
@@ -123,8 +130,9 @@ FOLLOW = '- (%d more will follow with the next message)'
 
 def _gone(prev, now, to, card):
     """What the session was told of linked topic `to` (prev: its delivery record) that no longer holds there
-    (now: what holds): (archived conclusions, closed debts, keys no longer on the card); an item as (ref,
-    item), a ref being (record list 'c' or 'd', topic id, key). Asked whatever the link was before, since a
+    (now: what holds): (archived conclusions, closed debts, keys no longer on the card); an item as (refs,
+    item), a ref being (record list 'c' or 'd', topic id, key): the item's own, then that of the conclusion
+    that holds and replaced it, since its line quotes it. Asked whatever the link was before, since a
     session start whose size cut left the topic's section out keeps there only the keys it could not tell;
     a link that no longer sees everything names no debt."""
     concl, debts, missing = [], [], []
@@ -136,14 +144,24 @@ def _gone(prev, now, to, card):
             it = card.find(key) if card else None
             if it is None:
                 missing.append((k, to, key))
+            elif k == 'd':
+                debts.append(([(k, to, key)], it))
             else:
-                (concl if k == 'c' else debts).append(((k, to, key), it))
+                new = _replacement(card, it)
+                concl.append(([(k, to, key)] + ([('c', to, new['key'])] if new else []), it))
     return concl, debts, missing
 
 
 def _refs(g):
-    """The refs of everything _gone returned."""
-    return [t for t, _ in g[0]] + [t for t, _ in g[1]] + g[2]
+    """The refs of everything _gone returned that stopped holding."""
+    return [ts[0] for ts, _ in g[0]] + [ts[0] for ts, _ in g[1]] + g[2]
+
+
+def _replacement(card, it):
+    """The conclusion that holds and replaced archived conclusion `it` on its card, or None."""
+    m = REPLACED.match(it['why'])
+    new = card.numbered('conclusions', int(m[1])) if m else None
+    return new if new is not None and new['state'] == 'active' else None
 
 
 def _gone_concl(card):
@@ -151,9 +169,8 @@ def _gone_concl(card):
     that holds replaced it, its text, since a session is shown another topic's conclusions without numbers."""
     def fmt(it, n):
         how = 'archived' + (' ' + it['at'] if it['at'] else '') + (' by ' + it['by'] if it['by'] else '')
-        m = REPLACED.match(it['why'])
-        new = card.numbered('conclusions', int(m[1])) if m else None
-        if new is not None and new['state'] == 'active':
+        m, new = REPLACED.match(it['why']), _replacement(card, it)
+        if new is not None:
             how += '; replaced by: "%s"%s' % (_cut(new['text'], n), _cut(it['why'][m.end():], n))
         elif it['why']:
             how += ': ' + _cut(it['why'], n)
@@ -170,20 +187,21 @@ def _gone_debt(it, n):
 
 
 def _gone_list(L, told, items, fmt, cap):
-    """The first cap[0] items, each cut to cap[1], with the ref each line tells in told; returns how many the cap
+    """The first cap[0] items, each cut to cap[1], with the refs each line tells in told; returns how many the cap
     left out. Those stay in the delivery record and follow with the next message: never a pointer to the card
     file, which would not tell the session that they stopped holding."""
-    for t, it in items[:cap[0]]:
+    for ts, it in items[:cap[0]]:
         L.append(fmt(it, cap[1]))
-        told.append((len(L), [t]))
+        told.append((len(L), ts))
     return max(0, len(items) - cap[0])
 
 
-def _missing(L, told, missing):
-    """One line for the refs of keys no longer on the card: it tells all of them."""
+def _missing(L, told, missing, more):
+    """One line for the refs of keys no longer on the card: it tells all of them. more: lines above it in the
+    topic's list name others."""
     if missing:
-        L.append('- (%d more that this session received are no longer on that card: removed or reworded by hand)'
-                 % len(missing))
+        L.append('- (%d%s received earlier %s no longer on that card: removed or reworded by hand)'
+                 % (len(missing), ' more' if more else '', 'is' if len(missing) == 1 else 'are'))
         told.append((len(L), missing))
 
 
@@ -191,7 +209,9 @@ def _untold(now, told, kept, gone):
     """The delivery record `now` with each key of what stopped holding (gone: its refs) told exactly when its
     line is whole in the text: one left out (by a cap or by the final cut) is put back, so it is gone again
     next time and named then; one printed is taken out, also of a topic that _pending put back as it was
-    because the cut split its section, so it is not named twice and a restore that follows is news.
+    because the cut split its section, so it is not named twice and a restore that follows is news. A
+    conclusion that holds and is quoted as the replacement in a printed line is put in: the session was told
+    of it, so it is named when it stops holding and not sent again as new.
     told: [(end line, [ref])] of the last build, kept: the number of whole lines in the text."""
     shown = {t for end, ts in told if end <= kept for t in ts}
     for k, to, key in gone:
@@ -201,6 +221,9 @@ def _untold(now, told, kept, gone):
                 now[k][to] = [x for x in keys if x != key]
         elif key not in keys:
             now[k][to] = keys + [key]
+    for k, to, key in shown.difference(gone):
+        if key not in now[k].get(to, []):
+            now[k][to] = now[k].get(to, []) + [key]
     return now
 
 
@@ -293,15 +316,15 @@ def session_start_text(inst, tid):
         if update:
             L += [''] + update_lines(inst, tid)
         if gone:
-            L += ['', '## No longer holds since this session was last told (it may still be in your memory or in a '
-                  'summary)']
+            L += ['', '## No longer holds since this session was last told: stop relying on these (they may still be '
+                  'in your memory or in a summary), and check anything of this topic that rests on them']
         for to, (gc, gd, gm) in gone:
             L.append('In "%s" (%s):' % (_label(by_id, to), to))
             left = _gone_list(L, told, gc, _gone_concl(lcards[to]), cap['gone'])
             left += _gone_list(L, told, gd, lambda it, n: '- no longer open: ' + _gone_debt(it, n)[2:], cap['gone'])
             if left:
                 L.append(FOLLOW % left)
-            _missing(L, told, gm)
+            _missing(L, told, gm, gc or gd)
         L += ['', '## Conclusions of this topic (the number in brackets is for %s archive N --why "..."; a new '
               'conclusion that replaces some names them: %s conclude "text" --replaces N,M)' % (T, T)]
         L += _list(concl, _own_concl, path, cap['own']) if concl else ['- (none yet)']
@@ -346,8 +369,10 @@ def session_start_text(inst, tid):
         L.append('; '.join('%s: %s' % (o['id'], o['label']) for o in st['topics']))
         return L
     text, kept = _fit(build)
-    # a topic whose section the cut left out is dropped from the record, but keeps the keys it was not told
-    record = _pending(record, {}, sections, kept, notes)
+    # a topic whose section the cut left out goes back to how the previous record had it, so what the session
+    # was told of it before stays known (on a first start it is dropped and arrives as newly seen); it keeps
+    # the keys it was not told
+    record = _pending(record, prev or {}, sections, kept, notes)
     return text, _untold(record, told, kept, [t for _, g in gone for t in _refs(g)])
 
 
@@ -468,7 +493,7 @@ def prompt_delta_text(inst, tid):
                 left = _gone_list(L, told, gc, _gone_concl(lcards.get(to)), cap['gone'])
                 if left:
                     L.append(FOLLOW % left)
-                _missing(L, told, gm)
+                _missing(L, told, gm, gc)
             if gd:
                 L.append('No longer open in "%s" (%s):' % (o['label'], to))
                 left = _gone_list(L, told, gd, _gone_debt, cap['gone'])

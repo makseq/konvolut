@@ -5,6 +5,8 @@ import subprocess
 import sys
 import time
 
+import pytest
+
 from konvolut import cards, claude, context
 from konvolut.state import MapState
 
@@ -176,7 +178,9 @@ def test_what_the_size_cut_leaves_out_arrives_later(inst):
     assert 'cut to fit' in texts[0] and 'Water the herbs' not in texts[0]
     got = '\n'.join(texts)
     assert 'Water the herbs' in got and all('(%s)' % r in got for r in rooms)
-    # the text at the start of a session
+    # the text at the start of a new session (no delivery record yet: a resumed one keeps what it was told
+    # before, see test_a_resumed_session_keeps_what_it_was_told_of_a_topic_its_start_text_left_out)
+    os.remove(context.delivered_path(inst, 'kitchen'))
     first = start(inst, 'kitchen')
     assert 'cut to fit' in first and not all('(%s)' % r in first for r in rooms)
     got = first + '\n'.join(deltas())
@@ -553,9 +557,23 @@ def test_a_session_is_told_how_many_items_it_received_are_no_longer_on_the_card(
         f.write(text)
     # a deleted line and a reworded one (its key changed) are counted; the reworded one also arrives as new
     assert delta(inst, 'kitchen') == (
-        '# Konvolut: new since the previous message\n\n%s\n- (3 more that this session received are no longer on '
-        'that card: removed or reworded by hand)\nNew conclusions in "Garden" (garden):\n- 2026-03-04 · The soil is '
-        'clay: add a lot of sand.\n' % gone_head('Garden', 'garden'))
+        '# Konvolut: new since the previous message\n\n%s\n- (3 received earlier are no longer on that card: '
+        'removed or reworded by hand)\nNew conclusions in "Garden" (garden):\n- 2026-03-04 · The soil is clay: add a '
+        'lot of sand.\n' % gone_head('Garden', 'garden'))
+    assert delta(inst, 'kitchen') == ''
+    # one, after lines that name others
+    wool = cards.add_conclusion(inst, 'attic', 'Use wool insulation.')
+    delta(inst, 'kitchen')
+    a = cards.set_conclusion_state(inst, 'attic', 'archived', 'owner', 'too dear', num=1)
+    p = inst.card_path('attic')
+    text = open(p, encoding='utf-8').read()
+    assert text.count(wool['text']) == 1
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(text.replace(wool['text'], 'Use sheep wool insulation.'))
+    assert delta(inst, 'kitchen').startswith(
+        '# Konvolut: new since the previous message\n\n%s\n- 2026-03-03 · Insulate before winter. (archived %s by '
+        'owner: too dear)\n- (1 more received earlier is no longer on that card: removed or reworded by hand)\n'
+        % (gone_head('Attic', 'attic'), a['at']))
     assert delta(inst, 'kitchen') == ''
 
 
@@ -604,13 +622,32 @@ def drain(inst, tid):
     return [t for t in out if t]
 
 
-def whole_lines(text):
-    """The lines of a hook text that are whole: a text cut to fit ends in a part of a line and the note."""
+@pytest.fixture
+def built(monkeypatch):
+    """The lines of the last build of each hook text, by the text, for whole_lines."""
+    out, fit = {}, context._fit
+
+    def spy(build):
+        last = []
+        text, kept = fit(lambda cap: last.append(build(cap)) or last[-1])
+        out[text] = last[-1]
+        return text, kept
+    monkeypatch.setattr(context, '_fit', spy)
+    return out
+
+
+def whole_lines(text, built):
+    """The lines of a hook text that are whole. A text cut to fit ends in its last line before the cut and the
+    note: that line is whole when it is the whole line of the build (built: the lines of each text's last build),
+    also when the cut falls exactly at its end."""
     lines = text.split('\n')[:-1]
-    return lines[:-2] if lines and lines[-1].endswith('(cut to fit; the full text is in the card files)') else lines
+    if not lines or not lines[-1].endswith('(cut to fit; the full text is in the card files)'):
+        return lines
+    head = lines[:-1]
+    return head if head[-1] == built[text][len(head) - 1] else head[:-1]
 
 
-def test_what_stopped_holding_where_the_size_cut_ended_the_text_arrives_later(inst):
+def test_what_stopped_holding_where_the_size_cut_ended_the_text_arrives_later(inst, built):
     beds = ['Bed %d gets compost.' % i for i in range(6)]
     for text in beds:
         cards.add_conclusion(inst, 'garden', text)
@@ -622,13 +659,13 @@ def test_what_stopped_holding_where_the_size_cut_ended_the_text_arrives_later(in
             cards.set_conclusion_state(inst, tid, 'archived', 'owner', 'moved to the cellar', num=c['num'])
     texts = drain(inst, 'kitchen')
     assert 'cut to fit' in texts[0] and not all('Room %02d keeps' % i in texts[0] for i in range(60))
-    got = '\n'.join(line for t in texts for line in whole_lines(t))
+    got = '\n'.join(line for t in texts for line in whole_lines(t, built))
     for text in ['Beds go to the south side.', 'The soil is clay: add sand.'] + beds + \
             ['Room %02d keeps' % i for i in range(60)]:
         assert got.count(text) == 1, text
 
 
-def test_what_stopped_holding_where_the_size_cut_ended_a_session_start_arrives_later(inst):
+def test_what_stopped_holding_where_the_size_cut_ended_a_session_start_arrives_later(inst, built):
     rooms = seen_rooms(inst)
     start(inst, 'kitchen')
     drain(inst, 'kitchen')
@@ -638,12 +675,12 @@ def test_what_stopped_holding_where_the_size_cut_ended_a_session_start_arrives_l
     first = start(inst, 'kitchen')                  # resumed: the list of what stopped holding is cut too
     assert 'cut to fit' in first and '## No longer holds since' in first
     assert not all('Room %02d keeps' % i in first for i in range(60))
-    got = '\n'.join(line for t in [first] + drain(inst, 'kitchen') for line in whole_lines(t))
+    got = '\n'.join(line for t in [first] + drain(inst, 'kitchen') for line in whole_lines(t, built))
     for i in range(60):
         assert got.count('Room %02d keeps' % i) == 1, i
 
 
-def test_a_withdrawal_printed_before_the_size_cut_is_told_once(inst, monkeypatch):
+def test_a_withdrawal_printed_before_the_size_cut_is_told_once(inst, monkeypatch, built):
     """The cut ends the text inside a topic's section after its withdrawal line: the section's new items
     arrive later, the withdrawal is not named again, and a restore that follows is news."""
     start(inst, 'kitchen')
@@ -655,7 +692,7 @@ def test_a_withdrawal_printed_before_the_size_cut_is_told_once(inst, monkeypatch
             m.setattr(context, 'LIMIT', 400)
             cut = delta(inst, 'kitchen')
         assert 'cut to fit' in cut and beds[-1] not in cut
-        assert [line for line in whole_lines(cut) if '(archived ' in line] == [
+        assert [line for line in whole_lines(cut, built) if '(archived ' in line] == [
             '- %s (archived %s by owner: shaded)' % (text, cards.load_card(
                 inst, 'garden').numbered('conclusions', num)['at'])]
         if num == 2:
@@ -665,8 +702,84 @@ def test_a_withdrawal_printed_before_the_size_cut_is_told_once(inst, monkeypatch
         assert (text in later) == (num == 2) and delta(inst, 'kitchen') == ''
 
 
+def test_a_withdrawal_line_that_ends_where_the_size_cut_falls_is_whole(inst, monkeypatch, built):
+    """The cut falls exactly at the end of a withdrawal line: the line is whole, so it is told once and a restore
+    before the next message is news. One character earlier it is not whole, and it comes again, whole, with the
+    next message. The limit is measured on the text before the cut."""
+    start(inst, 'kitchen')
+    for num, text, at_end in ((1, '2026-03-01 · Beds go to the south side.', True),
+                              (2, '2026-03-04 · The soil is clay: add sand.', False)):
+        a = cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'shaded', num=num)
+        beds = [cards.add_conclusion(inst, 'garden', 'Bed %d of %d gets a full barrow of compost every spring.'
+                                     % (i, num))['text'] for i in range(4)]
+        line = '- %s (archived %s by owner: shaded)' % (text, a['at'])
+        full = context.prompt_delta_text(inst, 'kitchen')[0]       # not delivered: only measured
+        end = full.index(line + '\n') + len(line) - (0 if at_end else 1)
+        with monkeypatch.context() as m:
+            m.setattr(context, 'LIMIT', end + 120)                  # the cut falls at LIMIT - 120
+            cut = delta(inst, 'kitchen')
+        assert 'cut to fit' in cut and cut.split('\n')[-3] == full[:end].split('\n')[-1]
+        assert (line in whole_lines(cut, built)) == at_end
+        if at_end:
+            cards.set_conclusion_state(inst, 'garden', 'active', num=num)       # restored before the next message
+        later = delta(inst, 'kitchen')
+        assert all(b in later for b in beds) and delta(inst, 'kitchen') == ''
+        if at_end:
+            assert '(archived ' not in later and 'New conclusions in "Garden" (garden):\n- %s\n' % text in later
+        else:
+            assert later.count(line + '\n') == 1
+
+
+def test_a_replacement_quoted_in_a_printed_withdrawal_line_is_told(inst, monkeypatch):
+    """The cut ends the text inside the heading of the new conclusions, after a whole withdrawal line that quotes
+    the replacement: the session was shown the replacement, so it is not sent again as new, and it is told when
+    the replacement stops holding in turn."""
+    start(inst, 'kitchen')
+    old = 2
+    for n, text in enumerate(('The soil is loam now.', 'The soil is sandy loam now.')):
+        beds = [cards.add_conclusion(inst, 'garden', 'Bed %d of %d gets a full barrow of compost every spring.'
+                                     % (i, n))['text'] for i in range(4)]
+        new = cards.add_conclusion(inst, 'garden', text, replaces=[old])
+        full = context.prompt_delta_text(inst, 'kitchen')[0]       # not delivered: only measured
+        heading = full.index('New conclusions in "Garden" (garden):')
+        with monkeypatch.context() as m:
+            m.setattr(context, 'LIMIT', heading + len('New conc') + 120)
+            cut = delta(inst, 'kitchen')
+        lines = cut.split('\n')
+        assert lines[-3] == 'New conc' and lines[-4].endswith('; replaced by: "%s")' % text)
+        if n == 1:
+            a = cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'too dry', num=new['num'])
+        later = delta(inst, 'kitchen')
+        assert all(b in later for b in beds) and delta(inst, 'kitchen') == ''
+        if n == 0:          # not sent again as a new conclusion
+            assert text not in later
+        else:               # named when it stops holding
+            assert ('%s\n- %s · %s (archived %s by owner: too dry)\n' % (gone_head('Garden', 'garden'), new['date'],
+                                                                        text, a['at'])) in later
+        old = new['num']
+
+
+def test_a_resumed_session_keeps_what_it_was_told_of_a_topic_its_start_text_left_out(inst):
+    """The size cut ends a resumed (or compacted) session's start text before a topic's section: the topic stays
+    as the session was told it before, so a conclusion it received that is archived afterwards is named, and
+    what is new there since the previous delivery arrives with the next message."""
+    seen_rooms(inst)
+    start(inst, 'kitchen')
+    drain(inst, 'kitchen')                          # every room's conclusion is delivered
+    new = cards.add_conclusion(inst, 'room59', 'Room 59 gets a dehumidifier.')
+    first = start(inst, 'kitchen')
+    assert 'cut to fit' in first and '"Room 59" (room59)' not in first
+    a = cards.set_conclusion_state(inst, 'room59', 'archived', 'owner', 'the clothes moved to the cellar', num=1)
+    assert delta(inst, 'kitchen') == (
+        '# Konvolut: new since the previous message\n\n%s\n- 2026-03-06 · Room 59 keeps the winter clothes, sorted '
+        'by size and season. (archived %s by owner: the clothes moved to the cellar)\nNew conclusions in "Room 59" '
+        '(room59):\n- %s · Room 59 gets a dehumidifier.\n' % (gone_head('Room 59', 'room59'), a['at'], new['date']))
+    assert delta(inst, 'kitchen') == ''
+
+
 def test_a_resumed_session_is_told_what_stopped_holding_since_it_was_last_told(inst):
-    head = '## No longer holds since this session was last told (it may still be in your memory or in a summary)'
+    head = ('## No longer holds since this session was last told: stop relying on these (they may still be in your '
+            'memory or in a summary), and check anything of this topic that rests on them')
     assert head not in start(inst, 'kitchen')       # a first start: no record yet, nothing to name
     a = cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'the south side is shaded now', num=1)
     cards.set_debt_status(inst, 'garden', 1, 'done', by='session', why='bought at the market')
