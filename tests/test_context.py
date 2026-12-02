@@ -1170,6 +1170,68 @@ def test_a_resumed_session_whose_notes_the_cut_left_out_keeps_those_it_had(inst,
     assert delta(inst, 'garden') == ''
 
 
+@pytest.mark.parametrize('at_start', [False, True])
+def test_a_new_note_printed_before_the_size_cut_stays_known(inst, monkeypatch, built, at_start):
+    """The size cut ends a text inside its new notes, before a message or in the start text of a session that was away
+    when they arrived: a note whose line was printed is known, so it is not sent again and the owner's decision on it
+    is named; the others arrive as new with the next message."""
+    make, tell = (context.session_start_text, start) if at_start else (context.prompt_delta_text, delta)
+    start(inst, 'garden')
+    for word, decided in (('basil', True), ('mint', False)):
+        notes = [cards.add_note(inst, 'garden', 'kitchen', 'Kitchen', 'Herb %s %d wants a sunny bed out of the wind, '
+                                'near the kitchen door.' % (word, i)) for i in range(3)]
+        with monkeypatch.context() as m:
+            m.setattr(context, 'LIMIT', 300)        # measured on the last build, with the tightest caps; not delivered
+            last = '\n'.join(built[make(inst, 'garden')[0]])
+            m.setattr(context, 'LIMIT', last.index(notes[0]['text']) + len(notes[0]['text']) + 120)
+            cut = tell(inst, 'garden')
+        assert 'cut to fit' in cut and notes[0]['text'] in cut and notes[1]['text'] not in cut
+        if decided:
+            cards.set_note_fate(inst, 'garden', 'obsolete', 'owner', 'the herbs went to the attic', key=notes[0]['key'])
+        text = delta(inst, 'garden')
+        assert ('\n%s\n- note [%d] from "Kitchen" was decided: obsolete, by owner: the herbs went to the attic\n'
+                % (OWN_HEAD, notes[0]['num']) in text) == decided == (OWN_HEAD in text)
+        assert notes[0]['text'] not in text and 'New notes for this topic' in text
+        assert all(n['text'] in text for n in notes[1:])
+        assert delta(inst, 'garden') == ''
+
+
+def test_a_debt_with_two_entries_in_the_record_is_named_once_when_it_closes(inst):
+    """A reworded debt whose notice the cap held back at a resume has its old entry in the record beside the present
+    one, which the fresh list showed. The owner closes it: one line names it, once."""
+    for i in range(10):
+        cards.add_debt(inst, 'garden', 'Weed bed %02d.' % i)
+    start(inst, 'garden')
+    for d in cards.open_debts(cards.load_card(inst, 'garden')):
+        reword(inst, 'garden', ' %s\n' % d['text'], ' %s Again.\n' % d['text'])
+    first = start(inst, 'garden')
+    assert '\n- (1 more will follow with the next message)\n' in first
+    shown = {int(n) for n in re.findall(r'^- debt \[(\d+)\] was reworded', first, re.M)}
+    held = [d for d in cards.open_debts(cards.load_card(inst, 'garden')) if d['num'] not in shown]
+    assert len(shown) == 10 and len(held) == 1
+    held = held[0]
+    rec = json.load(open(context.delivered_path(inst, 'garden')))['o']['d']
+    assert len([e for e in rec if context._dkey(e) == held['key']]) == 2
+    cards.set_debt_status(inst, 'garden', held['num'], 'done', by='owner', why='weeded')
+    assert delta(inst, 'garden') == own_changes('- debt [%d] is done, by owner: weeded: %s' % (held['num'],
+                                                                                               held['text']))
+    assert delta(inst, 'garden') == ''
+
+
+def test_a_seen_debt_with_two_entries_in_the_record_is_named_once_when_it_closes(inst):
+    """A record can hold two entries of one debt of a topic the session sees (an earlier version listed a reworded debt
+    as new as well, so one whose notice the cap held back kept both): its closure is one line."""
+    start(inst, 'kitchen')                          # it sees everything in garden
+    rec = json.load(open(context.delivered_path(inst, 'kitchen')))
+    entry = context.debt_entry(cards.load_card(inst, 'garden').debt(1))
+    rec['d']['garden'] = [context._dkey(entry) + '~0000', entry]
+    context.save_delivered(inst, 'kitchen', rec)
+    cards.set_debt_status(inst, 'garden', 1, 'done', by='owner', why='bought')
+    assert delta(inst, 'kitchen') == ('# Konvolut: new since the previous message\n\nNo longer open in "Garden" '
+                                      '(garden):\n- [1] Buy seeds for carrots. (done, by owner: bought)\n')
+    assert delta(inst, 'kitchen') == ''
+
+
 def test_a_hook_that_cannot_get_the_record_lock_says_nothing_and_changes_nothing(home, inst):
     assert hook(home, 'hook-start', 'kitchen')[0] == 0
     cards.add_conclusion(inst, 'garden', 'Plant beans')
