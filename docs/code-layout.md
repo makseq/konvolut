@@ -80,7 +80,8 @@ What a map folder holds at run time is described in
 python3 -m pytest
 ```
 
-- The whole suite takes a few seconds and needs no Claude, kitty, ttyd, browser or network.
+- The whole suite needs no Claude, kitty, ttyd, browser or network. It takes about a minute and a quarter,
+  most of it in the tests of the terminal in the map window, which drive a real tmux.
 - The tests that need tmux skip themselves without it.
 - Without node, these tests skip themselves too: the tests of the link routing, of the card texts' paths,
   of the card items' order, of the card's who-and-why words, of the settings panel's logic and of the terminal page's script (their
