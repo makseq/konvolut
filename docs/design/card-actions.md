@@ -145,10 +145,11 @@ items).
    wrapping of a narrow pane does not matter; a box too short for it shows its end under a rule that says how
    much is above) or exactly Claude Code's placeholder for a long paste; anything else means the owner typed in
    that moment: fail, nothing pressed.
-5. Press Enter; look again after a second; while the box still holds the request, press Enter once more, at
-   most twice in all. The request is sent once a look shows the box no longer holds it. If that look shows the
-   request still in the box together with other text (the Enter was lost and the owner typed after it), the
-   request fails and nothing more is pressed.
+5. Press Enter; look again after a second. While the box shows exactly what it showed right after the paste
+   (the same text, the same visible end, or the same placeholder), press Enter once more, at most twice in all.
+   If it shows the request changed or among other text (its placeholder, or its first or last 40 characters,
+   next to other text: the Enter was lost and the owner typed after it), the request fails and nothing more is
+   pressed. Anything else (an empty box, other text, the placeholder of another paste) means it was sent.
 
 Any tmux command that fails fails the request. Escape, Ctrl+C and Ctrl+S are never sent: they interrupt the
 turn, clear the box or swap the owner's draft. The input box is found by its drawing: the lowest row that

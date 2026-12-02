@@ -251,15 +251,27 @@ def test_enter_is_pressed_only_on_a_box_that_holds_the_request(monkeypatch):
     t = Scripted(empty, empty, holds)
     assert t.send_request('garden', REQUEST) == ('failed', terminal.STAYED) and t.calls.count('Enter') == 2
     assert t.calls[-3:] == ['capture-pane', 'Enter', 'capture-pane']
-    # the first Enter was lost and the owner typed after it: the request is still there, with his text; no more Enter
-    for after in (screen(REQUEST + ' and my words'), screen('[Pasted text #1 +3 lines] and my words'),
-                  scrolled(REQUEST[40:70], REQUEST[70:] + ' and my words')):
-        shown = screen('[Pasted text #1 +3 lines]') if 'Pasted' in after else holds
+    # after an Enter only what the box showed right after the paste gets a second one: the same visible end of a
+    # box too short for it, the same placeholder
+    end = scrolled(REQUEST[40:70], REQUEST[70:])
+    pasted = screen('[Pasted text #1]')
+    for shown in (end, pasted):
+        t = Scripted(empty, empty, shown, shown, empty)
+        assert t.send_request('garden', REQUEST) == ('sent', '') and t.calls.count('Enter') == 2, shown
+    # the first Enter was lost and the owner typed after it, or changed the request's end: it is still there; no more
+    # Enter
+    for shown, after in ((holds, screen(REQUEST + ' and my words')),
+                         (holds, scrolled(REQUEST[40:70], REQUEST[70:] + ' and my words')),
+                         (holds, screen(REQUEST[:-12] + ' tomorrow.')),
+                         (pasted, screen('[Pasted text #1] and more'))):
         t = Scripted(empty, empty, shown, after)
         assert t.send_request('garden', REQUEST) == ('failed', terminal.STAYED_WITH_TYPED), after
         assert t.calls.count('Enter') == 1 and t.calls[-2:] == ['Enter', 'capture-pane'], after
-    # the request went and the owner typed something new: sent
-    assert Scripted(empty, empty, holds, screen('my next words')).send_request('garden', REQUEST) == ('sent', '')
+    # the request went and the owner typed or pasted something new: sent, and his paste gets no Enter
+    for shown, after in ((holds, screen('my next words')), (holds, screen('[Pasted text #2 +8 lines]')),
+                         (pasted, screen('[Pasted text #2 +8 lines]'))):
+        t = Scripted(empty, empty, shown, after)
+        assert t.send_request('garden', REQUEST) == ('sent', '') and t.calls.count('Enter') == 1, after
     # held: no box, the owner's draft (also one that appears on the second look); nothing typed, and the owner's
     # scrolling (copy mode) is left alone
     for captures, why in (((screen(),), 'no_box'), ((screen('my draft'),), 'draft'), ((empty, screen()), 'no_box'),
