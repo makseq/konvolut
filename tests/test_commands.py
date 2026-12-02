@@ -1,11 +1,15 @@
+import json
+import os
 import re
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
-from konvolut import cards
-from konvolut.commands import run_command
+from konvolut import cards, context
+from konvolut.commands import NOT_NOTED, run_command
 from konvolut.errors import KonvolutError
 from konvolut.state import MapState
 
@@ -294,3 +298,88 @@ def test_a_new_command_through_the_command_line(home, inst):
     assert cards.load_card(inst, 'garden').debt(1)['why'] == 'no seeds yet'
     code, out, err = cli(home, 'inbox', '1', 'noted', topic='kitchen')
     assert (code, out, err) == (1, '', '--why is needed: say in one line why.')
+
+
+# ---------- the session's own commands and its delivery record ----------
+
+OWN_HEAD = "Changed on this topic's own card, not by this session's commands:"
+
+
+def begin(inst, tid):
+    """A session of topic tid starts: its delivery record is written."""
+    context.save_delivered(inst, tid, context.session_start_text(inst, tid)[1])
+
+
+def told(inst, tid):
+    """The text before the session's next message, delivered."""
+    text, now = context.prompt_delta_text(inst, tid)
+    context.save_delivered(inst, tid, now)
+    return text
+
+
+def test_the_sessions_own_commands_are_not_named_as_changes_of_its_card(inst):
+    for text in ('Herbs need a sunny bed', 'Seeds keep in the attic', 'The sill is cold'):
+        cards.add_note(inst, 'garden', 'kitchen', 'Kitchen', text)
+    begin(inst, 'garden')
+    for argv in (('conclude', 'Mulch in spring.'), ('conclude', 'Beds go east.', '--replaces', '1,3'),
+                 ('archive', '2', '--by', 'check', '--why', 'it is loam'), ('restore', '2'),
+                 ('archive', '4', '--why', 'east is shaded'), ('debt', 'Fix the fence'),
+                 ('done', '1', '--by', 'build', '--why', 'see the receipt'), ('reopen', '1', '--why', 'too few'),
+                 ('drop', '4', '--by', 'check', '--why', 'no fence'), ('defer', '1', '2099-05-01'), ('reopen', '3'),
+                 ('done', '3', '--by', 'check', '--why', 'built'), ('inbox', '1', 'debt'),
+                 ('inbox', '2', 'noted', '--why', 'they are there'), ('inbox', '3', 'obsolete', '--why', 'it is warm')):
+        assert '\n' not in run(inst, *argv)
+        assert told(inst, 'garden') == '', argv
+    c = cards.load_card(inst, 'garden')
+    assert [x['state'] for x in c.items('conclusions')] == ['archived', 'active', 'archived', 'archived']
+    assert [cards.debt_state(x) for x in c.items('debts')] == ['deferred', 'done', 'done', 'dropped', 'open']
+    assert [cards.note_fate(x) for x in c.items('inbox')] == ['debt', 'noted', 'obsolete']
+
+
+def test_an_owners_change_made_before_a_sessions_command_is_still_named(inst):
+    begin(inst, 'garden')
+    a = cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'shaded', num=1)     # the owner, on the page
+    cards.add_debt(inst, 'garden', 'Water the beds')
+    run(inst, 'archive', '2', '--why', 'it is loam')                                         # then the session
+    run(inst, 'debt', 'Fix the fence')
+    run(inst, 'done', '1', '--why', 'bought')
+    assert told(inst, 'garden') == (
+        '# Konvolut: new since the previous message\n\n%s\n- conclusion [1] archived %s by owner: shaded: Beds go to '
+        'the south side.\n- debt [4] is open (added or reopened): Water the beds\n' % (OWN_HEAD, a['at']))
+    assert told(inst, 'garden') == ''
+
+
+def test_a_commands_acknowledgement_waits_while_a_hook_holds_the_record(inst):
+    """The read-change-write of a delivery record holds its lock: a command that acknowledges its change while a hook
+    holds the record waits, then changes the record the hook saved."""
+    begin(inst, 'garden')
+    cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'shaded', num=1)
+    said = []
+    with context.record_lock(inst):
+        th = threading.Thread(target=lambda: said.append(run(inst, 'debt', 'Fix the fence')))
+        th.start()
+        time.sleep(0.5)
+        assert not said                             # it waits
+        text = told(inst, 'garden')                 # the hook: it names the owner's change
+        assert '- conclusion [1] archived ' in text
+    th.join(10)
+    assert said == ['Debt [4] added to the card of topic "Garden".']
+    o = json.load(open(context.delivered_path(inst, 'garden')))['o']
+    assert cards.load_card(inst, 'garden').numbered('conclusions', 1)['key'] not in o['c']      # the hook's save holds
+    assert context.debt_entry(cards.load_card(inst, 'garden').debt(4)) in o['d']               # and the command's
+    assert told(inst, 'garden') == ''
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root writes into a folder without write permission')
+def test_a_command_whose_record_cannot_be_written_still_answers(home, inst):
+    begin(inst, 'garden')
+    os.chmod(inst.delivered_dir, 0o500)
+    try:
+        code, out, err = cli(home, 'debt', 'Fix the fence')
+    finally:
+        os.chmod(inst.delivered_dir, 0o755)
+    assert (code, err) == (0, '')
+    assert out == 'Debt [4] added to the card of topic "Garden".\n' + NOT_NOTED
+    assert NOT_NOTED == 'Konvolut could not note this change, so it may mention it again with the next message.'
+    assert cards.load_card(inst, 'garden').debt(4)['text'] == 'Fix the fence'
+    assert '- debt [4] is open (added or reopened): Fix the fence' in told(inst, 'garden')     # mentioned again

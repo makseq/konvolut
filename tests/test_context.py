@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import re
@@ -808,7 +809,7 @@ def test_a_resumed_session_is_told_what_stopped_holding_since_it_was_last_told(i
     cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'clay after all', num=2)
     old_record(inst, 'kitchen')
     text = start(inst, 'kitchen')
-    update = '\n'.join(context.update_lines(inst, 'kitchen'))
+    update = '\n'.join(context.update_lines(inst, 'kitchen', {}, start=True))
     assert text.index(update) < text.index(head) < text.index('## Conclusions of this topic')
     assert 'The soil is clay: add sand. (archived ' in text
 
@@ -826,15 +827,22 @@ def test_prompt_delta_lists_only_undecided_notes(inst):
     assert 'ladder' not in text
     assert delta(inst, 'kitchen') == ''             # both count as delivered
     cards.set_note_fate(inst, 'kitchen', 'undecided', key=b['key'])
-    cards.set_note_fate(inst, 'kitchen', 'obsolete', 'session', 'x', num=2)
-    assert delta(inst, 'kitchen') == ''             # a fate decided later changes no key: nothing is sent again
+    cards.set_note_fate(inst, 'kitchen', 'obsolete', 'owner', 'x', num=2)
+    # a fate decided later changes no key: no note is sent again as new (the changes are named as the owner's)
+    text = delta(inst, 'kitchen')
+    assert 'New notes' not in text and 'note [2] from "Attic" was decided: obsolete, by owner: x' in text
 
 
-def old_record(inst, tid):
-    """The delivery record as a version before the cards had numbers wrote it: no "v"."""
+def old_record(inst, tid, v=None):
+    """The delivery record as a version before the cards had numbers wrote it: no "v"; with v=2, as the version
+    before a session was told what stops holding wrote it. Neither has "o"."""
     p = context.delivered_path(inst, tid)
     rec = json.load(open(p))
-    del rec['v']
+    del rec['o']
+    if v is None:
+        del rec['v']
+    else:
+        rec['v'] = v
     context.save_delivered(inst, tid, rec)
 
 
@@ -844,8 +852,8 @@ def test_a_running_session_is_told_the_new_commands_once(inst):
     assert delta(inst, 'kitchen') == ''
     old_record(inst, 'kitchen')
     text = delta(inst, 'kitchen')
-    update = '\n'.join(context.update_lines(inst, 'kitchen')) + '\n'
-    assert text == update and len(update) < 900
+    update = '\n'.join(context.update_lines(inst, 'kitchen', {})) + '\n'
+    assert text == update and len(update) < 1800
     assert text.startswith('Konvolut update: the cards have new commands (run them as %s COMMAND).\n' % inst.executable)
     card = inst.card_path('kitchen')
     for part in ('conclude "text" --replaces N,M', 'archive N --why', 'confirm N --why', 'restore N', 'keep N --why',
@@ -866,7 +874,7 @@ def test_a_running_session_is_told_the_new_commands_once(inst):
 
 
 def test_a_running_session_that_compacts_first_is_told_the_new_commands_at_its_start(inst):
-    update = '\n'.join(context.update_lines(inst, 'kitchen'))
+    update = '\n'.join(context.update_lines(inst, 'kitchen', {}, start=True))
     text = start(inst, 'kitchen')                   # a new session: no record yet, nothing to update
     assert 'Konvolut update' not in text
     old_record(inst, 'kitchen')                     # a session of an older version compacts before the next message
@@ -882,3 +890,200 @@ def test_settings_allow_the_card_commands(inst):
     for cmd in ('conclude', 'debt', 'done', 'drop', 'defer', 'reopen', 'keep', 'archive', 'confirm', 'restore', 'inbox',
                 'note', 'new'):
         assert 'Bash(%s %s:*)' % (inst.executable, cmd) in allow
+
+
+# ---------- the topic's own card ----------
+
+OWN_HEAD = "Changed on this topic's own card, not by this session's commands:"
+
+
+def own_changes(*lines):
+    """A text before a message that names only these changes of the own card."""
+    return '# Konvolut: new since the previous message\n\n%s\n%s\n' % (OWN_HEAD, '\n'.join(lines))
+
+
+def test_the_owners_changes_to_the_own_card_are_named_once(inst, monkeypatch):
+    """The owner changes the session's own card on the map page (the server calls the card functions with by='owner'):
+    each change is named once, with the next message."""
+    cards.add_note(inst, 'garden', 'kitchen', 'Kitchen', 'Herbs need a sunny bed')
+    cards.add_note(inst, 'garden', 'attic', 'Attic', 'Seeds keep in the attic')
+    start(inst, 'garden')
+    a = cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'shaded', num=1)
+    cards.set_debt_status(inst, 'garden', 1, 'done', by='owner', why='bought')
+    cards.add_debt(inst, 'garden', 'Fix the fence')
+    cards.add_conclusion(inst, 'garden', 'Mulch in spring.')
+    cards.set_note_fate(inst, 'garden', 'noted', 'owner', 'planned', num=1)
+    cards.set_note_fate(inst, 'garden', 'debt', 'owner', num=2)
+    assert delta(inst, 'garden') == own_changes(
+        '- conclusion [1] archived %s by owner: shaded: Beds go to the south side.' % a['at'],
+        '- conclusion [3] is on the card (added or restored): Mulch in spring.',
+        '- debt [1] is done, by owner: bought: Buy seeds for carrots.',
+        '- debt [4] is open (added or reopened): Fix the fence',
+        '- debt [5] is open (added or reopened): Seeds keep in the attic (from a note of topic "Attic")',
+        '- note [1] from "Kitchen" was decided: noted, by owner: planned',
+        '- note [2] from "Attic" was decided: became debt [5], by owner')
+    assert delta(inst, 'garden') == ''
+    cards.set_conclusion_state(inst, 'garden', 'active', num=1)
+    cards.set_debt_status(inst, 'garden', 1, 'open', by='owner', why='the seeds were wrong')
+    cards.set_debt_status(inst, 'garden', 4, 'deferred', '2099-06-01', by='owner')
+    cards.set_note_fate(inst, 'garden', 'undecided', num=1)
+    assert delta(inst, 'garden') == own_changes(
+        '- conclusion [1] is on the card (added or restored): Beds go to the south side.',
+        '- debt [4] is deferred until 2099-06-01, by owner: Fix the fence',
+        '- debt [1] is open (added or reopened, by owner: the seeds were wrong): Buy seeds for carrots.',
+        '- note [1] from "Kitchen" is undecided again: Herbs need a sunny bed')
+    assert delta(inst, 'garden') == ''
+    # deferral dates that have passed
+    monkeypatch.setattr(cards, 'today', lambda: datetime.date(2099, 6, 2))
+    assert delta(inst, 'garden') == own_changes(
+        '- debt [3] is open again: its deferral date 2099-01-01 has passed: Build a greenhouse.',
+        '- debt [4] is open again: its deferral date 2099-06-01 has passed: Fix the fence')
+    assert delta(inst, 'garden') == ''
+
+
+def test_a_resumed_session_is_told_what_the_owner_changed_on_its_card(inst):
+    """At a resume or a compaction, what left the own card is named with what stopped holding elsewhere; what entered
+    is in the fresh lists. A first start names nothing."""
+    cards.add_note(inst, 'garden', 'kitchen', 'Kitchen', 'Herbs need a sunny bed')
+    assert 'On this topic' not in start(inst, 'garden')
+    a = cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'shaded', num=1)
+    cards.set_debt_status(inst, 'garden', 1, 'dropped', by='owner', why='no carrots this year')
+    cards.set_note_fate(inst, 'garden', 'obsolete', 'owner', 'the herbs went to the attic', num=1)
+    cards.add_conclusion(inst, 'garden', 'Mulch in spring.')
+    cards.set_conclusion_state(inst, 'kitchen', 'archived', 'owner', 'the oven moved', num=1)
+    lines = start(inst, 'garden').split('\n')
+    i = lines.index("On this topic's own card:")
+    assert lines[i - 1].startswith('## No longer holds since this session was last told')
+    assert lines[i + 1:i + 5] == [
+        '- conclusion [1] archived %s by owner: shaded: Beds go to the south side.' % a['at'],
+        '- debt [1] is dropped, by owner: no carrots this year: Buy seeds for carrots.',
+        '- note [1] from "Kitchen" was decided: obsolete, by owner: the herbs went to the attic',
+        'In "Kitchen" (kitchen):']
+    assert '- [3] ' in '\n'.join(lines) and 'Mulch in spring.' not in '\n'.join(lines[i:i + 5])
+    assert delta(inst, 'garden') == '' and 'On this topic' not in start(inst, 'garden')
+
+
+def test_a_session_with_an_older_record_is_told_once_and_then_hears_the_owners_changes(inst):
+    """A record of version 2 (or without a version) has no own card's part: the session is told what is new once (a
+    record without a version also the commands of the version before), nothing about the own card that time, and
+    from then on the owner's changes."""
+    exe = inst.executable
+    new = context.update_lines(inst, 'kitchen', {'v': 2})
+    old = context.update_lines(inst, 'kitchen', {})
+    assert old[0].startswith('Konvolut update: the cards have new commands') and old[-len(new):] == new
+    assert not any('the cards have new commands' in line for line in new)
+    assert ("- `{0} read --card`: this topic's card as it is now with what it sees in other topics; `{0} read TOPIC_ID "
+            "--card`: all that holds now in a topic this one sees.".format(exe)) in new
+    assert new[-1] == ("- Changes the owner made on this topic's card before now were never reported: run `%s read "
+                       "--card` once." % exe)
+    assert context.update_lines(inst, 'kitchen', {'v': context.DELIVERED_V}) == []
+    for v, lines in ((2, new), (None, old)):
+        start(inst, 'kitchen')
+        old_record(inst, 'kitchen', v)
+        d = cards.add_debt(inst, 'kitchen', 'Paint the walls %s' % v)         # before the record had the own card
+        assert delta(inst, 'kitchen') == '\n'.join(lines) + '\n'
+        assert delta(inst, 'kitchen') == ''
+        cards.set_debt_status(inst, 'kitchen', d['num'], 'dropped', by='owner', why='white is fine')
+        assert delta(inst, 'kitchen') == own_changes(
+            '- debt [%d] is dropped, by owner: white is fine: Paint the walls %s' % (d['num'], v))
+    # at a session start, which shows the fresh card: without the last line
+    old_record(inst, 'kitchen', 2)
+    cards.set_conclusion_state(inst, 'kitchen', 'archived', 'owner', 'the oven moved', num=1)
+    text = start(inst, 'kitchen')
+    assert '\n'.join(new[:-1]) + '\n\n## Conclusions' in text and new[-1] not in text and 'On this topic' not in text
+    assert delta(inst, 'kitchen') == ''
+
+
+def reword(inst, tid, old, new):
+    p = inst.card_path(tid)
+    text = open(p, encoding='utf-8').read()
+    assert text.count(old) == 1
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(text.replace(old, new))
+
+
+def test_a_debt_reworded_under_its_number_no_longer_holds_and_arrives_as_new(inst):
+    start(inst, 'kitchen')                          # it sees everything in garden
+    start(inst, 'garden')
+    reword(inst, 'garden', 'Buy seeds for carrots.', 'Buy seeds for beets.')
+    assert delta(inst, 'kitchen') == (
+        '# Konvolut: new since the previous message\n\nNo longer open in "Garden" (garden):\n- [1] was reworded: the '
+        'earlier wording no longer holds (the present one is listed as new)\nNew open debts in "Garden" (garden):\n'
+        '- [1] Buy seeds for beets.\n')
+    assert delta(inst, 'garden') == own_changes('- debt [1] was reworded: Buy seeds for beets.')
+    assert delta(inst, 'kitchen') == '' and delta(inst, 'garden') == ''
+    # a number used again after its line was deleted, at a resume
+    reword(inst, 'garden', '2026-03-01 · Buy seeds for beets.', '2026-03-07 · Rake the leaves.')
+    text = start(inst, 'kitchen')
+    assert ('In "Garden" (garden):\n- [1] was reworded: the earlier wording no longer holds (the present one is among '
+            'the open debts below)\n') in text and 'Open debts:\n- [1] Rake the leaves.\n' in text
+    assert "On this topic's own card:\n- debt [1] was reworded: Rake the leaves.\n" in start(inst, 'garden')
+    assert delta(inst, 'kitchen') == '' and delta(inst, 'garden') == ''
+    # an entry of an older version (the number alone) matches the debt by its number: nothing is named
+    entry = context.debt_entry(cards.load_card(inst, 'garden').debt(1))
+    for tid, part, sub in (('kitchen', 'd', 'garden'), ('garden', 'o', 'd')):
+        rec = json.load(open(context.delivered_path(inst, tid)))
+        assert rec[part][sub] == [entry]
+        rec[part][sub] = ['d1']
+        context.save_delivered(inst, tid, rec)
+    assert delta(inst, 'kitchen') == '' and delta(inst, 'garden') == ''
+    assert json.load(open(context.delivered_path(inst, 'kitchen')))['d']['garden'] == [entry]
+
+
+def test_the_owners_changes_beyond_the_cap_or_the_size_cut_follow_with_the_next_message(inst, monkeypatch, built):
+    beds = ['Bed %d gets compost.' % i for i in range(13)]
+    for text in beds:
+        cards.add_conclusion(inst, 'garden', text)
+    start(inst, 'garden')
+    for c in cards.active_conclusions(cards.load_card(inst, 'garden')):
+        cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'the beds moved', num=c['num'])
+    texts = drain(inst, 'garden')
+    assert len(texts) == 2 and texts[0].count(' archived ') == 10
+    assert texts[0].endswith('\n- (5 more will follow with the next message)\n')
+    for text in ['Beds go to the south side.', 'The soil is clay: add sand.'] + beds:
+        assert (texts[0] + texts[1]).count(': ' + text + '\n') == 1, text
+    # a cut before the own card's changes (lines short enough for the caps to change nothing): the record's own card
+    # stays as it was, and all of them follow
+    cards.set_conclusion_state(inst, 'garden', 'active', num=1)
+    cards.set_debt_status(inst, 'garden', 1, 'done', by='owner', why='bought')
+    cards.set_conclusion_state(inst, 'kitchen', 'archived', 'owner', 'the oven moved to the corner', num=1)
+    before = json.load(open(context.delivered_path(inst, 'garden')))['o']
+    full = context.prompt_delta_text(inst, 'garden')[0]         # not delivered: only measured
+    with monkeypatch.context() as m:
+        m.setattr(context, 'LIMIT', full.index(OWN_HEAD) + 120)
+        cut = delta(inst, 'garden')
+    assert 'cut to fit' in cut and 'oven' in cut and 'debt [1]' not in cut
+    assert json.load(open(context.delivered_path(inst, 'garden')))['o'] == before
+    # a cut inside them: the one printed whole is not named again, the others follow
+    cards.add_debt(inst, 'garden', 'Water the beds every morning before the sun is high')
+    full = context.prompt_delta_text(inst, 'garden')[0]
+    with monkeypatch.context() as m:
+        m.setattr(context, 'LIMIT', full.index('- debt [1] ') + 120)
+        cut = delta(inst, 'garden')
+    assert 'cut to fit' in cut
+    got = [line for t in [cut] + drain(inst, 'garden') for line in whole_lines(t, built) if line.startswith('- ')]
+    assert got == ['- conclusion [1] is on the card (added or restored): Beds go to the south side.',
+                   '- debt [1] is done, by owner: bought: Buy seeds for carrots.',
+                   '- debt [4] is open (added or reopened): Water the beds every morning before the sun is high']
+    # new notes the cut left out are new next time, and never named as decided when the owner decides them first
+    cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'the beds moved again', num=1)
+    n = cards.add_note(inst, 'garden', 'kitchen', 'Kitchen', 'Herbs need a sunny bed')
+    full = context.prompt_delta_text(inst, 'garden')[0]
+    with monkeypatch.context() as m:
+        m.setattr(context, 'LIMIT', full.index('New notes for this topic') + 120)
+        cut = delta(inst, 'garden')
+    assert '- conclusion [1] archived ' in cut and 'Herbs' not in cut
+    cards.set_note_fate(inst, 'garden', 'noted', 'owner', key=n['key'])
+    assert delta(inst, 'garden') == ''
+
+
+def test_a_hook_that_cannot_get_the_record_lock_says_nothing_and_changes_nothing(home, inst):
+    assert hook(home, 'hook-start', 'kitchen')[0] == 0
+    cards.add_conclusion(inst, 'garden', 'Plant beans')
+    before = open(context.delivered_path(inst, 'kitchen')).read()
+    with context.record_lock(inst):                 # a session command acknowledges a change, say
+        assert hook(home, 'hook-prompt', 'kitchen') == (0, '', '')
+    assert open(context.delivered_path(inst, 'kitchen')).read() == before
+    assert open(inst.hook_log).read().count(' hook-prompt kitchen: ') == 1
+    code, out, _ = hook(home, 'hook-prompt', 'kitchen')
+    assert code == 0 and 'Plant beans' in out

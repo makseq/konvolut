@@ -7,17 +7,19 @@
   prompt_delta_text   UserPromptSubmit hook: only what changed since the last delivery,
                       nothing at all when nothing changed
 
-What a session has already been told is kept in run/delivered/<topic id>.json: {v, links, c, d, n}, see
-delivered_now. A record without "v" was written before conclusions and notes had numbers and fates: the
-session is told the commands that use them once (update_lines), with its next message or in its next
-SessionStart text (a compaction of a running session runs it too), whichever comes first. Archived
-conclusions are never sent; decided notes are not listed. The own card is read with cards.ready_card, so
-a number a session is shown is the one in the file.
+What a session has already been told is kept in run/delivered/<topic id>.json: {v, links, c, d, n, o}, see
+delivered_now. A record older than DELIVERED_V gets what changed since its version once (update_lines),
+with its next message or in its next SessionStart text (a compaction of a running session runs it too),
+whichever comes first. Archived conclusions are never sent; decided notes are not listed. The own card is
+read with cards.ready_card, so a number a session is shown is the one in the file. Every read-change-write
+of a record holds record_lock (the hooks, and the session commands' acknowledge), taken before the cards'
+lock and never inside it.
 
 A conclusion or a debt of a linked topic that the session was told of and that no longer holds there
-(archived or replaced, closed or deferred) is named once, with the next message or in a SessionStart text
-that has a previous record (see _gone): its key leaves the record only when the whole line that names it
-is in the printed text (_untold).
+(archived or replaced, closed or deferred, a debt reworded) is named once, with the next message or in a
+SessionStart text that has a previous record (see _gone); so is a change of the topic's own card made by
+someone else than the session's commands (see _own). A key leaves the record, or one that entered the own
+card goes into it, only when the whole line that names it is in the printed text (_untold).
 
 The hooks also leave time marks for the map in run/activity/: <topic id>.prompt and .stop (epoch
 seconds): when the owner last sent the session a message (UserPromptSubmit) and when the agent last
@@ -44,19 +46,19 @@ import time
 from . import cards
 from .cards import DOT, ELLIPSIS, active_conclusions, load_card, open_debts, ready_card, undecided_notes
 from .state import MODE_HOW, MODE_ORDER, MODES, MapState, topics_by_id
-from .storage import atomic_write
+from .storage import WriteLock, atomic_write
 
 # Claude Code cuts plain hook output at 10 000 characters, so a hook text stays under LIMIT:
 # lists show their latest items, long items are cut, and the rest is pointed to in the card file (a list of
 # what stopped holding shows its first items, and the rest follows with the next message).
 LIMIT = 9000
 CAPS = {'own': (10, 420), 'debts': (15, 300), 'notes': (10, 300), 'link': (5, 260), 'link_debts': (6, 200),
-        'gone': (8, 240)}
+        'gone': (8, 240), 'changed': (10, 240)}
 SEP = ' ' + DOT + ' '
 # The version of the delivery records: a record without "v" was written before the cards had numbers, fates and
-# the commands that use them, so its session is told about them once (update_lines) with its next message or
-# SessionStart text.
-DELIVERED_V = 2
+# the commands that use them; one of version 2 before a session was told what stops holding, and it has no
+# "o". Its session is told what changed since once (update_lines) with its next message or SessionStart text.
+DELIVERED_V = 3
 
 
 def _caps(scale):
@@ -128,24 +130,43 @@ REPLACED = re.compile(r'replaced by \[(\d+)\]')      # the reason `conclude --re
 FOLLOW = '- (%d more will follow with the next message)'
 
 
+def debt_entry(it):
+    """A debt as a delivery record keeps it: its key (its number) and a hash of its wording, so a debt reworded
+    under the same number, or a number used again, is told apart. An entry of an older version is the key alone
+    and matches the debt by its number."""
+    return '%s~%s' % (it['key'], cards.short_hash(it['text']))
+
+
+def _dkey(entry):
+    return entry.split('~')[0]
+
+
+def _holds(key, keys, nums):
+    """A key of a record is among keys (nums: the keys of the debts among them, else empty): the same, or a debt's
+    entry of an older version, by its number."""
+    return key in keys or '~' not in key and key in nums
+
+
 def _gone(prev, now, to, card):
     """What the session was told of linked topic `to` (prev: its delivery record) that no longer holds there
-    (now: what holds): (archived conclusions, closed debts, keys no longer on the card); an item as (refs,
-    item), a ref being (record list 'c' or 'd', topic id, key): the item's own, then that of the conclusion
-    that holds and replaced it, since its line quotes it. Asked whatever the link was before, since a
-    session start whose size cut left the topic's section out keeps there only the keys it could not tell;
-    a link that no longer sees everything names no debt."""
+    (now: what holds): (archived conclusions, closed or reworded debts, keys no longer on the card); an item as
+    (refs, item), a ref being (record list 'c' or 'd', topic id, key): the item's own, then that of the
+    conclusion that holds and replaced it, since its line quotes it. A debt open now in another wording has
+    "reworded" set. Asked whatever the link was before, since a session start whose size cut left the topic's
+    section out keeps there only the keys it could not tell; a link that no longer sees everything names no
+    debt."""
     concl, debts, missing = [], [], []
     for k in {'full_history': 'cd', 'conclusions_only': 'c'}.get(now['links'][to], ''):
         holds = set(now[k][to])
+        nums = {_dkey(e) for e in holds} if k == 'd' else set()
         for key in prev.get(k, {}).get(to, []):
-            if key in holds:
+            if _holds(key, holds, nums):
                 continue
-            it = card.find(key) if card else None
+            it = card.find(_dkey(key)) if card else None
             if it is None:
                 missing.append((k, to, key))
             elif k == 'd':
-                debts.append(([(k, to, key)], it))
+                debts.append(([(k, to, key)], dict(it, reworded=True) if it['key'] in nums else it))
             else:
                 new = _replacement(card, it)
                 concl.append(([(k, to, key)] + ([('c', to, new['key'])] if new else []), it))
@@ -164,11 +185,15 @@ def _replacement(card, it):
     return new if new is not None and new['state'] == 'active' else None
 
 
+def _archived(it):
+    return 'archived' + (' ' + it['at'] if it['at'] else '') + (' by ' + it['by'] if it['by'] else '')
+
+
 def _gone_concl(card):
     """The line of an archived conclusion of another topic: who archived it, when and why. When a conclusion
     that holds replaced it, its text, since a session is shown another topic's conclusions without numbers."""
     def fmt(it, n):
-        how = 'archived' + (' ' + it['at'] if it['at'] else '') + (' by ' + it['by'] if it['by'] else '')
+        how = _archived(it)
         m, new = REPLACED.match(it['why']), _replacement(card, it)
         if new is not None:
             how += '; replaced by: "%s"%s' % (_cut(new['text'], n), _cut(it['why'][m.end():], n))
@@ -178,12 +203,21 @@ def _gone_concl(card):
     return fmt
 
 
-def _gone_debt(it, n):
-    """The line of a debt of another topic that is no longer open: what it is now, by whom and why."""
-    st = cards.STATUS_WORD[it['status']] + (' ' + it['until'] if it['status'] == 'deferred' else '')
-    if it['by']:
-        st += ', by ' + it['by'] + (': ' + _cut(it['why'], n) if it['why'] else '')
-    return '- [%d] %s (%s)' % (it['num'], _cut(it['text'], n), st)
+def _by(it, n):
+    """', by WHO[: why]' of an item's tail, or ''."""
+    return ', by ' + it['by'] + (': ' + _cut(it['why'], n) if it['why'] else '') if it['by'] else ''
+
+
+def _status(it):
+    return cards.STATUS_WORD[it['status']] + (' ' + it['until'] if it['status'] == 'deferred' else '')
+
+
+def _gone_debt(it, n, where='listed as new'):
+    """The line of a debt of another topic that is no longer open: what it is now, by whom and why; or that it is
+    open in another wording, which is `where`."""
+    if it.get('reworded'):
+        return '- [%d] was reworded: the earlier wording no longer holds (the present one is %s)' % (it['num'], where)
+    return '- [%d] %s (%s%s)' % (it['num'], _cut(it['text'], n), _status(it), _by(it, n))
 
 
 def _gone_list(L, told, items, fmt, cap):
@@ -205,11 +239,96 @@ def _missing(L, told, missing, more):
         told.append((len(L), missing))
 
 
-def _untold(now, told, kept, gone):
+# ---------- what changed on the topic's own card, not by the session's own commands ----------
+
+LEFT = {'c': 'archived', 'd': 'closed', 'n': 'decided'}       # what happened to an item that left the record's o
+CAME = {'c': 'holds', 'd': 'open', 'n': 'undecided'}          # to one that entered it
+
+
+def _own(prev, now, card, by_id, entered=True):
+    """What changed on the topic's own card since the session was last told (prev['o'] and now['o'], see
+    delivered_now) other than what its own commands acknowledged (acknowledge): ([(refs, (what, item))], refs
+    no longer on the card, refs that left o, refs that entered it); a ref is ('o', 'c', 'd' or 'n', key), what a
+    word of LEFT, CAME or 'reworded' (a debt open in another wording: its line tells its old entry and its new
+    one). entered=False (a session start, which shows the fresh card): only what left. A note that is simply
+    new (not in prev['n']) is listed with the new notes, not here. Nothing when prev has no "o" (an older
+    version wrote it)."""
+    po = prev.get('o')
+    items, missing, left, came = [], [], [], []
+    if not isinstance(po, dict):
+        return items, missing, left, came
+    seen = set(prev.get('n', []))
+    for kind in 'cdn':
+        was, keys = po.get(kind, []), now['o'][kind]
+        nums = {_dkey(e) for e in keys} if kind == 'd' else set()
+        for key in was:
+            if _holds(key, keys, nums):
+                continue
+            ref = ('o', kind, key)
+            left.append(ref)
+            it = card.find(_dkey(key)) if card else None
+            if it is None:
+                missing.append(ref)
+            elif it['key'] in nums:
+                new = [('o', 'd', e) for e in keys if _dkey(e) == it['key'] and e not in was] if entered else []
+                came += new
+                items.append(([ref] + new, ('reworded', it)))
+            else:
+                items.append(([ref], (LEFT[kind], it)))
+        for key in keys if entered else []:
+            ref = ('o', kind, key)
+            if key in was or ref in came or kind == 'd' and _dkey(key) in was or kind == 'n' and key not in seen:
+                continue
+            came.append(ref)
+            items.append(([ref], (CAME[kind], card.find(_dkey(key)))))
+    return items, missing, left, came
+
+
+def _own_line(by_id):
+    """fmt((what, item), n): the line of a change on the topic's own card (see _own)."""
+    def fmt(change, n):
+        what, it = change
+        text = _cut(it['text'], n)
+        if what == 'archived':
+            return '- conclusion [%d] %s%s: %s' % (it['num'], _archived(it), ': ' + _cut(it['why'], n) if it['why']
+                                                   else '', text)
+        if what == 'holds':
+            return '- conclusion [%d] is on the card (added or restored): %s' % (it['num'], text)
+        if what == 'closed':
+            return '- debt [%d] is %s%s: %s' % (it['num'], _status(it), _by(it, n), text)
+        if what == 'reworded':
+            return '- debt [%d] was reworded: %s' % (it['num'], text)
+        if what == 'open' and it['status'] == 'deferred':
+            return '- debt [%d] is open again: its deferral date %s has passed: %s' % (it['num'], it['until'], text)
+        if what == 'open':
+            return '- debt [%d] is open (added or reopened%s): %s' % (it['num'], _by(it, n), text)
+        sender = it['from_label'] or _label(by_id, it['from']) or '?'
+        if what == 'decided':
+            fate = 'became debt [%d]' % it['fnum'] if it['fate'] == 'debt' else cards.note_fate(it)
+            return '- note [%d] from "%s" was decided: %s%s' % (it['num'], sender, fate, _by(it, n))
+        return '- note [%d] from "%s" is undecided again: %s' % (it['num'], sender, text)
+    return fmt
+
+
+def _own_list(L, told, own, by_id, cap):
+    """The lines of what changed on the own card (own: what _own returned), what the cap left out following
+    with the next message, and one line for the items no longer on the card, which tells all of them."""
+    items, missing = own[0], own[1]
+    left = _gone_list(L, told, items, _own_line(by_id), cap)
+    if left:
+        L.append(FOLLOW % left)
+    if missing:
+        L.append('- (%d %s no longer on the card: removed or reworded by hand)'
+                 % (len(missing), 'item is' if len(missing) == 1 else 'items are'))
+        told.append((len(L), missing))
+
+
+def _untold(now, told, kept, gone, entered=()):
     """The delivery record `now` with each key of what stopped holding (gone: its refs) told exactly when its
     line is whole in the text: one left out (by a cap or by the final cut) is put back, so it is gone again
     next time and named then; one printed is taken out, also of a topic that _pending put back as it was
-    because the cut split its section, so it is not named twice and a restore that follows is news. A
+    because the cut split its section, so it is not named twice and a restore that follows is news. A key
+    that entered the own card (entered: its refs) is in the record exactly when its line was printed too. A
     conclusion that holds and is quoted as the replacement in a printed line is put in: the session was told
     of it, so it is named when it stops holding and not sent again as new.
     told: [(end line, [ref])] of the last build, kept: the number of whole lines in the text."""
@@ -221,6 +340,9 @@ def _untold(now, told, kept, gone):
                 now[k][to] = [x for x in keys if x != key]
         elif key not in keys:
             now[k][to] = keys + [key]
+    for k, to, key in entered:
+        if (k, to, key) not in shown:
+            now[k][to] = [x for x in now[k].get(to, []) if x != key]
     for k, to, key in shown.difference(gone):
         if key not in now[k].get(to, []):
             now[k][to] = now[k].get(to, []) + [key]
@@ -230,13 +352,15 @@ def _untold(now, told, kept, gone):
 def _pending(now, prev, sections, kept, new_notes):
     """Takes out of the delivery record `now` what the final cut of the text left out, so it is shown
     next time: sections is [(end line, linked topic id, or None for the new notes)], kept the number of
-    whole lines in the text; a linked topic cut away goes back to how prev had it."""
+    whole lines in the text; a linked topic cut away goes back to how prev had it. (The own card's changes
+    need no section: _untold keeps each one that was not printed.)"""
     for end, to in sections:
         if end <= kept:
             continue
         if to is None:
             cut = {it['key'] for it in new_notes}
             now['n'] = [k for k in now['n'] if k not in cut]
+            now['o']['n'] = [k for k in now['o']['n'] if k not in cut]     # never "decided" if never seen
             continue
         for k in ('links', 'c', 'd'):
             if to in prev.get(k, {}):
@@ -292,11 +416,11 @@ def session_start_text(inst, tid):
     lcards = {l['to']: load_card(inst, l['to']) for l in links}
     own_hist = history_file(inst, tid)
     prev = load_delivered(inst, tid)
-    update = prev is not None and 'v' not in prev       # a running session that has not been told yet
     record = delivered_now(inst, st, tid, by_id, card, dict(lcards))
     # what stopped holding since the last delivery: a resumed or compacted session may still have it in mind
     gone = [(l['to'], _gone(prev, record, l['to'], lcards[l['to']])) for l in links] if prev else []
     gone = [(to, g) for to, g in gone if any(g)]
+    own = _own(prev or {}, record, card, by_id, entered=False)     # what entered is in the fresh lists
     sections, told = [], []
 
     def build(cap):
@@ -313,15 +437,20 @@ def session_start_text(inst, tid):
                      'the messages an import put at its start; search in it or read it in parts).'
                      % (own_hist, _size_kb(own_hist)))
         L.append(_read_own(inst, tid))
+        update = update_lines(inst, tid, prev, start=True)
         if update:
-            L += [''] + update_lines(inst, tid)
-        if gone:
+            L += [''] + update
+        if gone or own[2]:
             L += ['', '## No longer holds since this session was last told: stop relying on these (they may still be '
                   'in your memory or in a summary), and check anything of this topic that rests on them']
+        if own[2]:
+            L.append('On this topic\'s own card:')
+            _own_list(L, told, own, by_id, cap['changed'])
         for to, (gc, gd, gm) in gone:
             L.append('In "%s" (%s):' % (_label(by_id, to), to))
             left = _gone_list(L, told, gc, _gone_concl(lcards[to]), cap['gone'])
-            left += _gone_list(L, told, gd, lambda it, n: '- no longer open: ' + _gone_debt(it, n)[2:], cap['gone'])
+            left += _gone_list(L, told, gd, lambda it, n: _gone_debt(it, n, 'among the open debts below')
+                               if it.get('reworded') else '- no longer open: ' + _gone_debt(it, n)[2:], cap['gone'])
             if left:
                 L.append(FOLLOW % left)
             _missing(L, told, gm, gc or gd)
@@ -373,13 +502,14 @@ def session_start_text(inst, tid):
     # was told of it before stays known (on a first start it is dropped and arrives as newly seen); it keeps
     # the keys it was not told
     record = _pending(record, prev or {}, sections, kept, notes)
-    return text, _untold(record, told, kept, [t for _, g in gone for t in _refs(g)])
+    return text, _untold(record, told, kept, [t for _, g in gone for t in _refs(g)] + own[2])
 
 
 def delivered_now(inst, st, tid, by_id, card=None, lcards=None):
     """What this topic's session has seen: conclusions that hold (and for "sees everything" open debts) of
-    the topics it sees, by key, and the keys of its incoming notes, decided or not. An archived conclusion is
-    left out, so it is never sent, and one restored is sent again."""
+    the topics it sees, by key (a debt by debt_entry), the keys of its incoming notes, decided or not, and in
+    "o" the own card's conclusions that hold, open debts and undecided notes. An archived conclusion is left
+    out, so it is never sent, and one restored is sent again."""
     lcards = {} if lcards is None else lcards
     card = card if card is not None else load_card(inst, tid)
     links, c, d = {}, {}, {}
@@ -392,9 +522,11 @@ def delivered_now(inst, st, tid, by_id, card=None, lcards=None):
         lcards[to] = oc
         c[to] = [it['key'] for it in active_conclusions(oc)]
         if l['mode'] == 'full_history':
-            d[to] = [it['key'] for it in open_debts(oc)]
+            d[to] = [debt_entry(it) for it in open_debts(oc)]
     n = [it['key'] for it in (card.items('inbox') if card else [])]
-    return {'v': DELIVERED_V, 'links': links, 'c': c, 'd': d, 'n': n}
+    o = {'c': [it['key'] for it in active_conclusions(card)], 'd': [debt_entry(it) for it in open_debts(card)],
+         'n': [it['key'] for it in undecided_notes(card)]}
+    return {'v': DELIVERED_V, 'links': links, 'c': c, 'd': d, 'n': n, 'o': o}
 
 
 def delivered_path(inst, tid):
@@ -414,20 +546,67 @@ def load_delivered(inst, tid):
         return None
 
 
+def record_lock(inst):
+    """Held around every read-change-write of a delivery record, so a hook and a session command never save over
+    each other. Taken before the cards' lock (a hook text may write the own card's numbers), never inside it."""
+    return WriteLock(os.path.join(inst.delivered_dir, 'write.lock'), timeout=3)
+
+
+def acknowledge(inst, tid, items):
+    """The session's own command changed these items of its own card: each one's entry goes into the record's "o"
+    when the item now holds (is open, is undecided) and out of it otherwise (for a debt, every entry with its
+    number), so that it is not named as changed by someone else. Only these items: a change the owner made
+    meanwhile must still be named. Nothing when the topic has no record with "o"."""
+    with record_lock(inst):
+        rec = load_delivered(inst, tid)
+        if not isinstance(rec, dict) or not isinstance(rec.get('o'), dict):
+            return
+        for it in items:
+            kind = it['t']
+            holds = (it['state'] == 'active' if kind == 'c' else cards.debt_state(it) == 'open' if kind == 'd'
+                     else cards.note_fate(it) == 'undecided')
+            keys = [x for x in rec['o'].get(kind, []) if _dkey(x) != it['key']]
+            rec['o'][kind] = keys + ([debt_entry(it) if kind == 'd' else it['key']] if holds else [])
+        save_delivered(inst, tid, rec)
+
+
 # ---------- before each prompt ----------
 
-def update_lines(inst, tid):
-    """Told once to a session whose delivery record is older than the card's numbers and fates (no "v"): its
-    start-up text and its last SessionStart text did not name these commands."""
-    return ['Konvolut update: the cards have new commands (run them as %s COMMAND).' % inst.executable,
-            '- conclude "text" --replaces N,M: a conclusion that replaces conclusions N and M (they are archived).',
-            '- archive N --why "reason": conclusion N no longer holds; confirm N --why "reason": it still holds; '
-            'restore N: it holds again.',
-            '- keep N --why "reason": debt N is still needed.',
-            '- done N and drop N take --why "the evidence, or the reason".',
-            '- inbox N debt | noted --why "what you did" | obsolete --why "the reason": the fate of note N; decide '
-            'it for every new note.',
-            'The numbers of this topic\'s conclusions, debts and notes are in its card: %s.' % inst.card_path(tid)]
+def _version(rec):
+    v = rec.get('v') if isinstance(rec, dict) else None
+    return v if isinstance(v, int) else 0
+
+
+def update_lines(inst, tid, prev, start=False):
+    """Told once to a running session whose delivery record prev is older than DELIVERED_V, since its start-up text
+    and its last SessionStart text did not say it: a record without "v" was written before the cards had numbers
+    and fates (the commands that use them), one of version 2 before a session was told what stops holding.
+    start: for a SessionStart text, which shows the fresh card anyway. [] for a record of this version or none."""
+    v, T = _version(prev), inst.executable
+    if prev is None or v >= DELIVERED_V:
+        return []
+    L = [] if v >= 2 else [
+        'Konvolut update: the cards have new commands (run them as %s COMMAND).' % T,
+        '- conclude "text" --replaces N,M: a conclusion that replaces conclusions N and M (they are archived).',
+        '- archive N --why "reason": conclusion N no longer holds; confirm N --why "reason": it still holds; '
+        'restore N: it holds again.',
+        '- keep N --why "reason": debt N is still needed.',
+        '- done N and drop N take --why "the evidence, or the reason".',
+        '- inbox N debt | noted --why "what you did" | obsolete --why "the reason": the fate of note N; decide '
+        'it for every new note.',
+        'The numbers of this topic\'s conclusions, debts and notes are in its card: %s.' % inst.card_path(tid)]
+    L += ['Konvolut update: a session is now told what stops holding.',
+          '- Before each message, and after a resume or a compaction, Konvolut now also lists what stopped holding: '
+          'conclusions archived or replaced and debts closed in the topics this topic sees, and what was changed on '
+          'this topic\'s own card by someone else (the owner on the map page). Stop relying on a listed item; if a '
+          'conclusion of this topic rests on it, check it and archive or replace it; tell the owner when work was '
+          'based on it.',
+          '- `%s read --card`: this topic\'s card as it is now with what it sees in other topics; `%s read TOPIC_ID '
+          '--card`: all that holds now in a topic this one sees.' % (T, T)]
+    if not start:
+        L.append('- Changes the owner made on this topic\'s card before now were never reported: run `%s read --card` '
+                 'once.' % T)
+    return L
 
 
 def prompt_delta_text(inst, tid):
@@ -442,7 +621,7 @@ def prompt_delta_text(inst, tid):
     now = delivered_now(inst, st, tid, by_id, card, lcards)
     if prev is None:
         return '', now          # nothing delivered yet (no SessionStart): start counting from here
-    update = 'v' not in prev
+    update = update_lines(inst, tid, prev)
     T = inst.executable
     plan = []
     for to, mode in now['links'].items():
@@ -454,7 +633,7 @@ def prompt_delta_text(inst, tid):
             new_c = [it for it in active_conclusions(oc) if it['key'] not in pc]
         if mode == 'full_history':
             pd = set(prev.get('d', {}).get(to, []))
-            new_d = [it for it in open_debts(oc) if it['key'] not in pd]
+            new_d = [it for it in open_debts(oc) if debt_entry(it) not in pd and it['key'] not in pd]
         g = _gone(prev, now, to, oc)
         if was != mode or new_c or new_d or any(g):
             plan.append((to, mode, was, new_c, new_d, g))
@@ -462,7 +641,8 @@ def prompt_delta_text(inst, tid):
     pn = set(prev.get('n', []))
     # a note decided before the session saw it (by the owner) counts as delivered and is not shown
     new_n = [it for it in undecided_notes(card) if it['key'] not in pn]
-    if not plan and not gone and not new_n and not update:
+    own = _own(prev, now, card, by_id)
+    if not plan and not gone and not new_n and not own[2] and not own[3] and not update:
         return '', now
 
     sections, told = [], []
@@ -470,8 +650,8 @@ def prompt_delta_text(inst, tid):
     def build(cap):
         del sections[:]
         del told[:]
-        L = update_lines(inst, tid) if update else []
-        if not plan and not gone and not new_n:
+        L = list(update)
+        if not plan and not gone and not new_n and not own[2] and not own[3]:
             return L
         L += [''] if L else []
         L.append('# Konvolut: new since the previous message')
@@ -511,6 +691,9 @@ def prompt_delta_text(inst, tid):
         for to in gone:
             L += ['', 'This topic no longer sees "%s" (%s).' % (by_id[to]['label'], to)]
             sections.append((len(L), to))
+        if own[2] or own[3]:
+            L += ['', 'Changed on this topic\'s own card, not by this session\'s commands:']
+            _own_list(L, told, own, by_id, cap['changed'])
         if new_n:
             L += ['', 'New notes for this topic (decide the fate of each one now: %s inbox N debt, %s inbox N noted '
                   '--why "..." or %s inbox N obsolete --why "..."):' % (T, T, T)]
@@ -519,7 +702,7 @@ def prompt_delta_text(inst, tid):
         return L
     text, kept = _fit(build)
     now = _pending(now, prev, sections, kept, new_n)
-    return text, _untold(now, told, kept, [t for p in plan for t in _refs(p[5])])
+    return text, _untold(now, told, kept, [t for p in plan for t in _refs(p[5])] + own[2], own[3])
 
 
 # ---------- the static start-up text ----------
@@ -739,17 +922,15 @@ def run_hook(make_instance, kind, tid, mark=False):
             _marks(inst, kind, tid, mark)
         except Exception as e:   # noqa: BLE001
             _log_hook_error(inst, kind, tid, e)
-        if kind == 'hook-start':
-            text, now = session_start_text(inst, tid)
-        elif kind == 'hook-prompt':
-            text, now = prompt_delta_text(inst, tid)
-        else:
-            text, now = '', None
-        if text:
-            sys.stdout.buffer.write(text.encode('utf-8'))
-            sys.stdout.flush()
-        if now is not None:        # saved after the output, so a failed write is delivered again next time
-            save_delivered(inst, tid, now)
+        if kind in ('hook-start', 'hook-prompt'):
+            # one that cannot get the lock says nothing this time and changes nothing
+            with record_lock(inst):
+                text, now = (session_start_text if kind == 'hook-start' else prompt_delta_text)(inst, tid)
+                if text:
+                    sys.stdout.buffer.write(text.encode('utf-8'))
+                    sys.stdout.flush()
+                if now is not None:     # saved after the output, so a failed write is delivered again next time
+                    save_delivered(inst, tid, now)
     except BaseException as e:   # noqa: BLE001 - a hook must never break the prompt
         _log_hook_error(inst, kind, tid, e)
     os._exit(0)

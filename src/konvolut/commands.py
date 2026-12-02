@@ -9,11 +9,14 @@ what was done with a note), --by session|check|build (who made the change: the s
 check or a build the owner asked for with a button on the map; the owner's own changes come from the
 page), --replaces N,M (conclude; it takes every following word made of numbers) and --text (inbox N debt).
 `debt` and `note` take all their words as the text, options or not.
+
+The items a command changed on the topic's own card are acknowledged in the session's delivery record
+(context.acknowledge), so that the text before the next message names only what someone else changed.
 """
 import os
 import re
 
-from . import cards
+from . import cards, context
 from .errors import KonvolutError
 from .state import MODE_ARGS, MODE_HOW, MapState, create_topic, topics_by_id
 
@@ -45,6 +48,7 @@ OPTION_RE = re.compile(r'--([A-Za-z][\w-]*)(=.*)?', re.S)
 NUMBERS_RE = re.compile(r'[\d\[\],\s]+')
 NEED_WHY = '--why is needed: say in one line why.'
 NEED_EVIDENCE = 'A done from a check or a build needs the evidence: --why "a commit, a file or a command\'s result".'
+NOT_NOTED = 'Konvolut could not note this change, so it may mention it again with the next message.'
 
 
 def _own_topic(st, env):
@@ -130,8 +134,23 @@ def _by_word(by):
 
 
 def run_command(inst, argv, env=None):
-    """Runs one session command; returns its one-line answer or raises KonvolutError."""
+    """Runs one session command; returns its one-line answer or raises KonvolutError. The items it changed on the
+    topic's own card are acknowledged; when that fails the card is changed all the same, and a second line says
+    that the change may be mentioned again."""
     env = os.environ if env is None else env
+    changed = []
+    said = _command(inst, argv, env, changed)
+    if changed:
+        try:
+            context.acknowledge(inst, env['TOPIC_ID'], changed)
+        except Exception:   # noqa: BLE001 - the card is written: the command did what it was asked
+            said += '\n' + NOT_NOTED
+    return said
+
+
+def _command(inst, argv, env, changed):
+    """run_command without the acknowledgement: the items of the own card it changed are added to changed (keep,
+    confirm, note and new change none that the session is told of)."""
     if not argv:
         raise KonvolutError(USAGE)
     cmd, args = argv[0], argv[1:]
@@ -141,6 +160,10 @@ def run_command(inst, argv, env=None):
         opts, words = _opts(cmd, args)
         nums = _replaces(opts['replaces']) if 'replaces' in opts else []
         it = cards.add_conclusion(inst, t['id'], ' '.join(words), t['name'], nums)
+        changed.append(it)
+        if nums:        # the conclusions it replaced, archived in the same write
+            card = cards.load_card(inst, t['id'])
+            changed += [c for c in (card.numbered('conclusions', n) for n in nums) if c is not None]
         said = 'Conclusion [%d] recorded in the card of topic "%s" (%s).' % (it['num'], t['label'], it['date'])
         if nums:
             said += ' Archived as replaced by [%d]: %s.' % (it['num'], ', '.join('[%d]' % n for n in nums))
@@ -148,6 +171,7 @@ def run_command(inst, argv, env=None):
     if cmd == 'debt':
         t, _ = _own_topic(st, env)
         it = cards.add_debt(inst, t['id'], ' '.join(args), t['name'])
+        changed.append(it)
         return 'Debt [%d] added to the card of topic "%s".' % (it['num'], t['label'])
     if cmd in ('done', 'drop', 'defer', 'reopen', 'keep'):
         t, _ = _own_topic(st, env)
@@ -166,6 +190,7 @@ def run_command(inst, argv, env=None):
         status = {'done': 'done', 'drop': 'dropped', 'defer': 'deferred', 'reopen': 'open'}[cmd]
         it = cards.set_debt_status(inst, t['id'], num, status, words[1] if cmd == 'defer' else None, by,
                                    _why(opts, by, missing=NEED_EVIDENCE if cmd == 'done' else NEED_WHY))
+        changed.append(it)
         word = {'done': 'is done', 'dropped': 'is dropped', 'deferred': 'is deferred until ' + it['until'],
                 'open': 'is open again'}[status]
         return 'Debt [%d] in topic "%s" %s%s.' % (it['num'], t['label'], word, _by_word(by))
@@ -178,12 +203,14 @@ def run_command(inst, argv, env=None):
         num = _num(words[0], 'conclusion')
         if cmd == 'restore':
             it = cards.set_conclusion_state(inst, t['id'], 'active', num=num)
+            changed.append(it)
             return 'Conclusion [%d] in topic "%s" holds again.' % (it['num'], t['label'])
         if cmd == 'confirm':
             it = cards.confirm_conclusion(inst, t['id'], num, _why(opts, 'check'))
             return 'Conclusion [%d] in topic "%s" still holds (checked).' % (it['num'], t['label'])
         by = _who(cmd, opts)
         it = cards.set_conclusion_state(inst, t['id'], 'archived', by, _why(opts, by, True), num=num)
+        changed.append(it)
         return 'Conclusion [%d] in topic "%s" is archived%s.' % (it['num'], t['label'], _by_word(by))
     if cmd == 'inbox':
         t, _ = _own_topic(st, env)
@@ -199,8 +226,10 @@ def run_command(inst, argv, env=None):
         why = _why(opts, 'session', fate != 'debt')
         if fate == 'debt':
             note, debt = cards.set_note_fate(inst, t['id'], 'debt', 'session', why, num=num, text=opts.get('text'))
+            changed += [note, debt]
             return 'Note [%d] in topic "%s" became debt [%d].' % (note['num'], t['label'], debt['num'])
         note = cards.set_note_fate(inst, t['id'], fate, 'session', why, num=num)
+        changed.append(note)
         return 'Note [%d] in topic "%s" is %s.' % (note['num'], t['label'], fate)
     if cmd == 'note':
         t, by_id = _own_topic(st, env)
