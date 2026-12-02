@@ -1,6 +1,7 @@
 """konvolut migrate: extract, check, apply and install-skill on invented sessions and maps."""
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -437,8 +438,10 @@ def test_apply_into_an_existing_map_appends_and_preserves(tmp_path, src, inst):
     # the card got only what it did not have, with the planned dates; nothing else on it changed
     g = read(inst.card_path('garden'))
     assert g.count('Beds go to the south side.') == 1
-    assert '- 2026-02-11 · Clay needs sand.' in g and '- [4] open · 2026-02-11 · Buy a hose.' in g
-    assert all(line in g.split('\n') for line in CARDS['garden'].split('\n'))
+    assert '- [3] 2026-02-11 · Clay needs sand.' in g and '- [4] open · 2026-02-11 · Buy a hose.' in g
+    # (the conclusions written before items had numbers got theirs: that is all that changed in their lines)
+    unnumbered = [re.sub(r'^- \[\d+\] (?=\d{4}-)', '- ', line) for line in g.split('\n')]
+    assert all(line in unnumbered for line in CARDS['garden'].split('\n'))
     # the past messages of other sessions are kept
     past = json.load(open(inst.past_messages_path))
     assert past['topics']['attic'] == [dict(other, msg='old2', num=2)] and past['topics']['garden'][0] == other
