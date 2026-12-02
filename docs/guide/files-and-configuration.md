@@ -18,16 +18,21 @@ hand:
 Where the beds go and what grows in them.
 
 ## Conclusions
-- 2026-03-01 · Beds go to the south side.
-- 2026-03-04 09:12:40 · The soil is clay: add sand.
+- [1] 2026-03-01 · Beds go to the south side.
+- [2] 2026-03-04 09:12:40 · The soil is clay: add sand. · archived 2026-03-20 10:00:00 by check: the soil test showed loam
+- [3] 2026-03-06 10:15:02 · Carrots need full sun. · checked 2026-03-20 10:02:11 by check: the shaded bed still grows thin ones
 
 ## Debts
 - [1] open · 2026-03-01 14:05:09 · Buy seeds for carrots.
-- [2] done · 2026-03-02 18:30:00 · Measure the beds.
-- [3] deferred until 2026-04-01 · 2026-03-03 11:02:57 · Build a greenhouse.
+- [2] done · 2026-03-02 18:30:00 · Measure the beds. · by build: the sizes are in beds.txt
+- [3] deferred until 2026-04-01 · 2026-03-03 11:02:57 · Build a greenhouse. · by owner
+- [4] open · 2026-03-03 12:00:00 · Fix the tap. · checked 2026-03-20 10:06:30 by check: it still drips
+- [5] open · 2026-03-07 09:00:00 · Check the beams. (from a note of topic "Attic")
 
 ## Inbox
-- 2026-03-05 16:44:21 · new · from kitchen "Kitchen" · Herbs could grow on the kitchen sill.
+- [1] 2026-03-05 16:44:21 · new · from kitchen "Kitchen" · Herbs could grow on the kitchen sill.
+- [2] 2026-03-06 08:10:00 · read · from attic "Attic" · Check the beams. · debt [5] 2026-03-07 09:00:00 by session
+- [3] 2026-03-06 08:20:00 · read · from shed "Shed" · The mower is sold. · noted 2026-03-07 09:01:00 by session: nothing here used it
 ```
 
 The parts of an item line are separated by a middle dot (the character U+00B7), not by a full stop. A new
@@ -41,12 +46,29 @@ card also holds a short comment under its title that explains these line formats
   and debts brought in by `konvolut migrate`: they carry the day of the old conversation (or, for a debt
   without one, the day of the import).
 
-**Debts and notes:**
+**Numbers:** conclusions, debts and notes each have their own numbers in square brackets, used by the
+card commands (see [Card commands for topic sessions](commands.md#card-commands-for-topic-sessions)). A
+line without one (added by hand, or written by an older version) gets the next free number the next time
+the program writes the card, which it does before it shows that number anywhere.
 
-- The number in square brackets is the debt's number, used by `done`, `drop` and `defer`.
-- A deferral's `until` is a date. From that day on the debt counts as open again (the line itself is not
-  rewritten; see [The card](using-the-map.md#the-card)).
-- A note is `new` or `read`; `from` names the sending topic's id and short name.
+**Who and why:** a numbered line may end with a tail that says who changed the item last and why:
+`by owner` (you, on the page), `by session`, `by check` or `by build`, then, after a colon, the reason in
+one line.
+
+- A reason never holds the middle dot (the program writes a comma for it), and the program writes an item
+  whose own text ends like a tail with a comma there, so the line reads back the same.
+- On a debt the tail is just that, or `checked STAMP by check: ...` when a check kept it (its own stamp
+  stays that of its last status change).
+- On a conclusion it is `archived STAMP by ...` (sessions no longer receive it) or
+  `checked STAMP by check: ...`.
+- A note is `new` until its fate is decided and `read` after, and its tail names the fate: `noted`,
+  `obsolete` or `debt [N]` (the debt it became), with a stamp of its own. A `read` note without a tail
+  counts as noted (an older version's "mark read"). `from` names the sending topic's id and short name.
+- You can do the same by hand: add ` · archived by owner` to archive a conclusion, delete the tail to
+  restore it.
+
+**Deferred debts:** a deferral's `until` is a date. From that day on the debt counts as open again (the
+line itself is not rewritten; see [The card](using-the-map.md#the-card)).
 
 **The About section** is the topic's description: the card's Settings tab shows it, and the topic's session
 gets it in its start-up text. Editing it here is the way to change a topic's description.
@@ -56,6 +78,8 @@ gets it in its start-up text. Editing it here is the way to change a topic's des
 - The parser is lenient: `- [ ] text`, `- [x] text`, a debt line without number or status, and dates
   written as DD.MM.YYYY are understood. Such a line is rewritten in the usual form only when the program
   changes that item.
+- A tail is read only on a numbered line: a line without a number is read exactly as older versions read
+  it, all of its rest being text.
 - It never touches lines and sections it does not know. Indented lines under an item are kept as they are.
 - Every change re-reads the file under one lock and replaces it in one step, so your edits and the
   sessions' edits do not overwrite each other. If you save the file in an editor while the program is

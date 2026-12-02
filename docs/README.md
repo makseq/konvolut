@@ -44,6 +44,9 @@ Design records:
   above the terminal (their order, Ctrl+Tab and Ctrl+Alt+digit from the map and from the terminal), and the
   settings panel behind the gear in the header (the terminal's colour theme, background, font, size and
   line height, kept for all maps and sent to the running terminals).
+- [design/card-actions.md](design/card-actions.md): working a card: numbered conclusions and notes, who changed
+  an item, when and why, the fate of a note, archived conclusions, the new session commands, and the card's
+  buttons that type a request (check, build, check all, process) into the topic's own session.
 
 Research notes:
 

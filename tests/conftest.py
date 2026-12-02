@@ -16,7 +16,7 @@ if SRC not in sys.path:
 from konvolut import cards  # noqa: E402
 from konvolut.config import Instance  # noqa: E402
 from konvolut.server import App, make_server  # noqa: E402
-from konvolut.terminal import Terminal  # noqa: E402
+from konvolut.terminal import STAYED, Terminal  # noqa: E402
 
 REPO = os.path.dirname(SRC)
 EXE = os.path.join(REPO, 'bin', 'konvolut')
@@ -236,13 +236,19 @@ def inst(home):
 
 
 class FakeTerminal(Terminal):
-    """Tabs in memory; open_tab records what would have been started."""
+    """Tabs in memory; open_tab records what would have been started, send_request what would have been typed
+    (screen: per topic what its session shows, 'box' when not set: the input box, empty; 'draft': the owner's
+    text in it; 'none': no box, a dialog or a session starting; 'stuck': the request stays in the box)."""
+
+    takes_requests = True
 
     def __init__(self, reachable=True):
         self.reachable = reachable
         self.list = []
         self.opened = []
         self.raised = 0
+        self.screen = {}
+        self.sent = []
 
     def tabs(self, fresh=False):
         if not self.reachable:
@@ -266,6 +272,15 @@ class FakeTerminal(Terminal):
 
     def raise_window(self):
         self.raised += 1
+
+    def send_request(self, topic_id, text):
+        screen = self.screen.get(topic_id, 'box')
+        if screen in ('none', 'draft'):
+            return 'hold', 'no_box' if screen == 'none' else 'draft'
+        if screen == 'stuck':
+            return 'failed', STAYED
+        self.sent.append((topic_id, text))
+        return 'sent', ''
 
 
 class Server:

@@ -116,13 +116,16 @@ Every topic has a card. It holds:
 - an **inbox** of notes from other topics.
 
 Sessions write to their card with short commands; you can work on the card in the page, or edit the card
-file by hand (see [The card file](files-and-configuration.md#the-card-file)).
+file by hand (see [The card file](files-and-configuration.md#the-card-file)). Every item says who changed
+it last, when and why. With the terminal in the map window, buttons on the card also ask the topic's own
+session to check or implement a debt, to check the conclusions and to sort out the inbox (see
+[Working the card](#working-the-card)).
 
 The card has four tabs; the browser remembers the one you chose:
 
 - **Debts**: the inbox on the left, the debts on the right. The tab shows the number of open debts and of
-  unread notes.
-- **Conclusions**, with their number.
+  undecided notes (notes whose fate is not decided yet).
+- **Conclusions**, with the number of those that hold (archived ones are not counted).
 - **Conversation**: the topic's messages, imported earlier messages first, then its own session's. It
   reads as a conversation, oldest first.
 - **Settings**: the topic's links in both directions, its colour and its description.
@@ -130,13 +133,18 @@ The card has four tabs; the browser remembers the one you chose:
 The lists of notes, debts and conclusions show the newest item first. File paths and text written in
 backticks in an item are shown as code.
 
-What you can do on the card:
+What you can do on the card yourself, with either terminal:
 
 - **Add a debt** or **add a conclusion**: the field above the list, then "Add".
 - **On an open debt**: "done", "drop", or "defer until..." a date after today. Deferred debts, and done and
   dropped ones, are folded into groups below the open ones; each has "reopen".
-- **On a note**: "mark read", or "make a debt", which turns the note into an open debt of this topic (and
-  marks the note read).
+- **On a conclusion**: "archive" (sessions stop receiving it, and it moves to the folded "Archived" list)
+  or "restore".
+- **On a note from another topic**: its fate. "make a debt" turns it into an open debt of this topic with
+  the note's text, "noted" says you have taken it into account, and "obsolete" that it no longer matters.
+  "back to inbox" makes it undecided again, except for a note that became a debt (its debt carries on).
+  The inbox lists the undecided notes, and they are what its count, the count on the Debts tab and a
+  dot's tooltip count; the decided ones are in the folded "Decided" list.
 - **In the Settings tab**: add, change or remove a link (see [Links between topics](#links-between-topics)),
   see which topics look at this one, and choose the topic's colour. The description is shown there as the
   card file has it.
@@ -154,6 +162,72 @@ the topic. Details:
 - In a topic you create on the page nothing is new; in one created by a session, everything it holds is new
   until you have visited it.
 
+## Working the card
+
+**Who and why.** The head line of every item says who changed it last and when, in short words:
+"dropped · by check · 2 Dec", "archived · manually · 2 Nov", "became debt [11] · by session · 2 Dec",
+or "checked 2 Dec" on an open debt or a conclusion that a check found still true. "Manually" is you on
+the page, "by session" the topic's session on its own, "by check" and "by build" the session answering
+one of the requests below. When a reason was given, these words are a button: a click, Enter or Space
+opens a small box with the reason and, under it, who and the full time; Esc, a click elsewhere or a
+second click closes it. An item closed before this was recorded shows its status and day alone ("done ·
+2 Mar").
+
+**Requests to the session**, only with the terminal in the map window:
+
+- "check" on an open or deferred debt: the session looks whether it is still needed. It marks the debt
+  done only with evidence (a commit, a file, a command's result), drops it when it has lost its meaning,
+  and otherwise keeps it (the debt stays as it was, marked "checked"), always with the reason.
+- "build" on an open debt: the session implements it and marks it done with what was done, or says in
+  one line what is missing.
+- "check all" at the top of the Debts column: one request for all open debts, which the session ends
+  with one line such as "checked 12: 3 done, 2 dropped, 7 kept". While it is there, the single debts'
+  "check" does nothing (their "build" still works).
+- "check" on a conclusion that holds, and "check all" at the top of the Conclusions tab: the session
+  confirms each conclusion that still holds (marked "checked", with why) and archives each one that does
+  not, with the reason ("replaced by [M]" when a newer conclusion replaces it).
+- "process" at the top of the Inbox: the session decides the fate of every undecided note. With no
+  undecided note it reads "processed" and does nothing.
+
+A request is one line of text that starts with "Konvolut request:" and names the exact konvolut
+commands to run (see [Card commands for topic sessions](commands.md#card-commands-for-topic-sessions)).
+The map types it into the topic's terminal and presses Enter, as if you had typed it, so you watch the
+session work on it in the terminal on the left and can argue with its verdict there. A busy session gets
+it at once: Claude Code queues it and shows it to the agent at its next step. A line next to the button
+(under the heading for a whole column) says where the request is: "waiting to be sent", "sending...",
+"sent to the session", or:
+
+- "opening the session...": the topic had no open session, so the map opened it at once (in the
+  background if you have moved on to another topic) and sends the request once Claude Code is ready;
+- "held: the session is asking you something": a question, a plan or a permission waits for your
+  answer, and typed text would answer it, so the request waits until it is answered;
+- "held: the session is starting, or shows a menu or a dialog": no input box is on its screen;
+- "held: you have unsent text in the session's input": the request waits until you send or clear it.
+
+A sent request stays on the card until every item it named has changed there since (the session's
+verdict, or a change of your own), or until the session closes; a build the session could not finish
+leaves its debt as it was, so its line stays until you forget it. The small x on the line withdraws a
+request that is held, or forgets one that was sent (the session keeps it). The same request cannot be
+made twice while its line is there: its button says so in its tooltip and does nothing, as does a
+button with nothing to do. A request that waits is made again from the card right before it is typed,
+so it names the items as they are then.
+
+A request that cannot be sent is removed, and the message bar says why, for example: the card changed
+while it waited and left it nothing to do (you decided the only undecided note yourself), the session
+did not open within 30 seconds, the terminal stopped answering for 30 seconds, or a dialog opened or you
+typed in the session while the request was being typed. In those last two cases nothing is pressed, and
+the request's text may be left in the session's input or in a question's answer field. Requests are kept
+in the map server's memory only: when the server restarts, the held ones are lost (click again; the sent
+ones are already in the session).
+
+With the kitty terminal the request buttons are not shown: before the map types into a session it
+reads the session's input box from the screen, which it can do only with tmux so far. Everything else
+in this section works with kitty too.
+
+Sessions learn the commands from their start-up text. A session that was already running when
+Konvolut was updated is told about them once: with your next message, or when it is resumed or its
+conversation is compacted, whichever comes first.
+
 ## Links between topics
 
 Topics are not isolated: a link from topic A to topic B says how much A sees of B.
@@ -170,6 +244,8 @@ When a session gets it:
   what it sees in other topics.
 - Before each of your messages it gets only what changed since then: new conclusions and debts in the
   topics it sees, changed links, new notes. When nothing changed, nothing is added.
+- Archived conclusions are never sent, and notes come with the request to decide at once what becomes of
+  each one (see [Working the card](#working-the-card)).
 - Texts are kept under Claude Code's 10 000 character limit for hook output: long lists show their latest
   items and point to the card file.
 
@@ -199,7 +275,9 @@ Keys:
 
 Mouse:
 
-- Clicking a dot makes its topic current.
+- Clicking a dot (or the key cap beside one) makes its topic current; with the terminal in the map
+  window it also puts the keyboard into that topic's terminal, as clicking its tab does. A click on an
+  empty spot of the map gives the map the keyboard.
 - The mouse wheel zooms.
 - Pressing on an empty spot and dragging moves the map. With Space held, dragging moves the map from
   anywhere, also from a dot (which then stays in place).
@@ -249,7 +327,7 @@ explains the lines and marks, and hovering a dot lists them in words.
   ways, each half of the line is one direction.
 
 Hovering a dot also says whether its topic's session is open (its tab, with the kitty terminal), its
-number of open debts and unread notes, and the marks above. Sessions opened by an older version of
+number of open debts and undecided notes (notes whose fate is not decided yet), and the marks above. Sessions opened by an older version of
 Konvolut may show none of these marks until they are started again (see [Updating](install.md#updating)).
 
 ## When sessions start

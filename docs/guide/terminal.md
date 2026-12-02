@@ -55,7 +55,9 @@ topic's colour and short name.
 
 ## Moving the keyboard
 
-- Clicking a dot or using the arrow keys on the map keeps the keyboard on the map.
+- Clicking a dot (or the key cap beside one) makes its topic current and puts the keyboard into its
+  terminal, as clicking its tab does. The arrow keys on the map keep the keyboard on the map; a click on
+  an empty spot of the map gives the map the keyboard.
 - **Ctrl+Alt+arrows** in the terminal switch topics and keep the keyboard in the terminal: it goes into the
   new topic's terminal.
 - **Ctrl+Alt+N** in the terminal opens the new-topic form with the keyboard in its name field; when the
@@ -103,7 +105,8 @@ The gear is not shown with the kitty terminal, nor while the map server is older
 - **Switching is instant.** Each topic's terminal is loaded once and kept, so switching topics on the map
   is instant.
 - **Giving it the keyboard reloads it.** When the keyboard has to go into a terminal that is already
-  loaded (Ctrl+Alt+arrows, Ctrl+Alt+Space, closing the form), that terminal is loaded again. This takes a
+  loaded (clicking a dot or a tab, Ctrl+Alt+arrows, Ctrl+Alt+Space, closing the form), that terminal is
+  loaded again. This takes a
   fraction of a second and loses nothing (tmux keeps the screen): the browser does not let the map page
   put the keyboard back into a terminal that lost it.
 - **The terminal's own keys go through tmux.** Keys typed in the terminal do not reach the map page,

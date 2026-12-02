@@ -7,7 +7,12 @@
   prompt_delta_text   UserPromptSubmit hook: only what changed since the last delivery,
                       nothing at all when nothing changed
 
-What a session has already been told is kept in run/delivered/<topic id>.json.
+What a session has already been told is kept in run/delivered/<topic id>.json: {v, links, c, d, n}, see
+delivered_now. A record without "v" was written before conclusions and notes had numbers and fates: the
+session is told the commands that use them once (update_lines), with its next message or in its next
+SessionStart text (a compaction of a running session runs it too), whichever comes first. Archived
+conclusions are never sent; decided notes are not listed. The own card is read with cards.ready_card, so
+a number a session is shown is the one in the file.
 
 The hooks also leave time marks for the map in run/activity/: <topic id>.prompt and .stop (epoch
 seconds): when the owner last sent the session a message (UserPromptSubmit) and when the agent last
@@ -32,7 +37,7 @@ import sys
 import time
 
 from . import cards
-from .cards import DOT, ELLIPSIS, load_card, open_debts
+from .cards import DOT, ELLIPSIS, active_conclusions, load_card, open_debts, ready_card, undecided_notes
 from .state import MODE_HOW, MODE_ORDER, MODES, MapState, topics_by_id
 from .storage import atomic_write
 
@@ -41,6 +46,10 @@ from .storage import atomic_write
 LIMIT = 9000
 CAPS = {'own': (10, 420), 'debts': (15, 300), 'notes': (10, 300), 'link': (5, 260), 'link_debts': (6, 200)}
 SEP = ' ' + DOT + ' '
+# The version of the delivery records: a record without "v" was written before the cards had numbers, fates and
+# the commands that use them, so its session is told about them once (update_lines) with its next message or
+# SessionStart text.
+DELIVERED_V = 2
 
 
 def _caps(scale):
@@ -64,6 +73,12 @@ def _concl(it, n):
     return '- ' + (it['date'] + SEP if it['date'] else '') + _cut(it['text'], n)
 
 
+def _own_concl(it, n):
+    """A conclusion of the session's own topic, with the number its commands take. Another topic's conclusions
+    are shown without one, so a session never archives its own [N] thinking of another topic's."""
+    return '- [%d] ' % it['num'] + (it['date'] + SEP if it['date'] else '') + _cut(it['text'], n)
+
+
 def _debt(it, n):
     extra = ' (was deferred until %s, the date has passed)' % it['until'] if it['status'] == 'deferred' else ''
     return '- [%d] %s%s' % (it['num'], _cut(it['text'], n), extra)
@@ -76,7 +91,8 @@ def _label(by_id, tid):
 def _note(by_id):
     def fmt(it, n):
         sender = it['from_label'] or _label(by_id, it['from']) or '?'
-        return '- %s%sfrom "%s" (%s): %s' % (it['date'], SEP, sender, it['from'] or '?', _cut(it['text'], n))
+        return '- [%d] %sfrom "%s" (%s): %s' % (it['num'], it['date'] + SEP if it['date'] else '', sender,
+                                                it['from'] or '?', _cut(it['text'], n))
     return fmt
 
 
@@ -145,16 +161,19 @@ def session_start_text(inst, tid):
     st = MapState(inst).load()
     by_id = topics_by_id(st)
     t = by_id[tid]
-    card = load_card(inst, tid)
+    card = ready_card(inst, tid)        # the numbers it shows are in the file
     path = inst.card_path(tid)
     now = datetime.datetime.now()
-    concl = card.items('conclusions') if card else []
+    T = inst.executable
+    concl = active_conclusions(card)
     debts = open_debts(card)
     other = [d for d in (card.items('debts') if card else []) if cards.debt_state(d) != 'open']
-    notes = [n for n in (card.items('inbox') if card else []) if n['status'] == 'new']
+    notes = undecided_notes(card)
     links = out_links(st, tid, by_id)
     lcards = {l['to']: load_card(inst, l['to']) for l in links}
     own_hist = history_file(inst, tid)
+    prev = load_delivered(inst, tid)
+    update = prev is not None and 'v' not in prev       # a running session that has not been told yet
     sections = []
 
     def build(cap):
@@ -170,14 +189,20 @@ def session_start_text(inst, tid):
                      'the messages an import put at its start; search in it or read it in parts).'
                      % (own_hist, _size_kb(own_hist)))
         L.append(_read_own(inst, tid))
-        L += ['', '## Conclusions of this topic']
-        L += _list(concl, _concl, path, cap['own']) if concl else ['- (none yet)']
-        L += ['', '## Open debts of this topic (the number in brackets is for the done, drop and defer commands)']
+        if update:
+            L += [''] + update_lines(inst, tid)
+        L += ['', '## Conclusions of this topic (the number in brackets is for %s archive N --why "..."; a new '
+              'conclusion that replaces some names them: %s conclude "text" --replaces N,M)' % (T, T)]
+        L += _list(concl, _own_concl, path, cap['own']) if concl else ['- (none yet)']
+        L += ['', '## Open debts of this topic (the number in brackets is for the done, drop, defer and reopen '
+              'commands; add --why "one line" to say why)']
         L += _list(debts, _debt, path, cap['debts']) if debts else ['- (none)']
         if other:
             L.append('%d more debts are closed or deferred: they are in the card file.' % len(other))
         if notes:
-            L += ['', '## New notes for this topic from other topics']
+            L += ['', '## Undecided notes for this topic from other topics (decide the fate of each one now: %s inbox '
+                  'N debt, %s inbox N noted --why "what you did with it" or %s inbox N obsolete --why "the reason")'
+                  % (T, T, T)]
             L += _list(notes, _note(by_id), path, cap['notes'])
             sections.append((len(L), None))
         if links:
@@ -193,7 +218,7 @@ def session_start_text(inst, tid):
                 sections.append((len(L), o['id']))
                 continue
             L.append('### "%s" (%s): this topic sees %s in it. Card: %s' % (o['label'], o['id'], MODE_HOW[l['mode']], op))
-            oconcl = oc.items('conclusions') if oc else []
+            oconcl = active_conclusions(oc)
             L.append('Conclusions:')
             L += _list(oconcl, _concl, op, cap['link']) if oconcl else ['- (none yet)']
             if l['mode'] == 'full_history':
@@ -214,8 +239,9 @@ def session_start_text(inst, tid):
 
 
 def delivered_now(inst, st, tid, by_id, card=None, lcards=None):
-    """What this topic's session has seen: conclusions (and for "sees everything" open debts) of
-    the topics it sees, by key, and the keys of its incoming notes."""
+    """What this topic's session has seen: conclusions that hold (and for "sees everything" open debts) of
+    the topics it sees, by key, and the keys of its incoming notes, decided or not. An archived conclusion is
+    left out, so it is never sent, and one restored is sent again."""
     lcards = {} if lcards is None else lcards
     card = card if card is not None else load_card(inst, tid)
     links, c, d = {}, {}, {}
@@ -226,11 +252,11 @@ def delivered_now(inst, st, tid, by_id, card=None, lcards=None):
             continue
         oc = lcards[to] if to in lcards else load_card(inst, to)
         lcards[to] = oc
-        c[to] = [it['key'] for it in (oc.items('conclusions') if oc else [])]
+        c[to] = [it['key'] for it in active_conclusions(oc)]
         if l['mode'] == 'full_history':
             d[to] = [it['key'] for it in open_debts(oc)]
     n = [it['key'] for it in (card.items('inbox') if card else [])]
-    return {'links': links, 'c': c, 'd': d, 'n': n}
+    return {'v': DELIVERED_V, 'links': links, 'c': c, 'd': d, 'n': n}
 
 
 def delivered_path(inst, tid):
@@ -241,7 +267,30 @@ def save_delivered(inst, tid, data):
     atomic_write(delivered_path(inst, tid), json.dumps(data, ensure_ascii=False))
 
 
+def load_delivered(inst, tid):
+    """The topic's delivery record, or None when there is none (or it cannot be read)."""
+    try:
+        with open(delivered_path(inst, tid), encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 # ---------- before each prompt ----------
+
+def update_lines(inst, tid):
+    """Told once to a session whose delivery record is older than the card's numbers and fates (no "v"): its
+    start-up text and its last SessionStart text did not name these commands."""
+    return ['Konvolut update: the cards have new commands (run them as %s COMMAND).' % inst.executable,
+            '- conclude "text" --replaces N,M: a conclusion that replaces conclusions N and M (they are archived).',
+            '- archive N --why "reason": conclusion N no longer holds; confirm N --why "reason": it still holds; '
+            'restore N: it holds again.',
+            '- keep N --why "reason": debt N is still needed.',
+            '- done N and drop N take --why "the evidence, or the reason".',
+            '- inbox N debt | noted --why "what you did" | obsolete --why "the reason": the fate of note N; decide '
+            'it for every new note.',
+            'The numbers of this topic\'s conclusions, debts and notes are in its card: %s.' % inst.card_path(tid)]
+
 
 def prompt_delta_text(inst, tid):
     """Only what is new for the session since the last delivery: (text or '', what is delivered now)."""
@@ -249,16 +298,14 @@ def prompt_delta_text(inst, tid):
     by_id = topics_by_id(st)
     if tid not in by_id:
         return '', None
-    try:
-        with open(delivered_path(inst, tid), encoding='utf-8') as f:
-            prev = json.load(f)
-    except (OSError, ValueError):
-        prev = None
-    card = load_card(inst, tid)
+    prev = load_delivered(inst, tid)
+    card = ready_card(inst, tid)        # the numbers it shows are in the file
     lcards = {}
     now = delivered_now(inst, st, tid, by_id, card, lcards)
     if prev is None:
         return '', now          # nothing delivered yet (no SessionStart): start counting from here
+    update = 'v' not in prev
+    T = inst.executable
     plan = []
     for to, mode in now['links'].items():
         oc = lcards.get(to)
@@ -266,7 +313,7 @@ def prompt_delta_text(inst, tid):
         new_c = new_d = []
         if mode != 'occasional_reference':
             pc = set(prev.get('c', {}).get(to, []))
-            new_c = [it for it in (oc.items('conclusions') if oc else []) if it['key'] not in pc]
+            new_c = [it for it in active_conclusions(oc) if it['key'] not in pc]
         if mode == 'full_history':
             pd = set(prev.get('d', {}).get(to, []))
             new_d = [it for it in open_debts(oc) if it['key'] not in pd]
@@ -274,15 +321,20 @@ def prompt_delta_text(inst, tid):
             plan.append((to, mode, was, new_c, new_d))
     gone = [to for to in prev.get('links', {}) if to not in now['links'] and to in by_id]
     pn = set(prev.get('n', []))
-    new_n = [it for it in (card.items('inbox') if card else []) if it['key'] not in pn]
-    if not plan and not gone and not new_n:
+    # a note decided before the session saw it (by the owner) counts as delivered and is not shown
+    new_n = [it for it in undecided_notes(card) if it['key'] not in pn]
+    if not plan and not gone and not new_n and not update:
         return '', now
 
     sections = []
 
     def build(cap):
         del sections[:]
-        L = ['# Konvolut: new since the previous message']
+        L = update_lines(inst, tid) if update else []
+        if not plan and not gone and not new_n:
+            return L
+        L += [''] if L else []
+        L.append('# Konvolut: new since the previous message')
         for to, mode, was, new_c, new_d in plan:
             o = by_id[to]
             op = inst.card_path(to)
@@ -308,7 +360,8 @@ def prompt_delta_text(inst, tid):
             L += ['', 'This topic no longer sees "%s" (%s).' % (by_id[to]['label'], to)]
             sections.append((len(L), to))
         if new_n:
-            L += ['', 'New notes for this topic:']
+            L += ['', 'New notes for this topic (decide the fate of each one now: %s inbox N debt, %s inbox N noted '
+                  '--why "..." or %s inbox N obsolete --why "..."):' % (T, T, T)]
             L += _list(new_n, _note(by_id), inst.card_path(tid), cap['notes'])
             sections.append((len(L), None))
         return L
@@ -353,24 +406,35 @@ def startup_text(inst, t):
         'At the start of the session (and after the conversation is compacted) you receive the fresh card of this '
         'topic and what it sees in other topics. Before each message of the owner you receive only the changes: new '
         'conclusions in the topics this topic sees, and new notes for it. If nothing changed, nothing arrives.',
+        'Requests from the map start with "Konvolut request:": the owner sent them with a button on the card. Do '
+        'what they say, run the commands they name, and answer in one line.',
         '',
         '## Card commands (run them through Bash exactly in this form, the topic is detected automatically)',
-        '- %s conclude "text": record a conclusion of this topic.' % T,
+        '- %s conclude "text": record a conclusion of this topic. If it replaces earlier conclusions of this topic, '
+        'name them: %s conclude "text" --replaces 4,7 (they are archived as replaced).' % (T, T),
         '- %s debt "text": add a debt.' % T,
-        '- %s done N: debt number N is done; %s drop N: dropped; %s defer N YYYY-MM-DD: deferred until that date. '
-        'The debt number is in square brackets in the card.' % (T, T, T),
+        '- %s done N: debt number N is done; %s drop N: dropped; %s defer N YYYY-MM-DD: deferred until that date; '
+        '%s reopen N: open again. Add --why "one line" to say why (for done: the evidence, such as a commit, a file '
+        'or a command\'s result).' % (T, T, T, T),
+        '- %s keep N --why "reason": a check found debt number N still needed.' % T,
+        '- %s archive N --why "reason": conclusion number N no longer holds (sessions stop receiving it); %s confirm '
+        'N --why "reason": a check found it still holds; %s restore N: it holds again.' % (T, T, T),
+        '- %s inbox N debt | noted --why "what you did with it" | obsolete --why "the reason": the fate of note '
+        'number N in this topic\'s inbox; debt turns it into an open debt (--text "..." words it yourself).' % T,
         '- %s note topic_id "text": send a note to another topic.' % T,
         '- %s new "name" "first thought" --mode conclusions: create a new topic next to this one. '
         '--mode says how the new topic sees this one: all (everything), conclusions (only conclusions), sometimes '
         '(occasionally looks in), none (no link). The owner\'s screen does not switch to it; its session starts '
         'when the owner opens it.' % T,
-        'Each command answers with one line. Each item is one line of text, short and to the point.',
+        'Each command answers with one line. Each item is one line of text, short and to the point. The numbers are '
+        'in square brackets in the card and in the texts Konvolut sends.',
         '',
         '## When to use them',
         '- As soon as a decision is made or a result is obtained, record a conclusion in one or two sentences right '
         'away. Do not wait for the end of the conversation.',
         '- If something is left unfinished or postponed, add a debt. When a debt is closed, mark it.',
         '- If a finding concerns another topic, send that topic a note.',
+        '- Give every new note from another topic its fate as soon as you receive it.',
         '- If the owner starts talking about another idea, say so in one line and offer to create a new topic for it '
         '(the new command) or to switch to an existing topic on the map. Do not create a topic without the owner\'s '
         'consent.',

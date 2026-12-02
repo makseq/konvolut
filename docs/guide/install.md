@@ -75,17 +75,28 @@ the command, see [Uninstall](#uninstall).
 ## Updating
 
 ```
+konvolut stop                        # in every project folder whose map is running
 cd /path/to/konvolut && git pull
-konvolut stop && konvolut start      # in every project folder whose map is running
+konvolut start                       # in each of those folders again
 ```
+
+Stop the maps before you update, not after. Topic sessions, their hooks and the session commands run the
+checkout's code, so a `git pull` reaches them at once, while a running map server and an open map page keep
+the code they started with. This matters most when an update changes the lines of the card files, as the
+one that numbered conclusions and notes did: an older server reads such lines wrongly, and deciding a note
+on its page damages the note's line.
+
+To keep the sessions running instead, end only the map server (`kill $(cat <map folder>/run/server.pid)`),
+update, run `konvolut start`, which then starts only the server (it makes the map's default topic current
+again), and reload the map page.
 
 What updates when:
 
 - The `konvolut` command is the checkout's own, so it runs the new code at once. So do the hooks of
   sessions that are already running: they call the checkout's path.
 - The map page loads its new files the next time the window reloads, but the map server keeps running
-  the old code until the map is restarted. The page does not warn about this, so restart every running map
-  after an update, as above.
+  the old code until the map is restarted. The page does not warn about this, so stop and start every
+  running map, as above.
 - A session keeps the hooks and permissions it was started with until it starts again. `konvolut stop`
   ends the sessions, and they resume when you open their topics.
 - Changes to `config.json` take effect when the map is started again: the map server reads the file when
@@ -200,6 +211,12 @@ All knowledge of that format is in one file, `src/konvolut/sessions.py`, which i
 The rest uses documented features of Claude Code only: command line options, hooks (SessionStart,
 UserPromptSubmit, Stop, StopFailure, PreToolUse for the AskUserQuestion and ExitPlanMode tools, and
 PermissionRequest) and settings.
+
+The one exception is the card's requests to a session (see
+[Working the card](using-the-map.md#working-the-card)): the map types them into the session's terminal only
+while it sees Claude Code's input box on that terminal's screen (a box between two rules that starts with
+the prompt sign), and it reads from the screen whether you have typed something there. If an update draws
+the box differently, the requests wait, with the reason shown on the card, instead of going astray.
 
 ### What Konvolut adds to each Claude Code session
 

@@ -105,9 +105,15 @@ walking past topics starts nothing. Prefer a separate terminal? Sessions can run
 instead. [More](docs/guide/terminal.md)
 
 **Cards that sessions keep up to date.** Conclusions, debts and an inbox of notes from other topics.
-Sessions write them with short commands (`konvolut conclude`, `konvolut debt`, `konvolut note`); you mark
-debts done, dropped or deferred, and turn notes into debts. What changed since your last visit is marked
-"new". Each card is a plain Markdown file. [More](docs/guide/using-the-map.md#the-card)
+Sessions write them with short commands (`konvolut conclude`, `konvolut debt`, `konvolut note`), and every
+item says who changed it last, when and why. You close debts, archive conclusions that no longer hold and
+decide what becomes of each note. What changed since your last visit is marked "new". Each card is a plain
+Markdown file. [More](docs/guide/using-the-map.md#the-card)
+
+**Ask a topic's session from its card.** Buttons on the card ask the topic's own session to check whether
+a debt is still needed, to build it, to check every conclusion or to sort out the inbox. The request is
+typed into the session's terminal, so you watch it work and can argue with its verdict there.
+[More](docs/guide/using-the-map.md#working-the-card)
 
 **Links in three modes.** A link from topic A to topic B says how much A's session sees of B. Make one in
 A's Settings tab: choose B, a mode, and press Link. [More](docs/guide/using-the-map.md#links-between-topics)

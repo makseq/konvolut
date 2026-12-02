@@ -24,10 +24,13 @@ src/konvolut/
   migrate.py            konvolut migrate: extract, check, apply, install-skill
   claude.py             claude command line, hooks and permissions of a topic session
   commands.py           the session commands
+  delivery.py           requests of the card's buttons to a topic's session: the queue, the thread that
+                        types them in, when they are finished
   reader.py             konvolut read: a topic's own conversation and its helpers, page by page
   visits.py             what is "new" since your last visit of a topic
   terminal.py           terminal interface: tmux sessions (the terminal in the map window) and kitty;
-                        the access check of `konvolut term-attach`
+                        the access check of `konvolut term-attach`; typing a request into a session
+                        (tmux only)
   ttyd_page.js          the script konvolut start adds to ttyd's page (Shift+Enter, "Text copied", typing
                         returns to the end, the hidden scrollbar, tab keys, the look; tested with node)
   launcher.py           switching topics, start queue
@@ -49,6 +52,8 @@ src/konvolut/
     js/edges.js         the routes of the current topic's links on the map (plain geometry, tested with node)
     js/rich.js          the file paths and `code` in the texts of card items (tested with node)
     js/order.js         the order of card items on the page, newest first (tested with node)
+    js/fates.js         the card's words for who changed an item, when and why, and for a request's
+                        state (tested with node)
     js/dates.js, constants.js, icons.js, marks.js   small shared parts (icons: the line icons of the
                         buttons; marks: the moving marks of a dot, for the map and the legend)
     js/theme.js         a classic script run before the stylesheet: the chosen colour scheme, so the
@@ -78,7 +83,7 @@ python3 -m pytest
 - The whole suite takes a few seconds and needs no Claude, kitty, ttyd, browser or network.
 - The tests that need tmux skip themselves without it.
 - Without node, these tests skip themselves too: the tests of the link routing, of the card texts' paths,
-  of the card items' order, of the settings panel's logic and of the terminal page's script (their
+  of the card items' order, of the card's who-and-why words, of the settings panel's logic and of the terminal page's script (their
   scripts are in `tests/js/`).
 - No test reads or writes your real maps or Claude Code's projects folder, or runs the real `claude`
   program: the tests use temporary folders.

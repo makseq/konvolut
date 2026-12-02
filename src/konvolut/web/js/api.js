@@ -15,6 +15,9 @@
 //    current topic changes, the map is rebuilt, the topic's card file changed, after every move or focus
 //    answer and after link changes
 //  - a request of the terminal (Ctrl+Alt+N, Ctrl+Alt+Space) is handled once per number
+//  - a request to a topic's session (a card's check, build, check all, process, or withdrawing one) is sent at
+//    once, as a card change is; its state comes with the polls (the state's "requests"), and one poll is made at
+//    once after it was taken, so its line on the card does not wait for the next one
 //  - the settings of a poll answer replace the page's only when no edit of the settings panel and no answer of
 //    its save came after the poll was sent, and no save is on its way (settings.js)
 import { store, setState } from './store.js';
@@ -68,6 +71,14 @@ export function call(path, body) {
       return res;
     })
     .catch(function () { toast(NO_SERVER); return { ok: false }; });
+}
+
+// a request to a topic's session (delivery.py): the answer's message is the toast, a refusal's too (call)
+export function request(body) {
+  return call('/api/request', body).then(function (res) {
+    if (res.ok) { toast(res.message); poll(); }
+    return res;
+  });
 }
 
 export function createTopic(body) {

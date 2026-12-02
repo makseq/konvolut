@@ -34,16 +34,33 @@ change the card files directly, so they work with or without the map server, and
 line.
 
 ```
-konvolut conclude "text"                       record a conclusion
+konvolut conclude "text" [--replaces N,M]      record a conclusion (it replaces conclusions N and M)
 konvolut debt "text"                           add a debt
-konvolut done N | drop N                       debt N is done | dropped
+konvolut done N | drop N | reopen N            debt N is done | dropped | open again
 konvolut defer N YYYY-MM-DD                    defer debt N until that date
+konvolut keep N --why "..."                    a check found debt N still needed
+konvolut archive N --why "..." | restore N     conclusion N no longer holds | holds again
+konvolut confirm N --why "..."                 a check found conclusion N still holds
+konvolut inbox N debt [--text "..."]           note N becomes an open debt (worded by --text)
+konvolut inbox N noted --why "..."             note N is taken into account (or: obsolete --why "...")
 konvolut note TOPIC_ID "text"                  send a note to another topic
 konvolut new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
 ```
 
-- **The debt number** N is the number in square brackets on the card. A debt can only be deferred to a
-  date after today.
+- **N** is the number in square brackets in the card (`3` or `[3]`); conclusions, debts and notes each
+  have their own numbers. A debt can only be deferred to a date after today.
+- **`--why "one line"`** says why: `done`, `drop`, `defer` and `reopen` take it (for done: the evidence,
+  such as a commit, a file or a command's result), and `keep`, `confirm`, `archive` and the fates noted
+  and obsolete always need it.
+- **`--by check`** (on done, drop and archive) and **`--by build`** (on done) say that the change answers
+  one of the card's requests (see [Working the card](using-the-map.md#working-the-card)); such a change
+  needs `--why`. Without `--by` a change is written as the session's own; your own changes come from the
+  page.
+- **`--replaces`**: the conclusions it names (`4,7`, `4, 7` or `[4] [7]`) are archived as "replaced by"
+  the new one in the same write, and nothing is written when one of them is not a conclusion of the topic
+  that holds.
+- **Options are words of their own** (`--why "..."` or `--why=...`), so a quoted text that merely contains
+  `--why` stays text; a word a command does not take is refused rather than lost.
 - **`konvolut new`** creates a topic next to the session's own topic, in the same family. The session is
   asked to do this only with your consent. Your screen does not switch to the new topic; its session
   starts when you open it.
@@ -56,12 +73,9 @@ konvolut new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
   link). `full` and `occasional` are accepted for `all` and `sometimes`. See
   [Links between topics](using-the-map.md#links-between-topics).
 
-**A command for you: `konvolut reopen N`** opens debt N again. Sessions are not told about it, and it is
-not among the commands they may run without asking, so a session that runs it asks for your permission
-first. The "reopen" button on the card does the same.
-
 In your own shell, the card commands need the topic as `TOPIC_ID`, in the project folder or with
-`--project`, for example `TOPIC_ID=garden konvolut reopen 3`.
+`--project`, for example `TOPIC_ID=garden konvolut reopen 3`. Such a change is written as a session's,
+not as yours: the buttons on the card are what writes your own changes.
 
 ## Reading a topic's conversation
 

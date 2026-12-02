@@ -43,7 +43,7 @@ def test_session_start_shows_the_three_link_modes(inst):
     lines = text.split('\n')
     assert lines[0].startswith('# Konvolut: fresh card of topic "Kitchen" (id kitchen) as of ')
     assert '- [1] Order a new tap.' in lines
-    assert '- 2026-03-05 · from "Garden" (garden): Herbs could grow on the kitchen sill.' in lines
+    assert '- [1] 2026-03-05 · from "Garden" (garden): Herbs could grow on the kitchen sill.' in lines
     # sees everything: conclusions, open debts and the conversation file
     i = lines.index('### "Garden" (garden): this topic sees everything in it. Card: %s' % inst.card_path('garden'))
     assert lines[i + 1:i + 6] == ['Conclusions:', '- 2026-03-01 · Beds go to the south side.',
@@ -129,7 +129,9 @@ def test_prompt_delta_link_changes_and_notes(inst):
     assert 'This topic no longer sees "Attic" (attic).' in text
     # the session reads the note's stamp as the card holds it, with the time to the second
     assert re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', note['date'])
-    assert 'New notes for this topic:\n- %s · from "Attic" (attic): Mind the stairs' % note['date'] in text
+    assert ('New notes for this topic (decide the fate of each one now: {0} inbox N debt, {0} inbox N noted --why '
+            '"..." or {0} inbox N obsolete --why "..."):\n- [2] {1} · from "Attic" (attic): Mind the stairs'
+            .format(inst.executable, note['date'])) in text
     set_link(inst, 'kitchen', 'shed', 'occasional_reference')
     text = delta(inst, 'kitchen')
     assert 'this topic now occasionally looks into its data. What it is about: Shed.' in text
@@ -186,8 +188,14 @@ def test_startup_text(inst):
     text = context.startup_text(inst, t)
     assert text.startswith('# This session is about one topic: "Garden" (id garden)\n')
     assert "Answer the owner in the owner's language" in text
-    for cmd in ('conclude', 'debt', 'done', 'drop', 'defer', 'note', 'new'):
+    for cmd in ('conclude', 'debt', 'done', 'drop', 'defer', 'reopen', 'keep', 'archive', 'confirm', 'restore',
+                'inbox', 'note', 'new'):
         assert '%s %s' % (inst.executable, cmd) in text
+    assert '%s conclude "text" --replaces 4,7 (they are archived as replaced)' % inst.executable in text
+    assert 'Add --why "one line" to say why (for done: the evidence' in text
+    assert 'Requests from the map start with "Konvolut request:"' in text
+    assert '- Give every new note from another topic its fate as soon as you receive it.' in text
+    assert 'The numbers are in square brackets in the card and in the texts Konvolut sends.' in text
     assert 'The earlier conversation of this topic is in the file %s' % os.path.join(inst.history_dir, 'garden.md') in text
     assert 'can be read page by page with %s read [TOPIC_ID]' % inst.executable in text
     assert ('apart from the messages an import copied from it to the start of this session (between Konvolut\'s '
@@ -383,3 +391,140 @@ def test_hooks_never_fail(home, inst):
     with open(os.path.join(home, 'config.json'), 'w') as f:
         f.write('[')
     assert hook(home, 'hook-start', 'kitchen') == (0, '', '')
+
+
+def test_session_start_shows_what_holds_and_what_is_undecided(inst):
+    exe = inst.executable
+    cards.set_conclusion_state(inst, 'garden', 'archived', 'check', 'the south side is shaded now', num=1)
+    cards.add_note(inst, 'kitchen', 'attic', 'Attic', 'Mind the stairs')
+    cards.set_note_fate(inst, 'kitchen', 'noted', 'session', 'done', num=1)
+    # the topic's own conclusions that hold, with their numbers; an archived one is not mentioned
+    lines = start(inst, 'garden').split('\n')
+    i = lines.index('## Conclusions of this topic (the number in brackets is for %s archive N --why "..."; a new '
+                    'conclusion that replaces some names them: %s conclude "text" --replaces N,M)' % (exe, exe))
+    assert lines[i + 1:i + 3] == ['- [2] 2026-03-04 · The soil is clay: add sand.', '']
+    assert '## Open debts of this topic (the number in brackets is for the done, drop, defer and reopen commands; ' \
+        'add --why "one line" to say why)' in lines
+    assert 'south side' not in '\n'.join(lines)
+    # another topic's conclusions: only those that hold, without numbers; only the undecided notes, numbered,
+    # with what to do with them
+    lines = start(inst, 'kitchen').split('\n')
+    i = lines.index('### "Garden" (garden): this topic sees everything in it. Card: %s' % inst.card_path('garden'))
+    assert lines[i + 1:i + 4] == ['Conclusions:', '- 2026-03-04 · The soil is clay: add sand.', 'Open debts:']
+    i = lines.index('## Undecided notes for this topic from other topics (decide the fate of each one now: {0} inbox N '
+                    'debt, {0} inbox N noted --why "what you did with it" or {0} inbox N obsolete --why "the '
+                    'reason")'.format(exe))
+    assert lines[i + 1] == '- [2] %s · from "Attic" (attic): Mind the stairs' % cards.load_card(
+        inst, 'kitchen').items('inbox')[1]['date']
+    assert 'Herbs could grow' not in '\n'.join(lines)
+    cards.set_note_fate(inst, 'kitchen', 'obsolete', 'owner', num=2)
+    assert '## Undecided notes' not in start(inst, 'kitchen')
+
+
+def test_the_numbers_a_session_is_shown_are_in_the_card(inst):
+    # a card from before items had numbers gets them written before a session sees them
+    start(inst, 'kitchen')
+    text = open(inst.card_path('kitchen'), encoding='utf-8').read()
+    assert '- [1] 2026-03-02 · The oven stays by the window.' in text.split('\n')
+    assert '- [1] 2026-03-05 · new · from garden "Garden" · Herbs could grow on the kitchen sill.' in text.split('\n')
+    # another topic's card is only read: its conclusions are shown without numbers
+    assert '- 2026-03-01 · Beds go to the south side.' in open(inst.card_path('garden'), encoding='utf-8').read()
+    with open(inst.card_path('kitchen'), 'a', encoding='utf-8') as f:
+        f.write('- Added by hand.\n')
+    cards.add_note(inst, 'kitchen', 'attic', 'Attic', 'Mind the stairs')
+    with open(inst.card_path('kitchen'), 'a', encoding='utf-8') as f:
+        f.write('- Added by hand too.\n')
+    text = delta(inst, 'kitchen')
+    stamp = cards.load_card(inst, 'kitchen').numbered('inbox', 3)['date']
+    assert text.endswith('- [2] from "?" (?): Added by hand.\n- [3] %s · from "Attic" (attic): Mind the stairs\n'
+                         '- [4] from "?" (?): Added by hand too.\n' % stamp)
+    assert '- [4] new · Added by hand too.' in open(inst.card_path('kitchen'), encoding='utf-8').read().split('\n')
+
+
+def test_prompt_delta_never_sends_an_archived_conclusion(inst):
+    start(inst, 'kitchen')
+    c1 = cards.load_card(inst, 'garden').items('conclusions')[0]
+    cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', key=c1['key'])
+    assert delta(inst, 'kitchen') == ''
+    assert c1['key'] not in json.load(open(context.delivered_path(inst, 'kitchen')))['c']['garden']
+    # a conclusion archived before the session saw it is never sent; a check that confirms one sends nothing
+    new = cards.add_conclusion(inst, 'garden', 'Beds go north.')
+    cards.set_conclusion_state(inst, 'garden', 'archived', 'session', 'wrong', num=new['num'])
+    cards.confirm_conclusion(inst, 'garden', 2, 'still clay')
+    assert delta(inst, 'kitchen') == ''
+    # restored: it holds again, so it is sent again, without its number
+    cards.set_conclusion_state(inst, 'garden', 'active', num=1)
+    text = delta(inst, 'kitchen')
+    assert 'New conclusions in "Garden" (garden):\n- 2026-03-01 · Beds go to the south side.\n' in text
+    assert 'Beds go north' not in text and delta(inst, 'kitchen') == ''
+
+
+def test_prompt_delta_lists_only_undecided_notes(inst):
+    exe = inst.executable
+    start(inst, 'kitchen')
+    a = cards.add_note(inst, 'kitchen', 'attic', 'Attic', 'Mind the stairs')
+    b = cards.add_note(inst, 'kitchen', 'shed', 'Shed', 'The ladder is in the shed')
+    cards.set_note_fate(inst, 'kitchen', 'noted', 'owner', key=b['key'])      # decided before the session saw it
+    text = delta(inst, 'kitchen')
+    assert text.endswith('New notes for this topic (decide the fate of each one now: {0} inbox N debt, {0} inbox N '
+                         'noted --why "..." or {0} inbox N obsolete --why "..."):\n- [2] {1} · from "Attic" (attic): '
+                         'Mind the stairs\n'.format(exe, a['date']))
+    assert 'ladder' not in text
+    assert delta(inst, 'kitchen') == ''             # both count as delivered
+    cards.set_note_fate(inst, 'kitchen', 'undecided', key=b['key'])
+    cards.set_note_fate(inst, 'kitchen', 'obsolete', 'session', 'x', num=2)
+    assert delta(inst, 'kitchen') == ''             # a fate decided later changes no key: nothing is sent again
+
+
+def old_record(inst, tid):
+    """The delivery record as a version before the cards had numbers wrote it: no "v"."""
+    p = context.delivered_path(inst, tid)
+    rec = json.load(open(p))
+    del rec['v']
+    context.save_delivered(inst, tid, rec)
+
+
+def test_a_running_session_is_told_the_new_commands_once(inst):
+    start(inst, 'kitchen')
+    assert json.load(open(context.delivered_path(inst, 'kitchen')))['v'] == context.DELIVERED_V
+    assert delta(inst, 'kitchen') == ''
+    old_record(inst, 'kitchen')
+    text = delta(inst, 'kitchen')
+    update = '\n'.join(context.update_lines(inst, 'kitchen')) + '\n'
+    assert text == update and len(update) < 900
+    assert text.startswith('Konvolut update: the cards have new commands (run them as %s COMMAND).\n' % inst.executable)
+    card = inst.card_path('kitchen')
+    for part in ('conclude "text" --replaces N,M', 'archive N --why', 'confirm N --why', 'restore N', 'keep N --why',
+                 'done N and drop N take --why', 'inbox N debt | noted --why', '| obsolete --why',
+                 "The numbers of this topic's conclusions, debts and notes are in its card: %s." % card):
+        assert part in text
+    assert delta(inst, 'kitchen') == ''             # never twice
+    # with changes to deliver as well: the update comes first, the changes follow
+    old_record(inst, 'kitchen')
+    cards.add_conclusion(inst, 'attic', 'Lay new boards')
+    text = delta(inst, 'kitchen')
+    assert text.startswith(update + '\n# Konvolut: new since the previous message\n') and 'Lay new boards' in text
+    assert delta(inst, 'kitchen') == ''
+    # a session start sets the version too: no update after it
+    old_record(inst, 'kitchen')
+    start(inst, 'kitchen')
+    assert delta(inst, 'kitchen') == ''
+
+
+def test_a_running_session_that_compacts_first_is_told_the_new_commands_at_its_start(inst):
+    update = '\n'.join(context.update_lines(inst, 'kitchen'))
+    text = start(inst, 'kitchen')                   # a new session: no record yet, nothing to update
+    assert 'Konvolut update' not in text
+    old_record(inst, 'kitchen')                     # a session of an older version compacts before the next message
+    text = start(inst, 'kitchen')
+    assert text.count(update) == 1 and text.index(update) < text.index('## Conclusions of this topic')
+    assert json.load(open(context.delivered_path(inst, 'kitchen')))['v'] == context.DELIVERED_V
+    assert delta(inst, 'kitchen') == ''                             # not again with the next message
+    assert 'Konvolut update' not in start(inst, 'kitchen')         # nor at the next start
+
+
+def test_settings_allow_the_card_commands(inst):
+    allow = claude.settings_obj(inst, 'kitchen')['permissions']['allow']
+    for cmd in ('conclude', 'debt', 'done', 'drop', 'defer', 'reopen', 'keep', 'archive', 'confirm', 'restore', 'inbox',
+                'note', 'new'):
+        assert 'Bash(%s %s:*)' % (inst.executable, cmd) in allow

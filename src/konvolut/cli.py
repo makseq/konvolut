@@ -7,7 +7,8 @@
   konvolut [--home PATH | --project PATH] serve | session-file PATH [TOPIC_ID] | print-command TOPIC_ID
   konvolut term-attach TOPIC_ID TOKEN      (run by ttyd for a frame of the page; home from $KONVOLUT_HOME)
   konvolut --home PATH hook-start TOPIC_ID | hook-prompt TOPIC_ID [mark] | hook-stop TOPIC_ID | hook-ask TOPIC_ID
-  konvolut [--home PATH | --project PATH] conclude|debt|done|drop|defer|reopen|note|new ...   (topic sessions)
+  konvolut [--home PATH | --project PATH] conclude|debt|done|drop|defer|reopen|keep|archive|confirm|restore|inbox|
+                                          note|new ...   (topic sessions)
   konvolut [--home PATH | --project PATH] read [TOPIC_ID] ...   (a topic's own Claude Code conversation)
   konvolut [--home PATH | --project PATH] migrate extract|check|apply|install-skill ...   (bring an old session in)
 
@@ -38,15 +39,19 @@ Bringing an old Claude Code session into the map (the konvolut-migrate skill run
   migrate apply DIR [--workdir PATH]    write the plan into the map (--home or --project may also follow)
   migrate install-skill                 copy the skill into your Claude Code skills folder
 For a topic session (the topic comes from $TOPIC_ID):
-  conclude "text" | debt "text" | done N | drop N | defer N YYYY-MM-DD | reopen N
-  note TOPIC_ID "text" | new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
+  conclude "text" [--replaces N,M] | debt "text" | note TOPIC_ID "text"
+  done N [--by check|build] | drop N [--by check] | defer N YYYY-MM-DD | reopen N   each with [--why "one line"]
+  keep N --why "..." | archive N --why "..." [--by check] | confirm N --why "..." | restore N
+  inbox N debt [--text "..."] | inbox N noted --why "..." | inbox N obsolete --why "..."
+  new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
   read [TOPIC_ID] [--turns A[-B]] [--grep TEXT] [--since YYYY-MM-DD] [--page N]   a topic's own conversation
   read [TOPIC_ID] --agents | --agent AGENT_ID [--grep TEXT] [--page N]            the helpers of that conversation
 The map: the folder given with --home; else the map of the project folder given with --project; else
 $KONVOLUT_HOME (set in topic sessions); else the map of the current folder. The map of a project folder
 lies in ~/.local/share/konvolut, in a folder named after the project's path (/p/myproject: p-myproject).'''
 
-SESSION_COMMANDS = ('conclude', 'debt', 'done', 'drop', 'defer', 'reopen', 'note', 'new')
+SESSION_COMMANDS = ('conclude', 'debt', 'done', 'drop', 'defer', 'reopen', 'keep', 'archive', 'confirm', 'restore',
+                    'inbox', 'note', 'new')
 # the commands main opens a map for; any other word (help, --help, nothing) prints the usage and opens none
 MAP_COMMANDS = SESSION_COMMANDS + ('read', 'init', 'start', 'stop', 'status', 'move', 'focus', 'new-form',
                                    'focus-map', 'serve', 'session-file', 'print-command', 'term-attach')

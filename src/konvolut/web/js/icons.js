@@ -11,8 +11,12 @@ const PATHS = {
   clock: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2'],     // defer until
   back: ['M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5'],                  // reopen, reset the view
   refresh: ['M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5'],
-  read: ['M2 12.5l4.5 4.5L16 7.5M11.5 16.5l.5.5L22 7.5'],         // two ticks: mark read
+  read: ['M2 12.5l4.5 4.5L16 7.5M11.5 16.5l.5.5L22 7.5'],         // two ticks: a note noted
   todebt: ['M4 6h11M4 12h11M4 18h7M18 14v7M14.5 17.5h7'],         // a line added to a list: make a debt
+  search: ['M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4.2-4.2'],  // a lens: ask the session to check
+  build: ['M14 6l4 4M4 20l9-9M12 4l8 8-3 3-8-8z'],               // a hammer: ask the session to implement a debt
+  archive: ['M3 5h18v4H3zM5 9v10h14V9M10 13h4'],                   // a box: archive a conclusion
+  inbox: ['M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z'],             // a tray: ask the session to sort out the inbox
   link: ['M10 13.5a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2M14 10.5a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2'],
   list: ['M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01'],    // the legend
   up: ['M5 4h14M12 20V9M7 13l5-5 5 5'],                           // hide the map: the card goes up
