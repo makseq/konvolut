@@ -246,6 +246,11 @@ When a session gets it:
   topics it sees, changed links, new notes. When nothing changed, nothing is added.
 - Archived conclusions are never sent, and notes come with the request to decide at once what becomes of
   each one (see [Working the card](#working-the-card)).
+- **Not yet told:** a session is not told when something it has already received stops holding: a
+  conclusion of a topic it sees that was archived or replaced, a debt of such a topic that was closed, or
+  one of its own topic's conclusions you archived on the page. It keeps them in mind until it starts
+  again, is resumed or compacts; then its fresh card leaves them out. Until this is fixed, tell the
+  session yourself when it matters, or close its tab and open the topic again.
 - Texts are kept under Claude Code's 10 000 character limit for hook output: long lists show their latest
   items and point to the card file.
 
