@@ -528,9 +528,9 @@ def add_debt(inst, tid, text, title=None):
                                                             'date': now_stamp(), 'text': text}), title)
 
 
-def set_debt_status(inst, tid, num, status, until=None, by='', why=''):
+def set_debt_status(inst, tid, num, status, until=None, by='', why='', key=None):
     """status: open | done | dropped | deferred (needs until, a date in the future). The stamp becomes now and
-    the tail is replaced: by one of WHO and why (one line), or no tail when by is ''."""
+    the tail is replaced: by one of WHO and why (one line), or no tail when by is ''. key: see _item."""
     if status not in STATUS_WORD:
         raise KonvolutError('Unknown debt status: %s' % status)
     u = ''
@@ -545,7 +545,7 @@ def set_debt_status(inst, tid, num, status, until=None, by='', why=''):
     if by:
         _need_who(by)
     why = clean_why(why) if by else ''
-    return update_card(inst, tid, lambda card: _changed(card, _item(card, 'debts', num), status=status, until=u,
+    return update_card(inst, tid, lambda card: _changed(card, _item(card, 'debts', num, key), status=status, until=u,
                                                         date=now_stamp(), at='', by=by, why=why))
 
 

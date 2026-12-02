@@ -13,7 +13,10 @@ GET  /api/state           the map, live numbers per topic (also: is its agent wo
                           for tmux the order the sessions were opened in, and "open_in_order" says so (an
                           older server sorted them by name). "settings": the settings all maps share (the
                           terminal's look: settings.py), as kept, with the defaults of what is not kept
-GET  /api/card?id=        the card of one topic, with "new" marks
+GET  /api/card?id=        the card of one topic, with "new" marks; each item has its number and who changed it
+                          last, when and why (by, at, why); a conclusion its state (active, archived), a note
+                          its fate (undecided, noted, obsolete, debt) and, for an older page, its status (new
+                          while undecided, else read)
 GET  /api/history?id=     imported past messages and the topic's own session
 POST /api/focus           {id, source}            make a topic current (start its session if needed)
 POST /api/move            {dir, source}           move to the arrow-key neighbour
@@ -24,10 +27,14 @@ POST /api/topic/color     {id, color}             the topic's own colour, an ind
 POST /api/link/set        {from, to, mode}
 POST /api/link/remove     {from, to}
 POST /api/debt/add        {id, text}
-POST /api/debt/status     {id, num, status, until?}
+POST /api/debt/status     {id, num, key?, status, until?}   written as the owner's change ("by owner")
 POST /api/conclusion/add  {id, text}
-POST /api/note/read       {id, key}
-POST /api/note/debt       {id, key}
+POST /api/conclusion/state {id, key, num?, state}  archived or active (restored), by the owner
+POST /api/note/fate       {id, key, num?, fate}   undecided, noted, obsolete or debt, by the owner
+POST /api/note/read       {id, key}               an older page's "mark read": noted, by the owner
+POST /api/note/debt       {id, key}               an older page's "make a debt": the fate debt, by the owner
+                                                  (a num with a key is refused when the item with that number
+                                                  now has another key: the card changed under the page)
 POST /api/ui              {action}                ask the page to open the new-topic form ("new_topic")
                                                   or to give the keyboard to the map ("focus_map")
 POST /api/settings        {terminal}              keep the terminal's look for all maps (settings.py): the
@@ -62,7 +69,8 @@ CONTENT_TYPES = {
     '.ico': 'image/x-icon',
     '.woff2': 'font/woff2',
 }
-CARD_ACTIONS = ('/api/debt/add', '/api/debt/status', '/api/conclusion/add', '/api/note/read', '/api/note/debt')
+CARD_ACTIONS = ('/api/debt/add', '/api/debt/status', '/api/conclusion/add', '/api/conclusion/state', '/api/note/fate',
+                '/api/note/read', '/api/note/debt')
 LOOPBACK_NAMES = ('127.0.0.1', 'localhost', '[::1]')
 
 
@@ -103,13 +111,16 @@ class App:
     # ---------- cards ----------
 
     def card(self, tid):
-        """(parsed card or None, file signature), re-read when the file changed."""
+        """(parsed card or None, file signature), re-read when the file changed. Items that have their number
+        only in memory (lines from before items had numbers, or added by hand) get it written first
+        (cards.ready_card), so a number the page shows is the one in the file; the signature stays that of the
+        file as read, so the card written then is read once more with the next call."""
         p = self.inst.card_path(tid)
         sig = file_sig(p)
         c = self._cards.get(tid)
         if c and c[0] == sig:
             return c[1], sig
-        cd = cards.load_card(self.inst, tid) if sig else None
+        cd = cards.ready_card(self.inst, tid) if sig else None
         self._cards[tid] = (sig, cd)
         return cd, sig
 
@@ -126,14 +137,20 @@ class App:
         cd, sig = self.card(tid)
         seen = self.visits.seen(tid)
         day = cards.today()
-        conclusions = [{'key': it['key'], 'date': it['date'], 'text': it['text'], 'new': it['fp'] not in seen}
+
+        def who(it):
+            return {'at': it['at'], 'by': it['by'], 'why': it['why']}
+        conclusions = [{'key': it['key'], 'num': it['num'], 'date': it['date'], 'text': it['text'],
+                        'new': it['fp'] not in seen, 'state': it['state'], 'verb': it['verb'], **who(it)}
                        for it in (cd.items('conclusions') if cd else [])]
         debts = [{'num': it['num'], 'key': it['key'], 'state': cards.debt_state(it, day), 'status': it['status'],
-                  'until': it['until'], 'date': it['date'], 'text': it['text'], 'new': it['fp'] not in seen}
+                  'until': it['until'], 'date': it['date'], 'text': it['text'], 'new': it['fp'] not in seen, **who(it)}
                  for it in (cd.items('debts') if cd else [])]
-        notes = [{'key': it['key'], 'date': it['date'], 'status': it['status'], 'from': it['from'],
+        notes = [{'key': it['key'], 'num': it['num'], 'date': it['date'], 'from': it['from'],
+                  'status': 'new' if cards.note_fate(it) == 'undecided' else 'read', 'fate': cards.note_fate(it),
+                  'debt': it['fnum'],
                   'from_label': (by_id[it['from']]['label'] if it['from'] in by_id else it['from_label'] or it['from']),
-                  'text': it['text'], 'new': it['fp'] not in seen}
+                  'text': it['text'], 'new': it['fp'] not in seen, **who(it)}
                  for it in (cd.items('inbox') if cd else [])]
         links = self.map.current()['links']
         sees = [{'to': l['to'], 'label': by_id[l['to']]['label'], 'name': by_id[l['to']]['name'],
@@ -355,19 +372,30 @@ class App:
         return {'ok': True}
 
     def api_card_change(self, path, data):
+        """The owner's change of a card on the page: written as his ("by owner"), and not "new" for him. An item is
+        named by its key (a debt by its number); with a number and a key both, the number's item must still have
+        that key (cards._item)."""
         tid = self.need_topic(data)
         name = self.map.topics()[tid]['name']
         inst = self.inst
+        key = str(data.get('key') or '') or None
+        try:
+            num = None if data.get('num') is None else int(data.get('num'))
+        except (TypeError, ValueError):
+            raise KonvolutError('No debt number.' if path == '/api/debt/status' else 'Not an item number.')
         if path == '/api/debt/add':
             fn = lambda: cards.add_debt(inst, tid, str(data.get('text') or ''), name)
         elif path == '/api/conclusion/add':
             fn = lambda: cards.add_conclusion(inst, tid, str(data.get('text') or ''), name)
         elif path == '/api/debt/status':
-            try:
-                num = int(data.get('num'))
-            except (TypeError, ValueError):
+            if num is None:
                 raise KonvolutError('No debt number.')
-            fn = lambda: cards.set_debt_status(inst, tid, num, str(data.get('status') or ''), data.get('until'))
+            fn = lambda: cards.set_debt_status(inst, tid, num, str(data.get('status') or ''), data.get('until'),
+                                               by='owner', key=key)
+        elif path == '/api/conclusion/state':
+            fn = lambda: cards.set_conclusion_state(inst, tid, str(data.get('state') or ''), 'owner', num=num, key=key)
+        elif path == '/api/note/fate':
+            fn = lambda: cards.set_note_fate(inst, tid, str(data.get('fate') or ''), 'owner', num=num, key=key)
         elif path == '/api/note/read':
             fn = lambda: cards.mark_note_read(inst, tid, str(data.get('key') or ''))
         else:

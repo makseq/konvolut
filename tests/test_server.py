@@ -328,13 +328,77 @@ def test_card_actions(server):
     assert (r['card']['debts'][0]['state'], r['card']['debts'][0]['until']) == ('deferred', '2099-02-03')
     assert server.post('/api/debt/status', {'id': 'attic', 'num': 'x', 'status': 'done'})[1]['message'] == 'No debt number.'
     key = server.get('/api/card?id=kitchen')[1]['notes'][0]['key']
+    # the endpoints of an older page: "mark read" is noted, "make a debt" the fate debt, both by the owner
     r = server.post('/api/note/read', {'id': 'kitchen', 'key': key})[1]
-    assert r['card']['notes'][0]['status'] == 'read'
+    assert [r['card']['notes'][0][k] for k in ('status', 'fate', 'by')] == ['read', 'noted', 'owner']
     r = server.post('/api/note/debt', {'id': 'kitchen', 'key': key})[1]
     assert r['card']['debts'][-1]['text'].endswith('(from a note of topic "Garden")')
+    assert [r['card']['notes'][0][k] for k in ('status', 'fate', 'debt', 'by')] == ['read', 'debt', 2, 'owner']
     assert server.post('/api/note/debt', {'id': 'kitchen', 'key': 'nope'})[1]['ok'] is False
     assert server.post('/api/debt/add', {'id': 'pond', 'text': 'x'})[1]['message'] == 'No such topic: pond'
 
+
+
+def test_card_view_and_owner_actions(server, inst):
+    def lines(tid):
+        return open(inst.card_path(tid), encoding='utf-8').read().split('\n')
+
+    def unread(tid):
+        return topics_of(server)[tid]['unread']
+    # the fixture's cards were written before items had numbers: the numbers the page is shown are in the file
+    c = server.get('/api/card?id=kitchen')[1]
+    assert '- [1] 2026-03-02 · The oven stays by the window.' in lines('kitchen')
+    assert '- [1] 2026-03-05 · new · from garden "Garden" · Herbs could grow on the kitchen sill.' in lines('kitchen')
+    concl, note, debt = c['conclusions'][0], c['notes'][0], c['debts'][0]
+    assert concl == {'key': concl['key'], 'num': 1, 'date': '2026-03-02', 'text': 'The oven stays by the window.',
+                     'new': False, 'state': 'active', 'verb': '', 'at': '', 'by': '', 'why': ''}
+    assert {k: note[k] for k in ('num', 'status', 'fate', 'debt', 'at', 'by', 'why', 'from', 'from_label')} == \
+        {'num': 1, 'status': 'new', 'fate': 'undecided', 'debt': None, 'at': '', 'by': '', 'why': '', 'from': 'garden',
+         'from_label': 'Garden'}
+    assert {k: debt[k] for k in ('num', 'state', 'at', 'by', 'why')} == {'num': 1, 'state': 'open', 'at': '', 'by': '',
+                                                                       'why': ''}
+    assert unread('kitchen') == 1
+    # the page's changes are the owner's: written "by owner", and not new for him
+    r = server.post('/api/debt/status', {'id': 'kitchen', 'num': 1, 'status': 'done'})[1]
+    d = r['card']['debts'][0]
+    assert (d['state'], d['by'], d['why'], d['new']) == ('done', 'owner', '', False)
+    assert '- [1] done · %s · Order a new tap. · by owner' % d['date'] in lines('kitchen')
+    r = server.post('/api/conclusion/state', {'id': 'kitchen', 'key': concl['key'], 'state': 'archived'})[1]
+    x = r['card']['conclusions'][0]
+    assert (x['key'], x['state'], x['verb'], x['by'], x['why'], x['new']) == (concl['key'], 'archived', 'archived',
+                                                                             'owner', '', False)
+    assert '- [1] 2026-03-02 · The oven stays by the window. · archived %s by owner' % x['at'] in lines('kitchen')
+    r = server.post('/api/conclusion/state', {'id': 'kitchen', 'key': concl['key'], 'state': 'active'})[1]
+    assert r['card']['conclusions'][0] == concl
+    assert server.post('/api/conclusion/state', {'id': 'kitchen', 'key': concl['key'], 'state': 'gone'})[1] == \
+        {'ok': False, 'message': 'Unknown conclusion state: gone', 'current': 'kitchen'}
+    for fate, status in (('noted', 'read'), ('undecided', 'new'), ('obsolete', 'read')):
+        r = server.post('/api/note/fate', {'id': 'kitchen', 'key': note['key'], 'fate': fate})[1]
+        n = r['card']['notes'][0]
+        assert (n['key'], n['fate'], n['status'], n['by'], n['new']) == \
+            (note['key'], fate, status, '' if fate == 'undecided' else 'owner', False)
+        assert unread('kitchen') == (1 if fate == 'undecided' else 0)       # "unread" counts the undecided notes
+    r = server.post('/api/note/fate', {'id': 'kitchen', 'key': note['key'], 'fate': 'debt'})[1]
+    n = r['card']['notes'][0]
+    assert (n['fate'], n['debt'], n['by']) == ('debt', 2, 'owner')
+    assert r['card']['debts'][1]['text'] == 'Herbs could grow on the kitchen sill. (from a note of topic "Garden")'
+    assert server.post('/api/note/fate', {'id': 'kitchen', 'key': note['key'], 'fate': 'noted'})[1]['message'] == \
+        'Note [1] already became debt [2].'
+    # a number with a key: the item with that number must still be the one the page showed
+    g = server.get('/api/card?id=garden')[1]
+    c1, c2 = g['conclusions']
+    for path, body in (('/api/conclusion/state', {'num': 1, 'key': c2['key'], 'state': 'archived'}),
+                       ('/api/debt/status', {'num': 1, 'key': 'd2', 'status': 'done'})):
+        assert server.post(path, dict(body, id='garden'))[1]['message'] == 'The card has changed: look at it again.'
+    assert server.post('/api/conclusion/state', {'id': 'garden', 'num': 'x', 'state': 'archived'})[1]['message'] == \
+        'Not an item number.'
+    r = server.post('/api/conclusion/state', {'id': 'garden', 'num': 2, 'key': c2['key'], 'state': 'archived'})[1]
+    assert [x['state'] for x in r['card']['conclusions']] == ['active', 'archived']
+    # what a session decides is new for the owner
+    cards.confirm_conclusion(inst, 'garden', 1, 'still south')
+    g = server.get('/api/card?id=garden')[1]
+    assert [(x['verb'], x['by'], x['why'], x['new']) for x in g['conclusions']] == \
+        [('checked', 'check', 'still south', True), ('archived', 'owner', '', False)]
 
 def test_a_card_answer_carries_the_stamps_as_stored(server, inst):
     atomic_write(inst.card_path('attic'), '# Attic\n\n## Conclusions\n- 2026-03-03 · Insulate before winter.\n'
