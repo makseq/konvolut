@@ -263,6 +263,7 @@ def test_enter_is_pressed_only_on_a_box_that_holds_the_request(monkeypatch):
     for shown, after in ((holds, screen(REQUEST + ' and my words')),
                          (holds, scrolled(REQUEST[40:70], REQUEST[70:] + ' and my words')),
                          (holds, screen(REQUEST[:-12] + ' tomorrow.')),
+                         (end, scrolled(REQUEST[40:70], REQUEST[70:-2] + ')!')),
                          (pasted, screen('[Pasted text #1] and more'))):
         t = Scripted(empty, empty, shown, after)
         assert t.send_request('garden', REQUEST) == ('failed', terminal.STAYED_WITH_TYPED), after

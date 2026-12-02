@@ -147,9 +147,10 @@ items).
    that moment: fail, nothing pressed.
 5. Press Enter; look again after a second. While the box shows exactly what it showed right after the paste
    (the same text, the same visible end, or the same placeholder), press Enter once more, at most twice in all.
-   If it shows the request changed or among other text (its placeholder, or its first or last 40 characters,
-   next to other text: the Enter was lost and the owner typed after it), the request fails and nothing more is
-   pressed. Anything else (an empty box, other text, the placeholder of another paste) means it was sent.
+   If it shows the request changed or among other text (its placeholder, its first or last 40 characters, or the
+   first 40 characters of what the box showed after the paste: the Enter was lost and the owner typed after it),
+   the request fails and nothing more is pressed. Anything else (an empty box, other text, the placeholder of
+   another paste) means it was sent.
 
 Any tmux command that fails fails the request. Escape, Ctrl+C and Ctrl+S are never sent: they interrupt the
 turn, clear the box or swap the owner's draft. The input box is found by its drawing: the lowest row that
@@ -347,6 +348,10 @@ cards, 32 items) found no difference; 22 of their item lines get their numbers o
   milliseconds; it cannot be closed without support from Claude Code.
 - **The owner typing at the same moment.** Text typed before the last look fails the request; keys typed between
   that look and the Enter would be sent with it.
+- **An edited request after a lost Enter.** Telling a request the owner edited from a sent one is best effort: it
+  looks for the request's first and last 40 characters and the start of what the box showed after the paste. If
+  the owner changed all of them within that second, the request is reported sent while it is still in the input
+  box, where the owner sees it.
 - **A request taller than the input box** (a short terminal window, about 30 rows or fewer, or a session the map
   opened in the background, which tmux makes 80 by 24) is checked by its visible end only, after the box was seen
   empty twice just before the paste. If the owner types into that session in the few hundredths of a second

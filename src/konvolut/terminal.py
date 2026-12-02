@@ -349,9 +349,10 @@ class TmuxTerminal(Terminal):
             if not holds(b):
                 return 'failed', OWNER_TYPED
             # what the box shows of the request; after an Enter only that is still the request (any paste shows a
-            # placeholder), and its placeholder, or its first or last 40 characters, among other text are it too
+            # placeholder), and its placeholder, or its first or last 40 characters or the first 40 of what the box
+            # showed (the start of the visible end of a box too short for it), among other text are it too
             mine, whole = _squeezed(b[1]), _squeezed(text)
-            parts = [mine] if PLACEHOLDER.fullmatch(b[1]) else [whole[:40], whole[-40:]]
+            parts = [mine] if PLACEHOLDER.fullmatch(b[1]) else [whole[:40], whole[-40:], mine[:40]]
             for _ in range(2):
                 tmux('send-keys', '-t', pane, 'Enter')
                 time.sleep(1.0)
