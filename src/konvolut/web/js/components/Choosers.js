@@ -41,8 +41,9 @@ function cancel(e) { e.preventDefault(); }
 
 // A list is placed after every draw while it is open (the topic list changes with each letter typed, and the
 // page draws again with every poll). Measuring its full height lifts its height limit for a moment, which
-// scrolls a long list back to its top, so the place it was scrolled to is put back.
-function place(trigger, pop, minWidth) {
+// scrolls a long list back to its top, so the place it was scrolled to is put back. The card's reason popovers
+// are placed by it too (Card.js).
+export function place(trigger, pop, minWidth) {
   const r = trigger.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = window.innerHeight;
   const w = Math.min(Math.max(r.width, minWidth || 0), vw - 2 * MARGIN);
   const scrolled = pop.scrollTop;

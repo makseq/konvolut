@@ -146,7 +146,7 @@ function TopicNode({ n, related, onDown }) {
   const at = n.replied ? answerTime(n.replied_at) : '';
   const where = store.embedded ? 'session' : 'tab';     // a kitty terminal has a tab per topic
   const about = [open.indexOf(n.id) >= 0 ? where + ' open' : 'no open ' + where, 'open debts: ' + openDebts];
-  if (n.unread) about.push('unread notes: ' + n.unread);
+  if (n.unread) about.push('undecided notes: ' + n.unread);
   if (asks) about.push('the agent asks you something');
   if (n.working) about.push('the agent is working');
   if (bg) about.push(bg + (bg === 1 ? ' background task running' : ' background tasks running'));
