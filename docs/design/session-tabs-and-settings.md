@@ -1,19 +1,25 @@
 # Session tabs above the terminal, and the settings panel
 
 - **Status:** implemented: the session tabs, and the settings panel with the terminal's look.
-- **Date:** 2026-11-30.
-- **Commits** (made on the branch `canvas-round3`): "Tabs of the open sessions above the terminal, switched
-  with Ctrl+Tab and Ctrl+Alt+digit" (the tabs, the server's order of open sessions, this record); "A gear in
-  the header opens the settings: the terminal's colour theme, font, size and line height" (the panel, the
-  settings file, the terminal page's part, the second half of this record).
+- **Date:** 2026-11-30 to 2026-12-01.
+- **Commits on main:** `c6ca82e` (the tabs, the server's order of open sessions, this record) and `5f400da`
+  (the panel, the settings file, the terminal page's part, the second half of this record), made on the branch
+  `canvas-round3` together with `d33ff57` (a press anywhere on the tab bar leaves the keyboard where it was,
+  and the bar is out of the Tab order), `acdf487` (a stepper at its end and Reset with nothing kept are marked
+  unavailable instead of disabled, so they keep the keyboard), `1d90542` (a map's own terminal options are read
+  as numbers, its theme becomes the default palette, a huge number is just a bad value) and `9aaaaa5` (that
+  palette is sent only in the form the terminal frames take), all merged in `6da857a`; later `5c14085` (the
+  tab bar takes the terminal's colours, and the Background setting).
 - **Code:** `src/konvolut/terminal.py` (`TmuxTerminal.tabs`: the order of the sessions),
   `src/konvolut/server.py` (`open` and `open_in_order` in the state answer), `src/konvolut/ttyd_page.js` (the
   tab keys typed in a terminal), `src/konvolut/web/js/components/TerminalPane.js` (the bar, a press on a tab,
   the messages of the frames), `src/konvolut/web/js/keys.js` (the tab keys on the page),
   `src/konvolut/web/style.css` (`.term-tabs`). Tests: `tests/test_terminal.py` (the order, against a real
   tmux), `tests/test_server.py` (the state answer). The page was checked with scripted headless Chromium on a
-  throwaway copy of a map, outside the test suite. User-facing description: the README, "The map window with
-  the terminal" and the keys paragraph.
+  throwaway copy of a map, outside the test suite. User-facing description: the user guide,
+  [The map window with the terminal](../guide/terminal.md#the-map-window-with-the-terminal) and
+  [Session tabs](../guide/terminal.md#session-tabs), and the keys in
+  [Moving around the map](../guide/using-the-map.md#moving-around-the-map).
 - **Code of the settings panel:** `src/konvolut/settings.py` (the file, its checks, the options a ttyd started
   now gets), `src/konvolut/web/terminal-themes.json` (the palettes), `src/konvolut/server.py` (`settings` in
   the state answer, `POST /api/settings`), `src/konvolut/desktop.py` (`ttyd_argv`), `src/konvolut/config.py`
@@ -21,7 +27,9 @@
   `src/konvolut/web/js/settings.js`, `js/look.js`, `js/components/SettingsPanel.js`, and small parts of
   `Header.js`, `App.js`, `TerminalPane.js`, `keys.js`, `api.js` and `style.css`. Tests: `tests/test_settings.py`
   (with `tests/js/look_test.mjs` and `tests/js/ttyd_page_test.mjs`, run by node). User-facing description: the
-  README, "Settings" under "The map window with the terminal", and "Configuration".
+  user guide, [Settings](../guide/terminal.md#settings) on its terminal page, and
+  [Terminal options](../guide/files-and-configuration.md#terminal-options) and
+  [settings.json](../guide/files-and-configuration.md#settingsjson).
 
 ## Problem
 
@@ -83,11 +91,17 @@ while the new-topic form is open. The script's other key listener, which sends t
 history view before every typed key, skips the tab keys as it skips the Ctrl+Alt keys: switching tabs must
 leave a terminal scrolled up where it was. Ctrl+Alt+digit is bound to nothing in tmux. A key switches the
 topic as an arrow key does: with the keyboard on the map it stays there, in the terminal it follows into the
-new topic's terminal. A key held down does not pile up requests (the same limit as the arrows).
+new topic's terminal. A key held down does not pile up requests (the same limit as the arrows). Without the
+page script (when `konvolut start` cannot prepare it; see [terminal-selection.md](terminal-selection.md)),
+the tab keys typed in a terminal reach the program in it and switch nothing, and a change of the look reaches
+running terminals only after the map is restarted.
 
 **Ctrl+Tab and the browser.** Chrome keeps Ctrl+Tab and Ctrl+Shift+Tab for itself in an ordinary browser
-window, and the page never sees them there. The window `konvolut start` opens is an app window, where Chrome
-reserves no keys, so the map gets them. Ctrl+Alt+digit works in both.
+window, and the page never sees them there. When `konvolut start` finds Google Chrome (`google-chrome` on the
+PATH, or Chrome in its usual macOS place when Firefox is not installed), it opens the map as a Chrome app
+window, where Chrome reserves no keys, so the map gets them. Otherwise it opens Firefox in an ordinary window,
+or hands the address to the system's default browser, and whether Ctrl+Tab reaches the page there depends on
+that browser; Chromium is not looked for. Ctrl+Alt+digit works in both kinds of Chrome window.
 
 ## Rejected options
 
@@ -136,23 +150,26 @@ and by `terminal_options` in each map's `config.json`, read only when the termin
 **One file for all maps.** The look of the terminal is a matter of taste, not of a project, so it is kept once
 for the computer: `settings.json` in the folder of all maps (`~/.local/share/konvolut`), or the file
 `$KONVOLUT_SETTINGS` names (the tests and throwaway servers set it, so they never touch the real one). Its
-content is `{"terminal": {"theme", "fontFamily", "fontSize", "lineHeight"}}`, every key optional. Reading
-drops unknown keys and bad values (a theme that does not exist, a size outside 11 to 24, a line height outside
+content is `{"terminal": {"theme", "background", "fontFamily", "fontSize", "lineHeight"}}`, every key optional
+(`background` came later, see "Later: a background of its own"). Reading drops unknown keys and bad values (a
+theme that does not exist, a background that is not `#rrggbb`, a size outside 11 to 24, a line height outside
 1.0 to 1.6, a family name with anything but letters, digits, spaces, dots, dashes and underscores). Every map
 server reads it again when it changed and gives it to its page in the state answer, with the defaults (what
-the map's own `terminal_options` and ttyd's theme give: numbers as numbers, since ttyd also takes `"17"`, and a
-`theme` set there as `palette`, which the terminal shows while no theme is chosen and after Reset: only what a
-terminal frame takes, the known keys with #hex colours, and none without a background and a text colour), so a change made in one map window reaches the other maps' windows with their next poll. A number
-in the file is checked as it is: a huge integer is a bad value, never a float overflow that would fail every
-map's state answer. `POST /api/settings` takes the whole `terminal` object, refuses a bad value
-and writes the file in one step (a temporary file renamed over it).
+the map's own `terminal_options` and ttyd's theme give: numbers as numbers, since ttyd also takes `"17"`, and
+a `theme` set there as `palette`, which the terminal shows while no theme is chosen and after Reset: only what
+a terminal frame takes, the known keys with #hex colours, and none without a background and a text colour), so
+a change made in one map window reaches the other maps' windows with their next poll. A number in the file is
+checked as it is: a huge integer is a bad value, never a float overflow that would fail every map's state
+answer. `POST /api/settings` takes the whole `terminal` object, refuses a bad value and writes the file in one
+step (a temporary file renamed over it).
 
 **The page sends a theme's name, never its colours.** The palettes are kept once, in
-`web/terminal-themes.json`, which the page fetches and the server reads for a ttyd it starts (`ttyd_argv`
-gives the kept look as ttyd's client options, the theme as JSON, over `terminal_options`). The presets: ttyd's
-own theme (the look the terminal had, copied from ttyd 1.7.7's source), Solarized Dark and Solarized Light
-(the light one), Dracula, Nord and Gruvbox Dark, each with the published values of its source, named in the
-file; all under the MIT licence. A cursor colour a source does not name is the text colour.
+`web/terminal-themes.json`, which the page fetches, the map server uses for the default theme and to check
+theme ids, and `konvolut start` reads for the ttyd it starts (`ttyd_argv` gives the kept look as ttyd's client
+options, the theme as JSON, over `terminal_options`). The presets: ttyd's own theme (the look the terminal
+had, copied from ttyd 1.7.7's source), Solarized Dark and Solarized Light (the light one), Dracula, Nord and
+Gruvbox Dark, each with the published values of its source, named in the file; all under the MIT licence. A
+cursor colour a source does not name is the text colour.
 
 **The real terminal is the preview.** Every change is sent at once to every terminal frame, those under the
 current one too, as a message (`{konvolut: 'terminal-options', options}`) to the frame's origin. The script
@@ -210,6 +227,15 @@ go one at a time with the local edit counter; made the map and the card stay mou
 the panel shows, with every way to the map closing the panel first; replaced a font check the browser answers
 for any name with the measurement; and dropped "Match the page".
 
+A review of the built code then found two defects, both fixed. A map's `terminal_options` given as text
+(`"17"`, `"1.2"`, which ttyd takes) reached the page as text, which broke the page's drawing (the hidden panel
+failed on it) and made the size stepper jump; such defaults are now sent and read as numbers, a theme set
+there becomes the defaults' palette instead of being overwritten by ttyd's, and a huge integer in the file or
+in a save is just a bad value instead of an overflow that failed every map's state answer (`1d90542`). That
+palette was then sent even when a terminal frame refuses it (colours not in #hex, or no text colour), so Reset
+left the chosen theme on screen; it is now sent only with the keys and #hex colours a frame takes, and never
+without a background and a text colour (`9aaaaa5`).
+
 ## How it was checked
 
 On a throwaway copy of a map with four open sessions (their programs printing the 16 colours and a few lines
@@ -238,8 +264,12 @@ and Tab goes on to the next control.
 - Until a map is restarted after a change of the look, each terminal shows ttyd's start look for a moment when
   it is loaded, together with ttyd's size note (columns x rows) when the font differs. A restart of the map
   (its server and ttyd) makes the kept look ttyd's start look.
-- A theme's colours that its source sets equal to the background (Gruvbox's and Solarized's black, Solarized
-  Light's white) do not show on it; that is the palette as published.
+- A theme's colours that its source sets equal to the background (Gruvbox Dark's black, Solarized Dark's bright
+  black, Solarized Light's bright white) do not show on it; that is the palette as published.
+- A browser on Windows reports AltGr as Ctrl+Alt, so AltGr+1 to AltGr+9 switches tabs instead of typing its
+  character (on a German layout, for example, `{`, `[` and `]`), in a terminal frame and in the page's own
+  text fields alike, because the page handles the tab keys before it checks for a field. Windows is not a
+  supported platform.
 
 ## Later: a background of its own
 

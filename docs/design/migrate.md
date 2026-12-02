@@ -4,9 +4,11 @@
 - **Date:** planned 2026-11-28, landed 2026-11-29.
 - **Commits on main:** `0ec367e` (Add session migration, seeded sessions and single-press pan);
   `e8ae1eb` (One map per project folder) changed how the commands choose a map and which project
-  folder a new map gets.
+  folder a new map gets; `7753d2d` (the migration texts call the conversation the card's
+  Conversation tab).
 - **Code:** `src/konvolut/migrate.py`, `.claude/skills/konvolut-migrate/SKILL.md`; the turn rules in
-  `src/konvolut/sessions.py`. User-facing description: README, "Migrating an old session".
+  `src/konvolut/sessions.py`. User-facing description: the user guide's
+  [migrate.md](../guide/migrate.md), with [Seeded sessions](../guide/migrate.md#seeded-sessions).
 
 ## Problem
 
@@ -30,7 +32,7 @@ meet in one file, `plan.json`, which Claude writes and the code checks.
   hundreds of megabytes) and writes a work folder (by default `migrate/<session id>` in the map
   folder): `turns.jsonl` with one record per owner turn, `chunks/NNN.md` with readable chunks of at
   most 60 000 characters, and `index.json` (source file, number of turns, time range, chunk list).
-  It uses the same rules for "what is a turn" as the conversation panel (`sessions.py`), so there is
+  It uses the same rules for "what is a turn" as the card's Conversation tab (`sessions.py`), so there is
   one parser, not two. A turn is never split across chunks; a single oversized turn is cut inside
   its chunk with a marker but stays whole in `turns.jsonl`.
 - `konvolut migrate check DIR` validates `plan.json` against the turns and the target map and prints
@@ -39,8 +41,10 @@ meet in one file, `plan.json`, which Claude writes and the code checks.
 - `konvolut migrate apply DIR` takes the map's write lock, validates the plan again under the lock
   (the map may have changed since `check`), and only then writes.
 
-`konvolut migrate install-skill` copies the skill to `~/.claude/skills`, so it works in any folder;
-in a session started inside the repository it is found without that.
+`konvolut migrate install-skill` copies the skill into Claude Code's personal skills folder
+(`$CLAUDE_CONFIG_DIR/skills`, else `~/.claude/skills`), with the full path of the konvolut command
+written into it, so it works in any folder; in a session started inside the repository it is found
+without that.
 
 **3. A turn is identified by its own id, not by its position.** Each turn record carries the id of
 the user entry that started it and a hash of that message. A second import of a session that has
@@ -70,7 +74,7 @@ the import made, and that nobody changed since, is rewritten as a whole. In any 
 import's text is one delimited section (`<!-- konvolut-import begin KEY -->` ... `end KEY`), appended
 or replaced in place. A section that was changed by hand is left as it is, and `apply` says so.
 
-**8. The conversation panel gets the messages through its archive.** Imported messages are merged
+**8. The card's Conversation tab gets the messages through its archive.** Imported messages are merged
 into `data/past_messages.json` under a key derived from the source session id; messages of other
 imports in that file are kept. The map server re-reads the file when it changes, so a running map
 shows a new import without a restart.
@@ -84,7 +88,7 @@ conversation Claude remembers:
 - at most 400 000 characters (`--session-chars N`): the newest turns that fit, a turn never cut in
   the middle; the opening note says how many earlier ones are only in the history file;
 - every record the import writes carries a field Claude Code ignores (`konvolutImport`), so the
-  panel and `konvolut read` show those turns once, as imported;
+  card's Conversation tab and `konvolut read` show those turns once, as imported;
 - the session is named after the topic, so Claude Code's own session list shows the topic's name;
 - a later apply writes the session again only while it is still exactly as the import wrote it; a
   session the owner has continued is never touched;
@@ -114,7 +118,7 @@ moved to.
   model's care.
 - **Turn numbers as identity.** A position cannot tell an old turn from a different one when the
   start of a file changes.
-- **The existing card commands for adding items.** They stamp today's date and always create an open
+- **The existing card commands for adding items.** They stamp the current time and always create an open
   debt, so the history of the old conversation would be lost.
 - **The existing new-topic path.** It derives the id from the name, inherits a nearby family and adds
   automatic links, so the ids in the plan would not match what is created.

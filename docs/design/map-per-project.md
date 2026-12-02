@@ -6,8 +6,8 @@
   install); `36108a8` (the command-line summary says that `--project` works with every map command).
 - **Code:** `src/konvolut/config.py` (`map_name`, `choose_home`, `open_map`, `new_port`),
   `src/konvolut/cli.py` (options, `install`), `src/konvolut/migrate.py` (`new_map_workdir`). Tests:
-  `tests/test_config.py`, `tests/test_migrate.py`. User-facing description: README, "Install" and
-  "Where a map lives".
+  `tests/test_config.py`, `tests/test_migrate.py`. User-facing description: the user guide,
+  [Install](../guide/install.md#install) and [Where a map lives](../guide/install.md#where-a-map-lives).
 
 ## Problem
 

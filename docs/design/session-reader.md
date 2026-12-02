@@ -1,6 +1,6 @@
 # Reading a topic's own conversation: konvolut read
 
-- **Status:** implemented. The helpers block in the conversation panel and access to the
+- **Status:** implemented. The helpers block in the card's Conversation tab and access to the
   conversation a project grew from are open (see "Open items").
 - **Date:** first plan 2026-11-28, second plan and implementation 2026-11-29.
 - **Commits on main:** `c0538c9` (Add konvolut read: a topic's own conversation and its helpers,
@@ -35,7 +35,7 @@ konvolut read [TOPIC_ID] --agent AGENT_ID [--grep TEXT] [--page N]
 The topic defaults to `$TOPIC_ID`, which every topic session has.
 
 - **Conversation** (default): every turn of the topic's own session, read by the same parser the
-  conversation panel and `migrate` use, so there is one definition of a turn. A turn is the owner's
+  card's Conversation tab and `migrate` use, so there is one definition of a turn. A turn is the owner's
   message (with messages typed while the agent worked) and the agent's final answer (with later
   reports after background work). Turn numbers are positions in the whole file, so they stay the
   same under any filter. Turns an import wrote are marked "imported from an earlier conversation". In
@@ -128,12 +128,12 @@ Review of the implementation (two defects, both fixed):
 
 ## Open items
 
-- **Helpers in the conversation panel.** A collapsed "Helpers (N)" block under the current topic's
-  conversation, with descriptions and final reports; the server would return the same list as
-  `--agents`. Not built.
+- **Helpers in the Conversation tab.** A collapsed "Helpers (N)" block under the topic's messages in
+  the card's Conversation tab, with descriptions and final reports; the server would return the same
+  list as `--agents`. Not built.
 - **The conversation a project grew from.** Reading the earlier conversation a map was made from is
   not covered by this command; it reads topics' own session files only.
 - **Not in scope:** several session files per topic, caching, and speed-ups for sessions with
   hundreds of helpers.
-- **Format dependence.** Like the panel, the reader follows Claude Code's undocumented session format;
-  a change there has to be followed in `sessions.py`.
+- **Format dependence.** Like the Conversation tab, the reader follows Claude Code's undocumented
+  session format; a change there has to be followed in `sessions.py`.

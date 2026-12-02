@@ -2,15 +2,28 @@
 
 - **Status:** implemented.
 - **Date:** 2026-11-30.
-- **Commits** (made on the branch `canvas-design`): `1b8d6fb` (card items stamped with the local time to
+- **Commits on main** (made on the branch `canvas-design`): `1b8d6fb` (card items stamped with the local time to
   the second), `102e4a2` (the card in tabs: Debts, Conclusions, Conversation, Settings), `4d2b07b` (a calmer
   look and an Auto, Light or Dark colour switch), `7522623` (marks outside the dots, links in straight runs
   with rounded corners), `275d2ac` (a colour of its own for a topic). Fixes after the implementation review:
   `4ce0ffe` (a change's answer no longer keeps a removed link on the card), `a223c4e` (links at a crowded
   side stay within their dot), `cfe777f` (a failed colour choice gives back the confirmed colour),
   `b5c93c5` (every item stamp shown as stored), `7753d2d` (the migration texts name the Conversation tab).
+  Later on main: `7bfcd93` (the links of close dots are drawn, unless one almost touches the current topic's
+  halo), `3671ef9` (a working agent's turning ring, a wave round the reply dot and the "?", the unread-notes
+  diamond off the map), `192ac3b` (dots snap to a grid of 20 canvas units), `ea611b8` (one line per neighbour,
+  in 45-degree runs routed by a small search), `b54b7b5` (card items with a quiet head line, paths set apart,
+  an asterisk after the title), `07d921d` (link rows on two lines, the link form's choosers), `bbaa79b` (the
+  bar between the map and the card, a grip on both bars), `0e676bc` (elbows and detours), `bbb3bda` (the mode
+  button and Link wrap together, the topic list at least 320 px wide), `165c61a` (a lighter wave on the dark
+  map), `4e93679` (the box round a path keeps 2 px at its sides), `1389c65` (a long topic list keeps its
+  scroll place), `9849893` (no corner or colour change in another topic's label, a near-45-degree link drawn
+  straight), `40a6c54` (the lists newest first), `18726a5` (the header 40 px high), `39544b7` (two dots in one
+  row or column of the grid joined by a straight line), `7691937` (a port given back no longer counts in the
+  reach of its side's ports).
 - **Code:** `src/konvolut/web/` (`style.css`; `js/theme.js`, `js/store.js`, `js/api.js`, `js/keys.js`,
-  `js/constants.js`, `js/edges.js` (the link routing), `js/rich.js` (paths and code in card texts), `js/order.js` (the order of card items);
+  `js/constants.js`, `js/edges.js` (the link routing), `js/rich.js` (paths and code in card texts), `js/order.js` (the order of card items),
+  `js/marks.js` (the turning ring and the wave), `js/dates.js` (message and visit times);
   `js/components/Card.js`, `Choosers.js` (the link form's choosers), `HistoryPanel.js`, `MapCanvas.js`,
   `MapSplit.js` (the bar between the map and the card), `Header.js`, `Legend.js`), `src/konvolut/cards.py` (stamps), `src/konvolut/layout.py` (the
   shapes new topics must not overlap), `src/konvolut/state.py` and `src/konvolut/server.py` (the topic's
@@ -18,8 +31,9 @@
   `tests/test_rich.py` and `tests/test_order.py` (they run `tests/js/edges_test.mjs`, `tests/js/rich_test.mjs`
   and `tests/js/order_test.mjs` with node). The page itself was checked with scripted headless Chromium
   on throwaway maps, outside the test suite (a standing project rule: no browser tests in the suite).
-  User-facing description: the README's introduction (the page, its tabs, the scheme switch) and "Card
-  file".
+  User-facing description: the user guide, [The window](../guide/using-the-map.md#the-window) and
+  [The card](../guide/using-the-map.md#the-card) (the page, the card's tabs, the scheme switch), and
+  [The card file](../guide/files-and-configuration.md#the-card-file).
 
 ## Problem
 
@@ -92,11 +106,11 @@ swallow every key while it was open. It loads when the tab is entered, when the 
 selected, and with its Refresh button, which keeps the messages on screen while the new ones load. It does
 not refresh by itself.
 
-**The card of the previous topic is inert while the new one loads.** A topic chosen on the page is current
-at once and its card comes a moment later. Until then the previous card's lists stay visible but dimmed,
-`inert` and `aria-busy`, so none of their buttons can act on the topic that was left; the forms already
-act on the new topic. The title, the tab counts and the colour row are taken from the map until the card
-comes.
+**The card of the previous topic is inert while the new one loads.** A topic chosen on the page is current at
+once and its card comes a moment later. Until then the previous card's lists stay visible but dimmed, `inert`
+and `aria-busy`, so none of their buttons can act on the topic that was left; the forms already act on the new
+topic. The title, the open-debts and unread counts and the colour row are taken from the map until the card
+comes; the Conclusions count appears with the card.
 
 **Focus after an action** (a debt marked done, a note marked read, a debt reopened) returns only within the
 same topic and the same tab: to the same control if it is still there, else to the first control of the
@@ -110,30 +124,31 @@ the Conversation tab the arrows scroll and read it and Esc puts the keyboard on 
 list of the link form's choosers is open, every key pressed on its trigger is the chooser's (see "The Settings
 tab"). Everywhere else the arrows switch topics as before.
 
-**The head** is the colour mark, the family and the title. The description moved to the title's tooltip
-(only once the loaded card is the current topic's) and to Settings, "About". The line under the title that
-explained the "new" marks ("“new”: added or changed since your last visit here, ...") was later removed: when
-the card has new items, an asterisk in the colour of "new" follows the title instead. Its own tooltip, and its
-label for a screen reader, says that "new" marks what was added or changed since the owner last left this topic,
-and when that was (or that he has not visited it yet); the title keeps its own tooltip.
+**The head** is the colour mark, the family and the title. The description moved to the title's tooltip (only
+once the loaded card is the current topic's) and to Settings, "About". The line under the title that explained
+the "new" marks ("'new': added or changed since your last visit here, ...") was later removed (`b54b7b5`):
+when the card has new items, an asterisk in the colour of "new" follows the title instead. Its own tooltip,
+and its label for a screen reader, says that "new" marks what was added or changed since the owner last left
+this topic, and when that was (or that he has not visited it yet); the title keeps its own tooltip.
 
-**Card items** (notes, debts, conclusions) were later rebuilt for reading speed. Each is three parts: a quiet
-head line (12 px, the secondary colour), the text (14 px, the main colour) and, for notes and debts, the
-buttons, whose icons line up with the text. The head of a note is its sender's short name, a link to that
-topic and the only strong word of the line, then its stamp; of a debt, its number and its stamp or the words of
-its status ("done 2026-...", "deferred until ...", which left the button row); of a conclusion, its stamp.
-"new" ends the head line. Items have 12 px above and below, the head 2 px over the text, the buttons 6 px under
-it. A quick-add field is the first row of its list, with the same hairline under it.
+**Card items** (notes, debts, conclusions) were later rebuilt for reading speed (`b54b7b5`). Each is three
+parts: a quiet head line (12 px, the secondary colour), the text (14 px, the main colour) and, for notes and
+debts, the buttons, whose icons line up with the text. The head of a note is its sender's short name, a link
+to that topic and the only strong word of the line, then its stamp; of a debt, its number and its stamp or the
+words of its status ("done 2026-...", "deferred until ...", which left the button row); of a conclusion, its
+stamp. "new" ends the head line. Items have 12 px above and below, the head 2 px over the text, the buttons 6
+px under it. A quick-add field is the first row of its list, with the same hairline under it.
 
-**Newest first.** The lists were later turned round, as the owner asked: the inbox (unread and read), the open,
-deferred and closed debts and the conclusions show their newest item first, under the quick-add field. Notes and
-conclusions are ordered by their stamp, a date alone counting as that day's 00:00:00; items without a stamp come
-after the dated ones, and equal stamps and undated items go by their place in the file, the later one first. Debts
-go by number, the highest first: numbers grow as debts are written, while a debt's stamp is its last status change.
-Only the page sorts (`js/order.js`, a pure module tested with node in `tests/js/order_test.mjs`, which returns
-sorted copies and keeps every item's key); the card file keeps its order and the texts sessions receive are not
-changed. The Conversation tab stays oldest first. The focus after an action is kept as before: it follows the same
-item into its new list, or to that list's summary when the list is folded.
+**Newest first.** The lists were later turned round, as the owner asked (`40a6c54`): the inbox (unread and
+read), the open, deferred and closed debts and the conclusions show their newest item first, under the
+quick-add field. Notes and conclusions are ordered by their stamp, a date alone counting as that day's
+00:00:00; items without a stamp come after the dated ones, and equal stamps and undated items go by their
+place in the file, the later one first. Debts go by number, the highest first: numbers grow as debts are
+written, while a debt's stamp is its last status change. Only the page sorts (`js/order.js`, a pure module
+tested with node in `tests/js/order_test.mjs`, which returns sorted copies and keeps every item's key); the
+card file keeps its order and the texts sessions receive are not changed. The Conversation tab stays oldest
+first. The focus after an action is kept as before: it follows the same item into its new list, or to that
+list's summary when the list is folded.
 
 **Paths and code in item texts** are set apart: text in backticks (shown without them) and file paths are drawn
 as code, in a monospace system font a little smaller than the text, on a quiet wash with rounded corners,
@@ -190,13 +205,14 @@ where the map would (Ctrl+Alt+Space from the terminal).
 Konvolut side (header, map and card) and gave the window to the terminal, so its old name was wrong, and
 "Hide map" now names the card's button. The bar that brings the side back says "Show Konvolut".
 
-**The header was later lowered**, as the owner asked, from 48 to 40 px, so that a bar beside it (the session
-tabs above the terminal) can be exactly as high and their edges line up across the window. The height is one
-custom property, `--bar-h` on `:root` (the header's bottom border included); the buttons (Hide, New topic, the
-scheme switch) are 28 px high with a smaller key cap, the name and the session counter keep their sizes. The
-header no longer wraps to a second line: at a Konvolut side of 600 px everything fits on one line, whatever the
-counter says; in a narrower side the name gives way first, then the counter (each ends in an ellipsis), and what
-still does not fit is cut off. The toast sits 8 px under the header (`calc(var(--bar-h) + 8px)`).
+**The header was later lowered** (`18726a5`), as the owner asked, from 48 to 40 px, so that a bar beside it
+(the session tabs above the terminal) can be exactly as high and their edges line up across the window. The
+height is one custom property, `--bar-h` on `:root` (the header's bottom border included); the buttons (Hide,
+New topic, the scheme switch and, with the terminal in the window, the settings gear) are 28 px high with a
+smaller key cap, the name and the session counter keep their sizes. The header no longer wraps to a second
+line: at a Konvolut side of 600 px everything fits on one line, whatever the counter says; in a narrower side
+the name gives way first, then the counter (each ends in an ellipsis), and what still does not fit is cut off.
+The toast sits 8 px under the header (`calc(var(--bar-h) + 8px)`).
 
 **The bar between the map and the card is dragged** (pointer capture) to share the height between them.
 The stylesheet lays out the rows of `.main` with two custom properties as the shares (`--map-fr`,
@@ -230,8 +246,9 @@ and Dark set `data-theme` on `<html>`, which fixes `color-scheme`. Every colour 
 and no second stylesheet. The choice is stored by the browser (`konvolut.theme`; nothing stored means Auto),
 and a small classic script, `js/theme.js`, loaded before the stylesheet, sets it before the first paint, so
 the page never shows the other scheme first. The terminal pane keeps its own colours in all three (ttyd's
-dark ones unless another theme is chosen in the settings panel); the bar of session tabs above it follows the
-page's scheme, as the header beside it does (see [session-tabs-and-settings.md](session-tabs-and-settings.md)).
+dark ones unless another theme is chosen in the settings panel); the bar of session tabs above it takes the
+terminal's background and text colour, whichever scheme the page has (`5c14085`; see
+[session-tabs-and-settings.md](session-tabs-and-settings.md)).
 
 The tokens (`style.css`, `:root`):
 
@@ -250,6 +267,7 @@ The tokens (`style.css`, `:root`):
 | `--c-looker` | `#526071` | `#aab6c5` | the links of topics that look at the current one |
 | `--c-reply` | `#d9364d` | `#ff7387` | the agent answered or asks something; a failure |
 | `--c-reply-wash` | `#fbe9ec` | `#3b2229` | the notice bar, a remove button under the pointer |
+| `--c-wave` | `rgb(217 54 77 / 0.75)` | `#ff8a9b` | the wave round the reply dot and the "?" |
 | `--c-new` | `#a4500f` | `#f0a35e` | new since the last visit; unread notes |
 | `--c-new-wash` | `#fbecd9` | `#3a2a17` | the "new" mark |
 | `--col-0` blue | `#3a74d4` | `#4f99f9` | topic colours (below) |
@@ -282,8 +300,8 @@ whichever marks a topic has, so a mark never moves when another one comes or goe
   under the marks; on the current topic 10.4 beyond it, between the selection ring and the edge of the halo.
   With reduced motion asked for, nothing turns or ripples: the working dot gets a dashed rim instead.
 
-The unread-notes diamond that sat at the lower right was later taken off the map; the dot's tooltip still
-counts the unread notes, and the Debts tab shows them.
+The unread-notes diamond that sat at the lower right was later taken off the map (`3671ef9`); the dot's
+tooltip still counts the unread notes, and the Debts tab shows them.
 
 On the current topic the marks lie on its selection ring (radius r + 6, 3.5 wide), whose line their outline
 cuts. The label starts lower than before: its first baseline is 25 below the circle instead of 17, so its
@@ -298,15 +316,18 @@ has no such mark, so an arriving reply never lands on a neighbour. A test (`test
 the shapes of one topic do not overlap each other on the smallest and a large circle, with labels of one and
 two lines.
 
+**The dots sit on a grid.** A dragged dot's centre snaps to an invisible grid of 20 canvas units (`GRID` in
+`constants.js` and in `layout.py`), and `layout.py` places new topics on the same grid (`192ac3b`).
+
 ### Link routing
 
-Only the current topic's links are drawn, as before. Their three line styles (solid and thick, dashed,
-dotted, for the three link modes) and two colours (the accent for what the current topic looks at, grey for
-who looks at it) stayed. The routing was later rewritten (the owner's crowded map had up to ten lines squeezed
-at one side, slopes other than 45 degrees and lines crossing each other); this section describes the rewrite.
-The geometry lives in `web/js/edges.js`, a module without imports that node tests
-(`tests/js/edges_test.mjs`, run by `tests/test_edges.py`, skipped without node); `MapCanvas.js` only draws
-what it returns.
+Only the current topic's links are drawn, as before. Their three line styles (solid and thick, dashed, dotted,
+for the three link modes) and two colours (the accent for what the current topic looks at, grey for who looks
+at it) stayed. The routing was later rewritten (`ea611b8`, then `0e676bc`, `9849893`, `39544b7` and `7691937`;
+the owner's crowded map had up to ten lines squeezed at one side, slopes other than 45 degrees and lines
+crossing each other); this section describes the rewrite. The geometry lives in `web/js/edges.js`, a module
+without imports that node tests (`tests/js/edges_test.mjs`, run by `tests/test_edges.py`, skipped without
+node); `MapCanvas.js` only draws what it returns.
 
 **One line per neighbour.** Every drawn link has the current topic (the hub) at one end, so the hub and each
 other topic T get one line. A single link has one arrowhead. A pair (each looks at the other) is one
@@ -378,7 +399,7 @@ is in the way of one of its cheaper candidates, all pairs of their candidates, s
 leave a place where each blocks the other's better way (the lines in the way of none are left out: on a
 crowded hub they took most of the time and seldom changed a line). The same map gives the same lines. The
 result is remembered while the current topic, its links and the dots' places, sizes and labels stay the same,
-so the render each poll causes every second does not route again. On the owner's two maps the routing takes at
+so the render each poll causes, twice a second, does not route again. On the owner's two maps the routing takes at
 most about 4 ms per current topic; fourteen neighbours on a ring (19 links) take about 8 ms, twenty two-way
 neighbours 24 to 56 ms.
 
@@ -395,27 +416,31 @@ the dot below it, so every line into that dot from above runs through the label.
 
 **Ends.** A line out of the hub starts at the edge of its halo (r + 13), which hides what lies under it; a
 line out of T starts 3 beyond T's circle. An arrowhead at T has its tip 6 beyond T's circle; one at the hub
-stops outside the halo (r + 16) or, coming from below, 8 under the label's last baseline; a dot up against
-the label leaves no room there, and the tip falls back to the halo's circle. The cuts walk the line, so a tip
-lies exactly on its circle (or level). The arrowhead is 10 long and 8 wide; the line ends 6 before the tip,
-inside the arrowhead, so its width never blunts the point. A straight piece shorter than the arrowhead starts
-10 before the tip, its base under the other dot or the halo; with the other dot almost touching the hub's
-halo nothing is left and the link is not drawn (it is still listed in Settings).
+stops outside the halo (r + 16) or, coming from below, 8 under the label's last baseline; a dot up against the
+label leaves no room there, and the tip falls back to the circle outside the halo (r + 16). The cuts walk the
+line, so a tip lies exactly on its circle (or level). The arrowhead is 10 long and 8 wide; the line ends 6
+before the tip, inside the arrowhead, so its width never blunts the point. A straight piece shorter than the
+arrowhead starts 10 before the tip, its base under the other dot or the halo; with the other dot almost
+touching the hub's halo nothing is left and the link is not drawn (it is still listed in Settings).
 
-**What is and is not guaranteed.** Every part of a routed line is horizontal, vertical or at 45 degrees,
-every arrowhead points at its dot, and the node test's scenes (four neighbours of which two must go
-straight; two neighbours at the same height; fourteen neighbours on a ring; a short pair; three neighbours
-whose preferred shapes cross; a pair whose elbow would turn under a third dot, in its label; neighbours on and
-4 degrees off the hub's diagonal, drawn straight; two neighbours whose diagonals could lie 5 apart) come out
-without crossings, and the last three without the defect they stand for. Nothing more: a map can be arranged
-so that a crossing, a line over a dot or a line through a label remains, for example a dot right behind
-another on the same straight line from the hub, or a label that touches the circle of the dot below it. Two
-straight lines into the hub a few degrees more than 6 apart are not counted as running along each other, so
-their arrowheads may end close together at the hub. Lines keep 5 off a dot's circle, which does not cover its
-marks: a line may pass close to an open-debts badge. On random scenes of 4 to 11 neighbours, drawing straight
-lines from the hub's centre instead of from their ports (as the plan first had it) cut the crossings from 106
-to 29 in about 1100 maps. On the owner's crowded map the current topic with 12 links went from 1 crossing and
-64 units of lines of different topics within 4 of each other to none of either.
+**What is and is not guaranteed.** Every part of a routed line is horizontal, vertical or at 45 degrees, every
+arrowhead points at its dot, and the node test's scenes come out without crossings: four neighbours of which
+two must go straight; two neighbours at the same height; fourteen neighbours on a ring; a short pair; three
+neighbours whose preferred shapes cross; and the following ones, which also come out without the defect they
+stand for: a dot in the way of a line along the hub's axis (the line steps round it, a detour); neighbours 7
+to 8 degrees off the hub's diagonal (elbows, not straight lines); a pair whose elbow would turn under a third
+dot, in its label; neighbours on and 4 degrees off the hub's diagonal, drawn straight; two neighbours whose
+diagonals could lie 5 apart; a neighbour in the hub's row or column of the grid, drawn straight on the axis,
+also on a crowded side; an elbow beside a port that another line gave back, which lies 10 beyond the port
+still there. Nothing more: a map can be arranged so that a crossing, a line over a dot or a line through a
+label remains, for example a dot right behind another on the same straight line from the hub, or a label that
+touches the circle of the dot below it. Two straight lines into the hub a few degrees more than 6 apart are
+not counted as running along each other, so their arrowheads may end close together at the hub. Lines keep 5
+off a dot's circle, which does not cover its marks: a line may pass close to an open-debts badge. On random
+scenes of 4 to 11 neighbours, drawing straight lines from the hub's centre instead of from their ports (as the
+plan first had it) cut the crossings from 106 to 29 in about 1100 maps. On the owner's crowded map the current
+topic with 12 links went from 1 crossing and 64 units of lines of different topics within 4 of each other to
+none of either.
 
 ### A colour of its own for a topic
 

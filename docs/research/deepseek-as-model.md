@@ -351,7 +351,7 @@ Anthropic (undated pages unless noted):
 - Consumer terms (effective 2025-10-08): https://www.anthropic.com/legal/consumer-terms
 
 Issues (date = opened): https://github.com/anthropics/claude-code/issues/ followed by the number:
-63544 (2026-05-29), 63469, 62963 (2026-05-28), 65863 (2026-06-06), 68551 (2026-06-15), 69067
+63544 (2026-05-29), 63469 (2026-05-29), 62963 (2026-05-28), 65863 (2026-06-06), 68551 (2026-06-15), 69067
 (2026-06-17), 84404 (2026-08-06), 84727 (2026-08-07), 92964 (2026-09-09), 94487 (2026-09-15), 95087
 (2026-09-17), 101637 (2026-10-12), 103901 (2026-10-21), 104223 (2026-10-22), 110303 (2026-11-16).
 Ollama: https://github.com/ollama/ollama/issues/19249 (2026-10-23).
@@ -360,9 +360,9 @@ Benchmarks:
 
 - Terminal-Bench 4.0 (updated 2026-11-19): https://vals.ai/benchmarks/terminal-bench-4
 - Terminal-Bench 2.1 (2026-10-01): https://vals.ai/benchmarks/terminal-bench-2-1
-- DeepSeek V4.1 Flash model card: https://deepinfra.com/deepseek-ai/DeepSeek-V4.1-Flash
+- DeepSeek V4.1 Flash model card (undated): https://deepinfra.com/deepseek-ai/DeepSeek-V4.1-Flash
 
-Other agent programs:
+Other agent programs (undated pages, read 2026-11-29):
 
 - Qwen Code: https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/hooks.md and
   https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/model-providers.md
