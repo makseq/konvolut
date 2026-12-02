@@ -1,0 +1,116 @@
+[Konvolut](../../README.md) / [Documentation](../README.md) / Commands
+
+# Commands
+
+This page lists the `konvolut` commands that you and the topic sessions type: the map commands, the card
+commands, `konvolut read`, and how topic ids work. `konvolut` alone, or with an unknown word, prints a
+short usage text. The commands that bring an old session in are on [Migrating an old session](migrate.md).
+
+## Map commands
+
+```
+konvolut install                                  the konvolut command in any folder
+konvolut [--home PATH | --project PATH] COMMAND   the map of a folder you choose
+konvolut init [--workdir PATH]                    create the map of this folder or of PATH (start does it too)
+konvolut start | stop | status                    server, terminal and the map window; status names the map folder
+konvolut move left|right|up|down                  go to the neighbouring topic
+konvolut focus TOPIC_ID                           make a topic current
+konvolut new-form                                 open the new-topic form on the map
+konvolut focus-map                                give the keyboard to the map (terminal in the map window)
+konvolut print-command TOPIC_ID                   the claude command a topic tab runs
+```
+
+- `install` is described in [Install](install.md#install), and `start`, `stop` and `status` in
+  [Start and stop](install.md#start-and-stop).
+- `--home` and `--project` choose the map; without them, a command uses the map of the current folder (see
+  [Where a map lives](install.md#where-a-map-lives)).
+- `move`, `focus`, `new-form` and `focus-map` talk to the running map server. The terminal's own keys call
+  `move`, `new-form` and `focus-map` (see [How the terminal behaves](terminal.md#how-the-terminal-behaves)).
+
+## Card commands for topic sessions
+
+A topic session calls these commands itself; the topic comes from `$TOPIC_ID`, which every tab sets. They
+change the card files directly, so they work with or without the map server, and each answers with one
+line.
+
+```
+konvolut conclude "text"                       record a conclusion
+konvolut debt "text"                           add a debt
+konvolut done N | drop N                       debt N is done | dropped
+konvolut defer N YYYY-MM-DD                    defer debt N until that date
+konvolut note TOPIC_ID "text"                  send a note to another topic
+konvolut new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
+```
+
+- **The debt number** N is the number in square brackets on the card. A debt can only be deferred to a
+  date after today.
+- **`konvolut new`** creates a topic next to the session's own topic, in the same family. The session is
+  asked to do this only with your consent. Your screen does not switch to the new topic; its session
+  starts when you open it.
+- **The first thought** becomes the new topic's description and the first message of its session, sent
+  by itself when the session starts. A thought of a single word, or one that starts with `-`, `/` or `!`,
+  is sent after a line "First thought on this topic:", so that Claude Code does not read it as an option
+  or a command.
+- **`--mode`** says how the new topic sees the session's topic: `all` (sees everything), `conclusions`
+  (sees only conclusions; the default), `sometimes` (occasionally looks into the data) or `none` (no
+  link). `full` and `occasional` are accepted for `all` and `sometimes`. See
+  [Links between topics](using-the-map.md#links-between-topics).
+
+**A command for you: `konvolut reopen N`** opens debt N again. Sessions are not told about it, and it is
+not among the commands they may run without asking, so a session that runs it asks for your permission
+first. The "reopen" button on the card does the same.
+
+In your own shell, the card commands need the topic as `TOPIC_ID`, in the project folder or with
+`--project`, for example `TOPIC_ID=garden konvolut reopen 3`.
+
+## Reading a topic's conversation
+
+A session can also read, on demand, the original Claude Code conversation of its own topic (also what
+was said before a compaction) and of the topics it sees everything in, with the helpers (subagents) that
+conversation started:
+
+```
+konvolut read [TOPIC_ID] [--turns A[-B]] [--grep TEXT] [--since YYYY-MM-DD] [--page N]
+konvolut read [TOPIC_ID] --agents [--grep TEXT] [--page N]
+konvolut read [TOPIC_ID] --agent AGENT_ID [--grep TEXT] [--page N]
+```
+
+- **The topic** defaults to `$TOPIC_ID`.
+- **Without options** it shows the turns of the conversation: your messages (also those typed while the
+  agent was working) and the agent's final answers, numbered from the start of the file. An automatic
+  summary after a compaction is replaced by one marker line.
+- **`--turns`, `--since` and `--grep`** (any case) choose turns.
+- **`--agents`** lists the helpers with their time, kind, description, number of tool calls and the start
+  of their report.
+- **`--agent ID`** (the id or its first 4 or more characters) shows one helper's task, its texts, one line
+  per tool call, and its report.
+- **Pages.** The text comes in pages of at most 24 000 bytes, so it fits what Claude Code shows of a
+  command's output. Page 1 is the oldest; without `--page` the last (newest) page is shown, and each page
+  names the exact commands for the previous and the next one.
+- **Who may read what.** A session reads only its own topic and the topics it sees everything in; in your
+  own shell (no `$TOPIC_ID`) every topic can be read.
+
+The start text of each session lists the exact `read` commands for its topic and for the topics it sees
+everything in. More on how the reader came to be in [design/session-reader.md](../design/session-reader.md).
+
+## Topic ids
+
+Every topic has an id, a short form of its name: `first` for the topic a fresh map starts with,
+`garden_beds` for a topic called "Garden beds". The commands `focus`, `note`, `read` and `print-command` take it.
+
+How an id is made from the name:
+
+- lower-case Latin letters and digits, with `_` between words: letters with accents lose them, letters of
+  other alphabets are left out, and any run of other characters becomes one `_`;
+- at most about 24 characters, cut at a word boundary where possible;
+- `topic` in front when the name gives no Latin letters or digits, or starts with a digit;
+- `_2`, `_3` and so on when the id is taken already.
+
+Where to see an id:
+
+- `konvolut status` names the current topic with its id;
+- the card file is `cards/<id>.md` in the map folder;
+- the answer of `konvolut new` names the id of the topic it created;
+- a session's start text lists every topic on the map with its id.
+
+A topic made by an import gets the id its plan gives (see [Migrating an old session](migrate.md)).

@@ -1,0 +1,85 @@
+[Konvolut](../README.md) / [Documentation](README.md) / Code layout
+
+# Code layout
+
+This page is for contributors: what each file of the repository does and how the tests run.
+
+## Layout
+
+```
+bin/konvolut            the command (runs from a checkout)
+pyproject.toml          the package's name and version (Python 3.10 or newer, no dependencies), pytest settings
+src/konvolut/
+  __init__.py           the package and its version; its docstring lists the modules from the bottom up
+  __main__.py           python3 -m konvolut runs the command line
+  errors.py             the one exception whose message is shown to people as it is
+  config.py             where a map lives, its settings
+  settings.py           the settings chosen in the page, the same for every map (the terminal's look)
+  storage.py            write lock, atomic replace
+  cards.py              card parser, renderer and actions
+  state.py, layout.py   the map: topics, links, arrow-key neighbours, free spots for new topics
+  sessions.py           Claude Code's session files (the undocumented part)
+  history.py            what the Conversation tab of the card shows
+  context.py            texts for sessions: start-up, session start, per-prompt changes
+  migrate.py            konvolut migrate: extract, check, apply, install-skill
+  claude.py             claude command line, hooks and permissions of a topic session
+  commands.py           the session commands
+  reader.py             konvolut read: a topic's own conversation and its helpers, page by page
+  visits.py             what is "new" since your last visit of a topic
+  terminal.py           terminal interface: tmux sessions (the terminal in the map window) and kitty;
+                        the access check of `konvolut term-attach`
+  ttyd_page.js          the script konvolut start adds to ttyd's page (Shift+Enter, "Text copied", typing
+                        returns to the end, the hidden scrollbar, tab keys, the look; tested with node)
+  launcher.py           switching topics, start queue
+  server.py             HTTP API and static files
+  desktop.py, cli.py    start / stop / status, the command line
+  web/                  the map page: Preact function components written with htm (no build step),
+                        nothing loaded from the internet
+    index.html, style.css
+    terminal-themes.json  the terminal's colour themes (read by the page and by settings.py)
+    vendor/             Preact and htm as published (see its README.md); only js/lib.js imports them
+    js/main.js          entry point: draws the page, polls the server
+    js/lib.js           the libraries for the components
+    js/store.js         the state the components are drawn from
+    js/api.js           polling the map state and applying it; sending changes
+    js/view.js          zoom, pan and the automatic view
+    js/keys.js          keyboard (shortcuts follow the physical keys)
+    js/settings.js      the settings panel's state: saving one at a time, sending the look to the terminals
+    js/look.js          the terminal's look from the settings, and the order of saves (tested with node)
+    js/edges.js         the routes of the current topic's links on the map (plain geometry, tested with node)
+    js/rich.js          the file paths and `code` in the texts of card items (tested with node)
+    js/order.js         the order of card items on the page, newest first (tested with node)
+    js/dates.js, constants.js, icons.js, marks.js   small shared parts (icons: the line icons of the
+                        buttons; marks: the moving marks of a dot, for the map and the legend)
+    js/theme.js         a classic script run before the stylesheet: the chosen colour scheme, so the
+                        page never shows the other one first
+    js/components/      App, Header (with the message bar), MapCanvas (+ Legend), MapSplit (the bar
+                        between the map and the card), Card (its tabs; the Conversation tab is
+                        HistoryPanel, the link form's topic and mode choosers are Choosers),
+                        NewTopicDialog, Toast, TerminalPane: the terminal in the map window
+                        (a frame per topic, the tabs of the open sessions above it, the divider,
+                        hiding Konvolut), and SettingsPanel (the gear's panel)
+.claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
+docs/                   the user guide, design records and research notes (see docs/README.md)
+tests/                  python3 -m pytest (see Tests below)
+  js/                   the node scripts that check the page's logic
+  fixtures/             a small invented Claude Code session file for the tests
+```
+
+What a map folder holds at run time is described in
+[The map folder](guide/files-and-configuration.md#the-map-folder).
+
+## Tests
+
+```
+python3 -m pytest
+```
+
+- The whole suite takes a few seconds and needs no Claude, kitty, ttyd, browser or network.
+- The tests that need tmux skip themselves without it.
+- Without node, these tests skip themselves too: the tests of the link routing, of the card texts' paths,
+  of the card items' order, of the settings panel's logic and of the terminal page's script (their
+  scripts are in `tests/js/`).
+- No test reads or writes your real maps or Claude Code's projects folder, or runs the real `claude`
+  program: the tests use temporary folders.
+- `tests/test_repo_hygiene.py` checks the repository itself (see the rules in [docs/README.md](README.md)).

@@ -1,0 +1,268 @@
+[Konvolut](../../README.md) / [Documentation](../README.md) / Using the map
+
+# Using the map
+
+This page explains the Konvolut window and everyday work in it: topics, cards, links, moving around the
+map, the marks on the dots and when sessions start.
+
+## The window
+
+A long working conversation with Claude Code drifts between many ideas. Konvolut gives each line of work
+its own topic: every topic gets its own Claude Code session and its own card, and all topics sit as dots
+on a map. The name is borrowed from Walter Benjamin's Arcades Project, where notes and excerpts are sorted by theme into
+bundles, each of them a *Konvolut*.
+
+![The Konvolut window: on the left, the terminal with the session of the topic Docs and the tabs of three open sessions above it; on the right, the header, the map of ten topics with the links of Docs, and the card of Docs open on its Debts tab](../images/konvolut-light.png)
+
+What the window shows:
+
+- **On the left, the terminal** of the current topic, running its own session. Every topic keeps its
+  session; switching topics switches the terminal.
+- **On the right, the header, the map and the card**: the dots of the topics on top, the card of the
+  current topic below.
+- Both sit in **one browser window**. The terminal is served by ttyd (a program that shows a terminal in a
+  web page) from tmux (which keeps the sessions running). A dedicated kitty window with one tab per topic
+  is the alternative (see [Choosing the terminal](terminal.md#choosing-the-terminal)).
+
+The header holds, from left to right:
+
+- **Hide** (key M, only with the terminal in the window): gives the terminal the whole window (see
+  [The map window with the terminal](terminal.md#the-map-window-with-the-terminal)).
+- **New topic** (key N): opens the new-topic form (see [Topics](#topics)).
+- **The colour scheme switch** (Auto, Light, Dark). The page is light or dark as the system is set; the
+  switch fixes one of them, and the browser remembers the choice. The terminal keeps its own colours in
+  both.
+- **The gear** (only with the terminal in the window): the settings, where the terminal's colour theme,
+  background, font, size and line height are chosen (see [Settings](terminal.md#settings)).
+- **The status line**: "sessions: N", the number of topic sessions open in the terminal; "terminal not
+  running" when the map server cannot reach the terminal; "map server not responding" when the page gets
+  no answer from the map server.
+
+A **message bar** appears under the header when there is something to tell, for example a session that
+failed to start, or "Topic X has no open session. Click its dot to start it."
+
+The **bar between the map and the card** is dragged up or down to share the height between them; the
+browser remembers it. **"Hide map"** at the end of the card's tabs gives the card the map's height, and
+"Show map" brings the map back.
+
+## Your first session
+
+1. In your project folder, run `konvolut start` (see [Install](install.md#install)). The first start
+   creates the map of that folder with one topic, called "First topic".
+2. The window opens. On the right is the map with that one dot and, below it, the topic's card, still
+   empty. On the left, Claude Code starts by itself: a new session of the topic.
+3. Talk to Claude as usual. Its start-up text asks it to record conclusions and debts on the card on its
+   own, as soon as a decision is made or something is left open, and it may do so without asking you
+   (see [What Konvolut adds to each Claude Code session](install.md#what-konvolut-adds-to-each-claude-code-session)).
+4. When you start talking about another idea, Claude says so and offers a new topic for it. Agree, and it
+   creates the topic next to the current one; your screen stays where it is. You can also create a topic
+   yourself with **New topic** or the N key.
+5. Click a dot, or use the arrow keys, to switch topics. Each topic has its own session, and the terminal
+   switches with it.
+6. When you are done, run `konvolut stop`. Next time, `konvolut start` opens the map again, and each
+   session continues where it was when you open its topic.
+
+To bring a conversation you had before Konvolut into the map, see [Migrating an old session](migrate.md).
+
+## Topics
+
+A topic is one line of work: it has its own Claude Code session, its own card and its own dot on the map.
+
+Topics come to exist in three ways:
+
+- **You create one**: the **New topic** button in the header, the N key on the map, Ctrl+Alt+N in the
+  terminal, or the command `konvolut new-form`. All of them open the same form.
+- **Claude creates one** with `konvolut new` when you agree to its offer (see
+  [Card commands for topic sessions](commands.md#card-commands-for-topic-sessions)).
+- **An import** of an old conversation creates several at once (see [Migrating an old session](migrate.md)).
+
+The **new-topic form** asks for:
+
+- **Name**: the topic's full name, at most 200 characters. The dot shows a short form of it.
+- **First thought** (several lines, or nothing): it becomes the new session's first message, sent by
+  itself, and the card's description.
+- **How the new topic sees the current topic**: sees everything, sees only conclusions (chosen at first),
+  occasionally looks into the data, or not at all (see [Links between topics](#links-between-topics)).
+
+"Create" (or Ctrl+Enter) makes the topic; "Cancel" (or Esc) closes the form, and what you typed is still
+there when it opens again. The new topic appears next to the current one, in the same family and with
+the family's colour, and becomes current; its session starts by itself. A topic Claude creates with
+`konvolut new` also appears next to its own topic, but your screen does not switch to it: its session
+starts when you open it.
+
+**Families** group related topics. Topics of one family share a colour, and the head of the card shows
+the family's name next to the topic's name.
+
+- A new topic joins the family of the topic it is created next to.
+- A map made by `konvolut start` or `konvolut init` has one family, "General". A map made by an import
+  has the families of its plan, and an import into an existing map can add families of its own.
+- Families take the first five colours of the page's palette. In the card's Settings tab a topic can
+  instead get a colour of its own, one of eight; "As the family" goes back to the family's colour.
+
+Each topic also has an **id**, a short form of its name used by the commands (see
+[Topic ids](commands.md#topic-ids)).
+
+**What cannot be done yet:** Konvolut has no way to rename a topic (the first one keeps the name "First
+topic"), to delete one, or to move one to another family: neither the page nor a command does it. A
+topic's description is the About section of its card file, which you can edit by hand (see
+[The card file](files-and-configuration.md#the-card-file)).
+
+## The card
+
+Every topic has a card. It holds:
+
+- the topic's **conclusions**: what was decided or learned;
+- its **debts**: what is left open, each with a number;
+- an **inbox** of notes from other topics.
+
+Sessions write to their card with short commands; you can work on the card in the page, or edit the card
+file by hand (see [The card file](files-and-configuration.md#the-card-file)).
+
+The card has four tabs; the browser remembers the one you chose:
+
+- **Debts**: the inbox on the left, the debts on the right. The tab shows the number of open debts and of
+  unread notes.
+- **Conclusions**, with their number.
+- **Conversation**: the topic's messages, imported earlier messages first, then its own session's. It
+  reads as a conversation, oldest first.
+- **Settings**: the topic's links in both directions, its colour and its description.
+
+The lists of notes, debts and conclusions show the newest item first. File paths and text written in
+backticks in an item are shown as code.
+
+What you can do on the card:
+
+- **Add a debt** or **add a conclusion**: the field above the list, then "Add".
+- **On an open debt**: "done", "drop", or "defer until..." a date after today. Deferred debts, and done and
+  dropped ones, are folded into groups below the open ones; each has "reopen".
+- **On a note**: "mark read", or "make a debt", which turns the note into an open debt of this topic (and
+  marks the note read).
+- **In the Settings tab**: add, change or remove a link (see [Links between topics](#links-between-topics)),
+  see which topics look at this one, and choose the topic's colour. The description is shown there as the
+  card file has it.
+
+**A deferred debt opens again on its date.** From that day on, the card lists it among the open debts
+("was deferred until ..., the date has passed"), the counts include it, and the sessions that see it are
+told so. The line in the card file still says "deferred until": the file is not rewritten.
+
+**"new" marks** show what was added or changed on the card, items and links alike, since you last left the
+topic. When the card has any, an asterisk follows the topic's name; its tooltip says when you last left
+the topic. Details:
+
+- A stay of less than two seconds on a topic does not count as a visit.
+- Changes you make yourself on the page are never "new".
+- In a topic you create on the page nothing is new; in one created by a session, everything it holds is new
+  until you have visited it.
+
+## Links between topics
+
+Topics are not isolated: a link from topic A to topic B says how much A sees of B.
+
+| mode | what A's session gets from B |
+|---|---|
+| sees everything | B's conclusions, B's open debts, the path to B's earlier conversation, and B's own Claude Code conversation with its helpers (subagents), through `konvolut read B` |
+| sees only conclusions | B's conclusions |
+| occasionally looks into the data | one line: what B is about and where its card is |
+
+When a session gets it:
+
+- When it starts (and after a resume or a compaction), a session gets the fresh card of its topic and
+  what it sees in other topics.
+- Before each of your messages it gets only what changed since then: new conclusions and debts in the
+  topics it sees, changed links, new notes. When nothing changed, nothing is added.
+- Texts are kept under Claude Code's 10 000 character limit for hook output: long lists show their latest
+  items and point to the card file.
+
+**To link two topics**, open topic A and its card's Settings tab. Under "What this topic sees", choose
+topic B (type to filter the list), choose the mode, and press "Link": A now sees B. Each link there has a
+switch between the three modes (all, conclusions, sometimes) and a button that removes it. "Who looks at
+this topic" lists the links in the other direction.
+
+Links between existing topics are made only on the page; no command makes them. A new topic gets a link
+to the topic it was created from, in the mode chosen in the form or with `--mode`, and an import can add
+links too.
+
+## Moving around the map
+
+Keys:
+
+- **On the map**, the arrow keys move between topics, and N opens the new-topic form.
+- **In the terminal**, Ctrl+Alt+arrows and Ctrl+Alt+N do the same.
+- Shortcuts follow the physical keys, so they also work in a non-Latin keyboard layout.
+- **Holding Shift** on the map shows, next to each neighbouring topic, the arrow key that leads to it; the
+  arrow keys still move while Shift is held.
+- **0** brings back the automatic view.
+- With the terminal in the map window: **Ctrl+Alt+Space** moves the keyboard between the terminal and the
+  map (both ways); **M** hides Konvolut (the button on the bar, or Ctrl+Alt+Space in the terminal, brings
+  it back); **Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+Alt+1 to 9** switch between the tabs of the open sessions
+  above the terminal, from the map and from the terminal alike (see [Session tabs](terminal.md#session-tabs)).
+
+Mouse:
+
+- Clicking a dot makes its topic current.
+- The mouse wheel zooms.
+- Pressing on an empty spot and dragging moves the map. With Space held, dragging moves the map from
+  anywhere, also from a dot (which then stays in place).
+- A double click on an empty spot, the 0 key or "Reset view" brings back the automatic view.
+- Dragging a dot moves it: its centre snaps to an invisible grid of 20 canvas units, on which new topics
+  are placed too.
+
+## Marks on the dots
+
+Marks on a topic's dot show what its agent is doing. The **Legend** button in the corner of the map
+explains the lines and marks, and hovering a dot lists them in words.
+
+- **A turning ring.** While the agent is working on your message, a ring in the topic's colour turns round
+  its dot, bright at its head and fading to its tail (if your system asks for reduced motion, the dot gets
+  a dashed rim instead).
+  - It stops when the agent has finished its answer, when the answer ended on an error, when you stopped
+    the agent with Esc, or while it waits for you (next point).
+  - A session that is started or resumed (for example after it was closed in the middle of an answer)
+    shows no ring until you write to it.
+- **A red dot with a white "?"** sits at the lower left of the circle, sending out small red waves, when
+  the agent asks you something: a question, a plan to approve, or a permission it needs.
+  - It is not shown on the current topic, whose terminal shows the question, and comes back if you leave
+    the topic without answering.
+  - It goes when you have answered a question or a plan, when you pressed Esc or wrote a new message, when
+    the turn ended, or when the session was closed.
+  - A permission you give leaves no trace of its own in the session's file: its "?" goes only when the
+    allowed command has finished (so it stays while a long command runs), or at once when you refused it.
+  - A permission a helper agent (a subagent) asks for is not in the main session's file at all: that "?"
+    stays until the turn ends or you write again.
+  - A helper that runs in the background cannot ask you: Claude Code refuses such a call by itself, but
+    the "?" shows all the same, until the turn ends or you write again.
+- **A smaller red dot** at the same place, with the same waves, when the agent has answered and you have
+  not looked at its topic since (the "?" goes first). It goes when you open the topic (a stay of less than
+  two seconds does not count, as for the "new" marks on the card). Hovering the topic's dot shows the time
+  of the answer, with its date if it was not today.
+- **A number on the dot** while background tasks of the session run (commands, monitors, agents, workflows
+  or tool calls it moved to the background): their count, "9+" above nine. The ring turns too, also when
+  the agent itself has finished its answer. Only tasks started since the session was last started count:
+  none survives its Claude Code process.
+- **The number of open debts** at the upper right of the dot (a quiet 0 when there are none).
+- **The word "starting" or "queued"** under the topic's name while its session is starting or waits its
+  turn (see [When sessions start](#when-sessions-start)).
+- **Dimmed dots**: topics that are not linked to the current topic, in either direction.
+- **Lines**: only the current topic's links are drawn, one line per linked topic, in one of three line
+  styles for the three modes. The arrow points to the topic the current one looks at, or to the current
+  topic from a topic that looks at it, and the two directions have colours of their own; for a link both
+  ways, each half of the line is one direction.
+
+Hovering a dot also says whether its topic's session is open (its tab, with the kitty terminal), its
+number of open debts and unread notes, and the marks above. Sessions opened by an older version of
+Konvolut may show none of these marks until they are started again (see [Updating](install.md#updating)).
+
+## When sessions start
+
+New sessions start one at a time, in the order you open their topics, and a session starts only for a
+topic you stay on: walking past topics with the arrow keys starts nothing.
+
+- How long you have to stay is the `dwell` setting, 1.2 seconds unless `config.json` says otherwise (see
+  [config.json](files-and-configuration.md#configjson)).
+- While a session waits or starts, its dot says "queued" or "starting".
+- When `konvolut start` starts the map, the map's default topic becomes current, so its session starts
+  (with the kitty terminal, it is the first tab).
+- A topic you create in the new-topic form becomes current and its session starts by itself. One created
+  by a session's `konvolut new` starts when you open it.
+- With the terminal in the map window, a new session waits up to five seconds for its terminal to appear
+  in the window before Claude Code starts, so that it starts at the right size.

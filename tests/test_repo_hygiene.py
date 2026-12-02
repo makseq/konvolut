@@ -1,5 +1,5 @@
 """The repository is English only and carries nothing from anyone's machine: no non-ASCII
-letters, no absolute home paths, no e-mail addresses."""
+letters, no absolute home paths, no e-mail addresses, and no binary files except the pictures in docs/images/."""
 import os
 import re
 import unicodedata
@@ -54,7 +54,11 @@ def test_no_home_paths_or_email_addresses():
     assert not bad, '\n'.join(bad[:50])
 
 
+IMAGES = ('.png', '.jpg', '.jpeg', '.gif', '.webp')
+
+
 def test_no_binary_or_instance_files():
     for rel, p in repo_files():
-        assert text_of(p) is not None or rel.startswith('.git'), 'binary file in the repository: ' + rel
+        image = rel.startswith('docs' + os.sep + 'images' + os.sep) and rel.lower().endswith(IMAGES)
+        assert text_of(p) is not None or image or rel.startswith('.git'), 'binary file in the repository: ' + rel
         assert os.path.basename(rel) not in ('state.json', 'config.json', 'visits.json'), 'instance data: ' + rel
