@@ -12,7 +12,9 @@ GET  /api/state           the map, live numbers per topic (also: is its agent wo
                           its frames). "open" lists the topics with an open session in the terminal's order,
                           for tmux the order the sessions were opened in, and "open_in_order" says so (an
                           older server sorted them by name). "settings": the settings all maps share (the
-                          terminal's look: settings.py), as kept, with the defaults of what is not kept
+                          terminal's look: settings.py), as kept, with the defaults of what is not kept.
+                          "requests": {topic id: [{id, kind, num, state, reason, label}]} of the topics that have
+                          requests from the card's buttons (delivery.py)
 GET  /api/card?id=        the card of one topic, with "new" marks; each item has its number and who changed it
                           last, when and why (by, at, why); a conclusion its state (active, archived), a note
                           its fate (undecided, noted, obsolete, debt) and, for an older page, its status (new
@@ -35,6 +37,10 @@ POST /api/note/read       {id, key}               an older page's "mark read": n
 POST /api/note/debt       {id, key}               an older page's "make a debt": the fate debt, by the owner
                                                   (a num with a key is refused when the item with that number
                                                   now has another key: the card changed under the page)
+POST /api/request         {id, kind, num?, key?}  ask the topic's session (kind: check_debt, build_debt, check_debts,
+                                                  check_conclusion, check_conclusions, process_inbox; num and key name
+                                                  the item of the first three); only the embedded terminal
+POST /api/request         {id, cancel}            withdraw a held request, or forget a sent one (the session keeps it)
 POST /api/ui              {action}                ask the page to open the new-topic form ("new_topic")
                                                   or to give the keyboard to the map ("focus_map")
 POST /api/settings        {terminal}              keep the terminal's look for all maps (settings.py): the
@@ -51,6 +57,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import cards, claude, context, sessions, settings
+from .delivery import Delivery
 from .errors import KonvolutError
 from .history import TopicHistory
 from .launcher import Launcher
@@ -80,7 +87,7 @@ def log(msg):
 
 
 class App:
-    """Everything the server knows: the map, the cards, the visits and the launcher."""
+    """Everything the server knows: the map, the cards, the visits, the launcher and the requests to sessions."""
 
     def __init__(self, inst, terminal=None):
         self.inst = inst
@@ -99,14 +106,18 @@ class App:
         self.launcher = Launcher(inst, self.map, self.terminal, lambda t: claude.topic_command(inst, t),
                                  self.visits.commit)
         self.settings = settings.Cached(inst.settings_path)
+        self.delivery = Delivery(inst, self.map, self.terminal, self.launcher, lambda tid: self.card(tid)[0],
+                                 self.waiting)
 
     def start(self, launcher_thread=True):
-        """The default topic becomes current; topics never seen before are seen as they are now."""
+        """The default topic becomes current; topics never seen before are seen as they are now. launcher_thread:
+        start the threads that open sessions and deliver requests (tests run them by hand)."""
         self.launcher.current = self.map.current()['default']
         for tid in list(self.map.topics()):
             self.visits.baseline(tid)
         if launcher_thread:
             self.launcher.start_thread()
+            self.delivery.start_thread()
 
     # ---------- cards ----------
 
@@ -207,19 +218,27 @@ class App:
         offset = start.get('offset') if type(start.get('offset')) is int else 0
         return sessions.background_tasks(self.mark_path(t, start), start['time'], offset, self._tasks)
 
-    def agent(self, t, is_open, current):
-        """The topic's agent as the map shows it: waiting for the owner's answer to its question (only an open
-        session, a kitty tab or a tmux session; until the answer, an Esc, the owner's next message or the end of
-        the turn), working on the owner's message (not while it waits), its running background tasks, and an
-        answer the owner has not looked at yet (one that came after he last left the topic). The current topic reports its question too: the map
-        does not show it there, but the agent is not working meanwhile."""
+    def waiting(self, t):
+        """Whether the topic's agent waits for the owner's answer to its question, a plan to approve or a permission
+        (ask it of an open session: a kitty tab or a tmux session): from its ask mark until the answer, an Esc, the
+        owner's next message or the end of the turn. Text typed into the session now would answer it."""
         prompt = context.activity_time(self.inst, t['id'], 'prompt')
         stop = context.activity_time(self.inst, t['id'], 'stop')
-        ask = context.activity_mark(self.inst, t['id'], 'ask') if is_open else None
+        ask = context.activity_mark(self.inst, t['id'], 'ask')
         waiting = ask is not None and all(m is None or m < ask['time'] for m in (prompt, stop))
         if waiting:
             esc = self.interrupted_at(t)
             waiting = (esc is None or esc <= ask['time']) and not self.answered(t, ask)
+        return waiting
+
+    def agent(self, t, is_open, current):
+        """The topic's agent as the map shows it: waiting for the owner's answer to its question (only an open
+        session, see waiting), working on the owner's message (not while it waits), its running background tasks,
+        and an answer the owner has not looked at yet (one that came after he last left the topic). The current
+        topic reports its question too: the map does not show it there, but the agent is not working meanwhile."""
+        prompt = context.activity_time(self.inst, t['id'], 'prompt')
+        stop = context.activity_time(self.inst, t['id'], 'stop')
+        waiting = is_open and self.waiting(t)
         working = is_open and not waiting and prompt is not None and (stop is None or prompt > stop)
         if working:
             esc = self.interrupted_at(t)
@@ -261,7 +280,7 @@ class App:
                     'open_in_order': True,
                     'terminal': tabs is not None, 'launching': L.launching, 'queue': list(L.queue),
                     'sessions': len(open_ids), 'notice': L.current_notice(tabs), 'term': self.term_view(),
-                    'settings': self.settings_view(),
+                    'settings': self.settings_view(), 'requests': self.delivery.view(),
                     'ui': {'n': L.ui['n'], 'action': L.ui['action'], 'age': time.time() - L.ui['at']}}
 
     def term_view(self):
@@ -403,6 +422,21 @@ class App:
         self.visits.owner_change([tid], fn)
         return {'ok': True, 'card': self.card_view(tid)}
 
+    def api_request(self, data):
+        """A request of a card's button to the topic's session (delivery.py), or (cancel) withdrawing one."""
+        tid = self.need_topic(data)
+        if 'cancel' in data:
+            return self.delivery.cancel(tid, str(data.get('cancel') or ''))
+        if not self.terminal.takes_requests:
+            raise KonvolutError('Requests to a session work with the terminal in the map window, not with kitty.')
+        if self.terminal.tabs() is None:
+            raise KonvolutError('The map terminal is not running, so the request cannot reach the session.')
+        try:
+            num = None if data.get('num') is None else int(data.get('num'))
+        except (TypeError, ValueError):
+            raise KonvolutError('Not an item number.')
+        return self.delivery.request(tid, str(data.get('kind') or ''), num, str(data.get('key') or '') or None)
+
     def api_settings(self, data):
         term = data.get('terminal')
         if not isinstance(term, dict):
@@ -438,6 +472,8 @@ class App:
             return self.api_link_remove(data)
         if path in CARD_ACTIONS:
             return self.api_card_change(path, data)
+        if path == '/api/request':
+            return self.api_request(data)
         if path == '/api/ui':
             return self.api_ui(data)
         if path == '/api/settings':

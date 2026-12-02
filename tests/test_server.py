@@ -5,12 +5,13 @@ import posixpath
 import re
 import shutil
 import subprocess
+import threading
 import time
 import urllib.request
 
 import pytest
 
-from konvolut import cards, context, launcher, sessions
+from konvolut import cards, context, delivery, launcher, sessions
 from konvolut.config import Instance
 from konvolut.state import MapState, create_topic
 from konvolut.storage import atomic_write
@@ -20,7 +21,8 @@ from conftest import (FakeTerminal, Server, bash_launch, clean_env, jsonl, monit
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'session.jsonl')
 STATE_KEYS = {'version', 'default', 'canvas', 'families', 'modes', 'topics', 'links', 'current', 'history_count',
-              'open', 'open_in_order', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui', 'term', 'settings'}
+              'open', 'open_in_order', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui', 'term', 'settings',
+              'requests'}
 TOPIC_KEYS = {'id', 'label', 'name', 'family', 'color', 'x', 'y', 'msg_count', 'neighbours', 'open', 'unread', 'card',
               'working', 'waiting', 'background', 'replied', 'replied_at'}
 CARD_KEYS = {'ok', 'id', 'label', 'name', 'family', 'about', 'file', 'sig', 'last_visit', 'today', 'conclusions',
@@ -50,7 +52,7 @@ def test_state_shape(server):
     by = {t['id']: t for t in st['topics']}
     assert (by['garden']['open'], by['kitchen']['unread'], by['shed']['open']) == (1, 1, 1)
     assert by['kitchen']['neighbours'] == {'left': 'garden', 'right': None, 'up': None, 'down': 'attic'}
-    assert st['ui']['n'] == 0
+    assert st['ui']['n'] == 0 and st['requests'] == {}
 
 
 def test_card_view(server):
@@ -647,6 +649,360 @@ def test_visits_of_older_versions_have_no_reply_time(home, inst):
         assert topics_of(s)['garden']['replied'] is True              # never seen: new
     finally:
         s.close()
+
+
+# ---------- requests of the card's buttons to the topic sessions ----------
+
+def by_hand(home, term):
+    """A server whose threads do not run: the test visits the requests itself (app.delivery.tick())."""
+    return Server(Instance(home, env=clean_env(home)), term, launcher_thread=False)
+
+
+def tabs_of(*tids):
+    return [{'index': i + 1, 'id': i + 1, 'topic': tid, 'active': i == 0} for i, tid in enumerate(tids)]
+
+
+def asking(s, tid, kind=None, num=None, **body):
+    if kind:
+        body['kind'] = kind
+    if num is not None:
+        body['num'] = num
+    return s.post('/api/request', dict(body, id=tid))[1]
+
+
+def requests_of(s, tid):
+    return [(r['kind'], r['num'], r['state'], r['reason']) for r in s.get('/api/state')[1]['requests'].get(tid, [])]
+
+
+def test_a_request_is_typed_into_an_open_session(home, inst):
+    term = FakeTerminal()
+    term.list = tabs_of('kitchen', 'garden')
+    s = by_hand(home, term)
+    try:
+        r = asking(s, 'garden', 'check_debt', 1)
+        assert r['ok'] and r['message'] == 'Asked the session of "Garden" to check debt [1].'
+        assert r['request'] == {'id': r['request']['id'], 'kind': 'check_debt', 'num': 1, 'state': 'held',
+                                'reason': 'queued', 'label': 'check debt [1]'}
+        assert s.get('/api/state')[1]['requests'] == {'garden': [r['request']]}
+        s.app.delivery.tick()
+        exe, card = inst.executable, inst.card_path('garden')
+        assert term.sent == [('garden', (
+            'Konvolut request: check debt [1] of this topic ("Buy seeds for carrots."; read its full text in %s '
+            'first). Is it still needed? If it is already done and you can show evidence (a commit, a file, a '
+            'command\'s result), run `%s done 1 --by check --why "<the evidence>"`. If it has lost its meaning, run '
+            '`%s drop 1 --by check --why "<the reason>"`. Otherwise, and whenever there is no evidence, run `%s keep 1 '
+            '--why "<why it is still needed>"`. Then give your verdict in one line.') % (card, exe, exe, exe))]
+        assert requests_of(s, 'garden') == [('check_debt', 1, 'sent', '')]
+        # the end of the turn finishes nothing (the request may wait behind other work): only the card does
+        mark(inst, 'garden', 'prompt', time.time() + 1)
+        mark(inst, 'garden', 'stop', time.time() + 2)
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('check_debt', 1, 'sent', '')]
+        assert asking(s, 'garden', 'check_debt', 1)['message'] == 'Already asked: the session of "Garden" has this request.'
+        cards.keep_debt(inst, 'garden', 1, 'the seeds are not bought yet')
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [] and len(term.sent) == 1
+        assert asking(s, 'garden', 'check_debt', 1)['ok']                 # asked again: a new request
+    finally:
+        s.close()
+
+
+def test_a_sent_request_stays_until_every_item_has_its_verdict(home, inst):
+    term = FakeTerminal()
+    term.list = tabs_of('kitchen', 'garden')
+    s = by_hand(home, term)
+    try:
+        cards.add_debt(inst, 'garden', 'Water the beds.')                       # debt 4: open, as debt 1
+        assert asking(s, 'garden', 'check_debts')['ok']
+        assert asking(s, 'garden', 'check_conclusions')['ok']
+        s.app.delivery.tick()
+        assert [k for k, _, st, _ in requests_of(s, 'garden') if st == 'sent'] == ['check_debts', 'check_conclusions']
+        assert '(2: numbers 1, 4;' in term.sent[0][1] and '(2: numbers 1, 2;' in term.sent[1][1]
+        cards.add_debt(inst, 'garden', 'Fence the beds.')                       # came later: not in the request
+        cards.set_debt_status(inst, 'garden', 1, 'done', by='check', why='commit 1a2b3c4')
+        cards.confirm_conclusion(inst, 'garden', 1, 'the sun is there')
+        s.app.delivery.tick()
+        assert [k for k, _, _, _ in requests_of(s, 'garden')] == ['check_debts', 'check_conclusions']
+        cards.set_conclusion_state(inst, 'garden', 'archived', 'check', 'sand did not help', num=2)
+        cards.keep_debt(inst, 'garden', 4, 'not watered yet')
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == []
+        # the session closes: its sent requests go, whatever the card says
+        assert asking(s, 'garden', 'build_debt', 4)['ok']
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('build_debt', 4, 'sent', '')]
+        term.list = tabs_of('kitchen')
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [] and [t['topic'] for t in term.opened] == []
+    finally:
+        s.close()
+
+
+def test_a_request_waits_while_the_session_asks(home, inst):
+    term = FakeTerminal()
+    term.list = tabs_of('kitchen', 'garden')
+    s = by_hand(home, term)
+    try:
+        mark(inst, 'garden', 'prompt', T0)
+        ask_mark(inst, 'garden', T0 + 5, 'toolu_q1')
+        assert asking(s, 'garden', 'process_inbox')['message'] == 'Nothing to process: every note has its fate.'
+        assert asking(s, 'garden', 'build_debt', 1)['ok']
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('build_debt', 1, 'held', 'asking')] and term.sent == []
+        mark(inst, 'garden', 'stop', T0 + 9)                    # the turn ended (or the owner answered)
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('build_debt', 1, 'sent', '')]
+        exe = inst.executable
+        assert term.sent == [('garden', (
+            'Konvolut request: implement debt [1] of this topic ("Buy seeds for carrots."; read its full text in %s '
+            'first). When it is finished, run `%s done 1 --by build --why "<what was done: commits, files>"`. If you '
+            'cannot finish it, leave it open and say in one line what is missing.') % (inst.card_path('garden'), exe))]
+    finally:
+        s.close()
+
+
+def test_a_request_opens_a_closed_session(home, inst, monkeypatch):
+    term = FakeTerminal()
+    term.screen['garden'] = 'none'                              # claude is still starting: no input box yet
+    s = by_hand(home, term)
+    try:
+        assert asking(s, 'garden', 'check_conclusion', 2)['ok']
+        s.app.delivery.tick()
+        assert [(t['topic'], t['keep_focus']) for t in term.opened] == [('garden', True)]   # the owner is elsewhere
+        assert requests_of(s, 'garden') == [('check_conclusion', 2, 'held', 'opening')]
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('check_conclusion', 2, 'held', 'no_box')] and term.sent == []
+        term.screen['garden'] = 'box'
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('check_conclusion', 2, 'sent', '')]
+        assert term.sent[0][1].startswith('Konvolut request: check conclusion [2] of this topic ("The soil is clay: '
+                                          'add sand."; read its full text in ')
+        assert len(term.opened) == 1
+        # a session that does not open: the request fails when the wait is over, and says so
+        term.list = []
+        monkeypatch.setattr(term, 'open_tab', lambda *a: (True, ''))
+        assert asking(s, 'garden', 'check_debt', 1)['ok']
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('check_debt', 1, 'held', 'opening')]
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('check_debt', 1, 'held', 'opening')]
+        monkeypatch.setattr(delivery, 'OPEN_WAIT', 0)
+        s.app.delivery.tick()
+        st = s.get('/api/state')[1]
+        assert st['requests'] == {} and st['notice'] == ('The request to check debt [1] was not sent to the session '
+                                                         'of "Garden": the session did not open, or it closed again.')
+        # the terminal refuses to open it
+        monkeypatch.setattr(term, 'open_tab', lambda *a: (False, 'no space left'))
+        assert asking(s, 'garden', 'check_debt', 1)['ok']
+        s.app.delivery.tick()
+        st = s.get('/api/state')[1]
+        assert st['requests'] == {} and st['notice'] == (
+            'The request to check debt [1] was not sent to the session of "Garden": the session did not open (The '
+            'terminal did not open the session of "Garden": no space left).')
+    finally:
+        s.close()
+
+
+def test_a_draft_holds_and_a_held_request_can_be_withdrawn(home, inst):
+    term = FakeTerminal()
+    term.list = tabs_of('kitchen', 'garden')
+    term.screen['garden'] = 'draft'
+    s = by_hand(home, term)
+    try:
+        rid = asking(s, 'garden', 'check_debt', 3)['request']['id']         # a deferred debt can be checked
+        later = asking(s, 'garden', 'build_debt', 1)['request']['id']
+        s.app.delivery.tick()
+        # the first one held stops the visit: the later one is not tried
+        assert requests_of(s, 'garden') == [('check_debt', 3, 'held', 'draft'), ('build_debt', 1, 'held', 'queued')]
+        assert term.sent == []
+        assert asking(s, 'garden', cancel=rid) == {'ok': True, 'message': 'Request withdrawn.', 'current': 'kitchen'}
+        assert asking(s, 'garden', cancel=later)['message'] == 'Request withdrawn.'
+        assert requests_of(s, 'garden') == []
+        assert asking(s, 'garden', cancel=rid)['message'] == 'No such request.'
+        # while it is being typed it can be neither withdrawn nor dismissed; once sent it can be dismissed
+        term.screen['garden'] = 'box'
+        rid = asking(s, 'garden', 'check_debt', 3)['request']['id']
+        during = []
+        typed = term.send_request
+        term.send_request = lambda tid, text: (during.append((requests_of(s, tid), asking(s, tid, cancel=rid))),
+                                               typed(tid, text))[1]
+        s.app.delivery.tick()
+        assert during == [([('check_debt', 3, 'sending', '')], {
+            'ok': False, 'message': 'The request is being typed into the session right now: try again in a moment.',
+            'current': 'kitchen'})]
+        assert requests_of(s, 'garden') == [('check_debt', 3, 'sent', '')]
+        assert asking(s, 'garden', cancel=rid)['message'] == 'Request forgotten: the session still has it.'
+        assert requests_of(s, 'garden') == [] and len(term.sent) == 1
+    finally:
+        s.close()
+
+
+def test_requests_of_a_busy_topic_go_in_order(home, inst):
+    term = FakeTerminal()
+    term.list = tabs_of('kitchen', 'garden')
+    s = by_hand(home, term)
+    try:
+        mark(inst, 'garden', 'prompt', time.time())                         # at work on the owner's message
+        assert topics_of(s)['garden']['working'] is True
+        for kind, num in (('check_debts', None), ('build_debt', 1), ('check_conclusions', None)):
+            assert asking(s, 'garden', kind, num)['ok']
+        assert asking(s, 'garden', 'check_debts')['message'] == 'Already asked: the session of "Garden" has this request.'
+        assert asking(s, 'garden', 'check_debt', 1)['message'] == \
+            'Already asked: the session of "Garden" has the request to check its open debts.'
+        s.app.delivery.tick()
+        assert [text.split(' of this topic')[0] for _, text in term.sent] == [
+            'Konvolut request: check every open debt', 'Konvolut request: implement debt [1]',
+            'Konvolut request: check every conclusion']
+        assert [st for _, _, st, _ in requests_of(s, 'garden')] == ['sent'] * 3
+    finally:
+        s.close()
+
+
+def test_a_request_is_refused_when_it_cannot_be_made(home, inst):
+    term = FakeTerminal()
+    term.list = tabs_of('kitchen', 'garden')
+    s = by_hand(home, term)
+    try:
+        g = s.get('/api/card?id=garden')[1]
+        c1, c2 = g['conclusions']
+        for body, message in (
+                ({'id': 'pond', 'kind': 'check_debts'}, 'No such topic: pond'),
+                ({'id': 'garden', 'kind': 'paint'}, 'Unknown request.'),
+                ({'id': 'garden', 'kind': 'check_debt'}, 'The request needs the number of the debt.'),
+                ({'id': 'garden', 'kind': 'check_debt', 'num': 'x'}, 'Not an item number.'),
+                ({'id': 'garden', 'kind': 'check_debt', 'num': 2}, 'Debt [2] is not an open or deferred debt of "Garden".'),
+                ({'id': 'garden', 'kind': 'check_debt', 'num': 9}, 'Debt [9] is not an open or deferred debt of "Garden".'),
+                ({'id': 'garden', 'kind': 'build_debt', 'num': 3}, 'Debt [3] is not an open debt of "Garden".'),
+                ({'id': 'garden', 'kind': 'check_conclusion', 'num': 1, 'key': c2['key']},
+                 'The card has changed: look at it again.'),
+                ({'id': 'attic', 'kind': 'check_debts'}, 'There are no open debts to check.'),
+                ({'id': 'shed', 'kind': 'check_conclusions'}, 'There are no conclusions to check.')):
+            assert s.post('/api/request', body)[1]['message'] == message, body
+        cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', num=1)
+        assert asking(s, 'garden', 'check_conclusion', 1, key=c1['key'])['message'] == \
+            'Conclusion [1] is not an active conclusion of "Garden".'
+        assert asking(s, 'garden', 'check_conclusions')['request']['label'] == 'check its conclusions'
+        # the numbers a request names are in the card file (they came from lines written before items had them)
+        r = asking(s, 'kitchen', 'process_inbox')
+        assert r['request']['label'] == 'sort out its inbox'
+        assert '- [1] 2026-03-05 · new · from garden "Garden" · Herbs could grow on the kitchen sill.' in \
+            open(inst.card_path('kitchen'), encoding='utf-8').read()
+        term.reachable = False
+        assert asking(s, 'garden', 'build_debt', 1)['message'] == \
+            'The map terminal is not running, so the request cannot reach the session.'
+    finally:
+        s.close()
+    kitty = FakeTerminal()
+    kitty.takes_requests = False
+    s = by_hand(home, kitty)
+    try:
+        assert asking(s, 'garden', 'check_debts')['message'] == \
+            'Requests to a session work with the terminal in the map window, not with kitty.'
+    finally:
+        s.close()
+
+
+def test_a_request_that_fails_is_removed_and_says_why(home, inst, monkeypatch):
+    term = FakeTerminal()
+    term.list = tabs_of('kitchen', 'garden')
+    term.screen['garden'] = 'stuck'
+    s = by_hand(home, term)
+    try:
+        assert asking(s, 'garden', 'check_debt', 1)['ok']
+        s.app.delivery.tick()
+        st = s.get('/api/state')[1]
+        assert st['requests'] == {} and st['notice'] == ('The request to check debt [1] was not sent to the session of '
+                                                         '"Garden": it stayed in the input box of the session: press '
+                                                         'Enter there to send it.')
+        s.post('/api/focus', {'id': 'garden'})                              # shown until the next click
+        assert s.get('/api/state')[1]['notice'] is None
+        # the terminal stops answering: the held requests wait a while, then fail; the sent ones stay
+        term.screen['garden'] = 'box'
+        assert asking(s, 'garden', 'build_debt', 1)['ok']
+        s.app.delivery.tick()
+        assert asking(s, 'garden', 'check_conclusions')['ok']
+        term.reachable = False
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('build_debt', 1, 'sent', ''), ('check_conclusions', None, 'held', 'queued')]
+        monkeypatch.setattr(delivery, 'DOWN_WAIT', 0)
+        s.app.delivery.tick()
+        st = s.get('/api/state')[1]
+        assert requests_of(s, 'garden') == [('build_debt', 1, 'sent', '')]
+        assert st['notice'] == ('The request to check its conclusions was not sent to the session of "Garden": the map '
+                                'terminal is not running.')
+    finally:
+        s.close()
+
+
+def test_an_error_in_a_visit_puts_the_request_back_and_the_thread_goes_on(home, inst):
+    term = FakeTerminal()
+    term.list = tabs_of('kitchen', 'garden')
+    s = by_hand(home, term)
+    typed = term.send_request
+    calls = []
+
+    def flaky(tid, text):
+        calls.append(tid)
+        if len(calls) == 1:
+            raise RuntimeError('the pane went away')
+        return typed(tid, text)
+    term.send_request = flaky
+    try:
+        assert asking(s, 'garden', 'check_debt', 1)['ok']
+        s.app.delivery.tick()
+        st = s.get('/api/state')[1]
+        assert requests_of(s, 'garden') == [('check_debt', 1, 'held', 'queued')] and term.sent == []
+        assert st['notice'] == 'Sending the requests to the session of "Garden" failed: the pane went away. The map ' \
+                               'tries again.'
+        # in the thread: a visit that raises does not end it
+        lists = []
+        tabs = term.tabs
+
+        def tabs_once_broken(fresh=False):
+            if threading.current_thread().name == 'delivery':
+                lists.append(fresh)
+                if len(lists) == 1:
+                    raise OSError('tmux hung up')
+            return tabs(fresh)
+        term.tabs = tabs_once_broken
+        th = s.app.delivery.start_thread()
+        assert wait_for(lambda: requests_of(s, 'garden') == [('check_debt', 1, 'sent', '')])
+        assert len(term.sent) == 1 and th.is_alive() and len(lists) > 1
+        assert asking(s, 'garden', 'build_debt', 1)['ok']                    # a new request wakes it at once
+        assert wait_for(lambda: len(term.sent) == 2, timeout=2)
+    finally:
+        s.close()
+
+
+def test_the_requests_say_what_to_run(inst):
+    """Each kind for the fixture map: one line (a paste of one line stays one message), the fixed first words, the
+    exact commands, short of the length at which Claude Code shows a paste as a placeholder."""
+    long = 'Seal the cellar\x1b[201~\x07 ' + 'and the drain ' * 20 + 'before rain.'    # ESC [201~ would end the paste
+    cards.add_debt(inst, 'garden', long)
+    cards.add_note(inst, 'garden', 'kitchen', 'Kitchen', 'The sink drains into the beds.')
+    card = cards.ready_card(inst, 'garden')
+    exe = inst.executable
+    commands = {'check_debt': ['%s done 4 --by check --why' % exe, '%s drop 4 --by check --why' % exe,
+                               '%s keep 4 --why' % exe],
+                'build_debt': ['%s done 4 --by build --why' % exe],
+                'check_debts': ['%s done N --by check --why' % exe, '%s drop N --by check --why' % exe,
+                                '%s keep N --why' % exe, '(2: numbers 1, 4;'],
+                'check_conclusion': ['%s confirm 2 --why' % exe, '%s archive 2 --by check --why' % exe],
+                'check_conclusions': ['%s confirm N --why' % exe, '%s archive N --by check --why' % exe,
+                                      '(2: numbers 1, 2;'],
+                'process_inbox': ['%s inbox N debt' % exe, '%s inbox N noted --why' % exe,
+                                  '%s inbox N obsolete --why' % exe, '(1: numbers 1;']}
+    for kind in delivery.KINDS:
+        num = {'check_debt': 4, 'build_debt': 4, 'check_conclusion': 2}.get(kind)
+        label, text, targets = delivery.compose(inst, 'garden', card, kind, num)
+        assert '\n' not in text and text.startswith('Konvolut request: ') and len(text) < 800, kind
+        assert all(c in text for c in commands[kind]), kind
+        assert inst.card_path('garden') in text, kind
+        assert targets and all(card.find(k)['fp'] == fp for k, fp in targets.items()), kind
+    text = delivery.compose(inst, 'garden', card, 'check_debt', 4)[1]
+    quoted = text.split('("', 1)[1].split('"; ', 1)[0]
+    assert len(quoted) == delivery.TEXT_MAX and quoted.endswith('…')
+    assert quoted.startswith('Seal the cellar [201~ and the drain') and '\x1b' not in text and '\x07' not in text
 
 
 def test_ui_request(server):
