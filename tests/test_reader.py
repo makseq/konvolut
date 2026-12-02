@@ -618,6 +618,27 @@ def test_read_card_registers_what_it_printed_of_other_topics(inst, monkeypatch):
     assert 'New conclusions' not in text
 
 
+def test_read_card_counts_a_line_that_exactly_fills_a_page_as_printed(inst, monkeypatch):
+    """A line whose text fills its page to the last byte, with only its line break on the next page, was printed
+    whole: the session's record gets it. On a page one byte smaller its text is cut, and it does not."""
+    start(inst, 'kitchen')                          # it sees only conclusions in attic
+    boards = cards.add_conclusion(inst, 'attic', 'Lay new boards, ' + 'plank by plank, ' * 120 + 'in oak.')
+    line = '- %s · %s' % (boards['date'], boards['text'])
+    size = len(line.encode('utf-8'))
+    with monkeypatch.context() as m:                # measured: how much of the line a page of that size holds
+        m.setattr(context, 'register', lambda *a, **k: None)
+        m.setattr(reader, 'PAGE_BYTES', size)
+        room = len(body(read(inst, 'attic', '--card', '--page', '2')).encode('utf-8'))
+    assert room < size
+    record = context.load_delivered(inst, 'kitchen')
+    for less, printed in ((1, False), (0, True)):
+        context.save_delivered(inst, 'kitchen', record)
+        monkeypatch.setattr(reader, 'PAGE_BYTES', 2 * size - room - less)
+        assert body(read(inst, 'attic', '--card', '--page', '2')) == line[:len(line) - less]
+        assert body(read(inst, 'attic', '--card', '--page', '3')).startswith(line[len(line) - less:] + '\n')
+        assert ('Lay new boards' in delta(inst, 'kitchen')) != printed
+
+
 def test_read_card_replaces_an_older_wording_of_a_debt(inst):
     """A debt shown by read --card in its present wording replaces the entry of its older wording, so the next message
     does not name it as reworded; the session has just been shown how it reads."""

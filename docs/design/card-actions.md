@@ -366,8 +366,9 @@ files.
 **The delivery record** (`run/delivered/<topic id>.json`, version 3) keeps, per topic the session sees, the
 keys of the conclusions that hold (`c`) and, under "sees everything", the open debts (`d`), each debt as its
 number with a short hash of its wording, so a debt reworded under the same number, or a number used again, is
-named once in one line that says how it reads now (its new wording counts as received only when a line that
-shows it is printed: that one, or the debt's line in a start text's list); an entry of an older version (the
+named once in one line that says how it reads now (the record takes the new wording at once and keeps the
+older ones until that line is printed, so a line a cap or the size cut held back follows later with the wording
+the debt has then, and all older wordings of one number are one line); an entry of an older version (the
 number alone) matches by number. `n` keeps the incoming notes' keys and `o` the own card's conclusions that
 hold, open debts and undecided notes. A record of version 2 or without a version is told once what the
 session now hears and the `read --card` command (and, before a message, to run it once, since the owner's

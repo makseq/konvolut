@@ -172,11 +172,12 @@ def _gone(prev, now, to, card):
     (now: what holds): (archived conclusions, closed or reworded debts, keys no longer on the card); an item as
     (refs, item), a ref being (record list 'c' or 'd', topic id, key): the item's own, then that of the
     conclusion that holds and replaced it, since its line quotes it. A debt open now in another wording has
-    "reworded" set, and its last ref is its present entry, which its line tells (see _came). The entries of one
-    debt number that no longer hold (an old wording kept beside the present one) are one item, whose line tells
-    all of them. Asked whatever the link was before, since a session start whose size cut left the topic's
-    section out keeps there only the keys it could not tell; a link that no longer sees everything names no
-    debt."""
+    "reworded" set, and its last ref is its present entry, which its line quotes too: the record has it already
+    (delivered_now) and keeps it when the line is not printed; a printed line puts it in also where the size cut
+    put the topic back as it was (_pending). The entries of one debt number that no longer hold (older wordings
+    whose line was not printed yet) are one item, whose line tells all of them. Asked whatever the link was
+    before, since a session start whose size cut left the topic's section out keeps there only the keys it could
+    not tell; a link that no longer sees everything names no debt."""
     concl, debts, missing = [], [], []
     for k in {'full_history': 'cd', 'conclusions_only': 'c'}.get(now['links'][to], ''):
         holds = set(now[k][to])
@@ -203,13 +204,6 @@ def _refs(g):
     """The refs of everything _gone returned that stopped holding: a conclusion's own (the first), a debt's
     entries but the present one of a reworded debt."""
     return [ts[0] for ts, _ in g[0]] + [t for ts, it in g[1] for t in (ts[:-1] if it.get('reworded') else ts)] + g[2]
-
-
-def _came(g):
-    """The present entries of the reworded debts _gone returned: received when a line that shows one is
-    printed (the line that names it, or its line in a session start text's list of open debts), and only
-    then."""
-    return [ts[-1] for ts, it in g[1] if it.get('reworded')]
 
 
 def _replacement(card, it):
@@ -295,8 +289,9 @@ def _own(prev, now, card, by_id, entered=True):
     """What changed on the topic's own card since the session was last told (prev['o'] and now['o'], see
     delivered_now) other than what its own commands acknowledged (acknowledge): ([(refs, (what, item))], refs
     no longer on the card, refs that left o, refs that entered it); a ref is ('o', 'c', 'd' or 'n', key), what a
-    word of LEFT, CAME or 'reworded' (a debt open in another wording: its line tells its old entry and its new
-    one). The entries of one debt number that left together are one item, whose line tells all of them.
+    word of LEFT, CAME or 'reworded' (a debt open in another wording, its number in o: its line tells its older
+    entries; the present one is in the record at once, as delivered_now has it, and has not entered). The entries
+    of one debt number that left o are one item, whose line tells all of them.
     entered=False (a session start, which shows the fresh card): only what left is listed; what entered is
     returned all the same, told by its line in the fresh lists. A note that is simply new (not in prev['n']) is
     listed with the new notes, not here. Nothing when prev has no "o" (an older version wrote it)."""
@@ -317,15 +312,12 @@ def _own(prev, now, card, by_id, entered=True):
             it = card.find(num) if card else None
             if it is None:
                 missing += refs
-            elif it['key'] in nums:
-                new = [('o', 'd', e) for e in keys if _dkey(e) == it['key'] and e not in was]
-                came += new
-                items.append((refs + new, ('reworded', it)))
             else:
-                items.append((refs, (LEFT[kind], it)))
+                items.append((refs, ('reworded' if it['key'] in nums else LEFT[kind], it)))
+        had = {_dkey(e) for e in was}       # a debt by its number: reworded, or an entry of an older version
         for key in keys:
             ref = ('o', kind, key)
-            if key in was or ref in came or kind == 'd' and _dkey(key) in was or kind == 'n' and key not in seen:
+            if _dkey(key) in had or kind == 'n' and key not in seen:
                 continue
             came.append(ref)
             if entered:
@@ -652,8 +644,7 @@ def session_start_text(inst, tid):
     # had not received are taken out, when their lines are not printed.
     seen = set((prev or {}).get('n', []))
     record = _pending(record, prev or {}, sections, kept, told, [it for it in notes if it['key'] not in seen])
-    return text, _untold(record, told, kept, [t for _, g in gone for t in _refs(g)] + own[2],
-                         own[3] + [t for _, g in gone for t in _came(g)])
+    return text, _untold(record, told, kept, [t for _, g in gone for t in _refs(g)] + own[2], own[3])
 
 
 def delivered_now(inst, st, tid, by_id, card=None, lcards=None):
@@ -880,8 +871,7 @@ def prompt_delta_text(inst, tid):
         return L
     text, kept = _fit(build, T)
     now = _pending(now, prev, sections, kept, told, new_n)
-    return text, _untold(now, told, kept, [t for p in plan for t in _refs(p[5])] + own[2],
-                         own[3] + [t for p in plan for t in _came(p[5])])
+    return text, _untold(now, told, kept, [t for p in plan for t in _refs(p[5])] + own[2], own[3])
 
 
 # ---------- the static start-up text ----------

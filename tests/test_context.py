@@ -1044,8 +1044,8 @@ def test_a_debt_reworded_under_its_number_is_named_once_with_how_it_reads_now(in
 
 def test_more_reworded_debts_than_the_cap_shows_each_reach_the_session_once(inst):
     """Each reworded debt of a topic it sees reaches the session in one line with how it reads now, over the following
-    messages, before a message or at a resume; one the cap left out keeps its old entry, and its present one stays
-    out of the record until then, unless a start text's list of open debts showed it."""
+    messages, before a message or at a resume; the record has each present entry at once, and one the cap left out
+    keeps its old entry beside it until then."""
     for i in range(11):
         cards.add_debt(inst, 'garden', 'Weed bed %02d.' % i)
     start(inst, 'kitchen')
@@ -1062,7 +1062,7 @@ def test_more_reworded_debts_than_the_cap_shows_each_reach_the_session_once(inst
         listed = {int(n) for n in re.findall(r'^- \[(\d+)\] (?!was reworded).* %s$' % re.escape(word), first, re.M)}
         assert len(listed) == (6 if told_first is start else 0)
         rec = json.load(open(context.delivered_path(inst, 'kitchen')))['d']['garden']
-        assert sorted(rec) == sorted([context.debt_entry(d) for d in now if d['num'] in shown | listed] +
+        assert sorted(rec) == sorted([context.debt_entry(d) for d in now] +
                                      [context.debt_entry(was) for d, was in zip(now, debts) if d['num'] not in shown])
         texts = [first] + drain(inst, 'kitchen')
         assert len(texts) == 2
@@ -1074,6 +1074,46 @@ def test_more_reworded_debts_than_the_cap_shows_each_reach_the_session_once(inst
         assert 'New open debts' not in ''.join(texts)
         assert json.load(open(context.delivered_path(inst, 'kitchen')))['d']['garden'] == [context.debt_entry(d)
                                                                                            for d in now]
+
+
+@pytest.mark.parametrize('then', ['back', 'again', 'closed'])
+def test_a_debt_whose_reword_notice_the_cap_held_back_is_named_once_with_what_holds_then(inst, then):
+    """Nine debts of a topic the session sees are reworded while it is away. At its resume the cap holds back the
+    notice of one, whose new wording the list of open debts shows; then the others are reworded again, and their
+    notices fill the cap before the next message once more. The record keeps the wording the session was shown, so
+    what the owner does next is named in one line with what holds then: the first wording put back, a third wording,
+    or the debt closed."""
+    for i in range(8):
+        cards.add_debt(inst, 'garden', 'Weed bed %02d.' % i)
+    start(inst, 'kitchen')                          # it sees everything in garden
+    first = {d['num']: d['text'] for d in cards.open_debts(cards.load_card(inst, 'garden'))}
+    assert len(first) == 9
+    for text in first.values():
+        reword(inst, 'garden', ' %s\n' % text, ' %s Twice.\n' % text)
+    text = start(inst, 'kitchen')
+    assert '\n- (1 more will follow with the next message)\n' in text
+    shown = {int(n) for n in re.findall(r'^- \[(\d+)\] was reworded', text, re.M)}
+    held = [d for d in cards.open_debts(cards.load_card(inst, 'garden')) if d['num'] not in shown]
+    assert len(shown) == 8 and len(held) == 1
+    held = held[0]
+    assert 'Open debts:\n' in text and '\n- [%d] %s\n' % (held['num'], held['text']) in text
+    for num in shown:
+        reword(inst, 'garden', ' %s Twice.\n' % first[num], ' %s Thrice.\n' % first[num])
+    text = delta(inst, 'kitchen')
+    assert text.count(' was reworded, ') == 8 and '[%d]' % held['num'] not in text
+    assert '\n- (1 more will follow with the next message)\n' in text
+    if then == 'closed':
+        cards.set_debt_status(inst, 'garden', held['num'], 'done', by='owner', why='weeded')
+        line = '- [%d] %s (done, by owner: weeded)' % (held['num'], held['text'])
+    else:
+        now = first[held['num']] if then == 'back' else held['text'] + ' Thrice.'
+        reword(inst, 'garden', ' %s\n' % held['text'], ' %s\n' % now)
+        line = '- [%d] was reworded, it now reads: %s' % (held['num'], now)
+    texts = drain(inst, 'kitchen')
+    assert [x for t in texts for x in t.split('\n') if x.startswith('- [%d] ' % held['num'])] == [line]
+    assert 'New open debts' not in ''.join(texts)
+    assert json.load(open(context.delivered_path(inst, 'kitchen')))['d']['garden'] == [
+        context.debt_entry(d) for d in cards.open_debts(cards.load_card(inst, 'garden'))]
 
 
 def test_the_owners_changes_beyond_the_cap_or_the_size_cut_follow_with_the_next_message(inst, monkeypatch, built):
@@ -1264,9 +1304,26 @@ def test_a_seen_topics_conclusion_printed_before_the_size_cut_of_a_start_text_is
     assert delta(inst, 'kitchen') == ''
 
 
+@pytest.mark.parametrize('at_start', [False, True])
+def test_a_reworded_debt_printed_before_the_size_cut_is_not_sent_again_as_new(inst, monkeypatch, built, at_start):
+    """The size cut ends a text inside the section of a topic the session sees, right after the line that names one
+    of its debts as reworded: that topic goes back to how the record had it, and the printed line puts the debt's
+    present wording in, so the next message does not send the debt again as new."""
+    make, tell = (context.session_start_text, start) if at_start else (context.prompt_delta_text, delta)
+    start(inst, 'kitchen')                          # it sees everything in garden
+    now = 'Buy seeds for beets, two rows by the fence.'
+    reword(inst, 'garden', 'Buy seeds for carrots.', now)
+    beds = [cards.add_conclusion(inst, 'garden', 'Bed %d gets a full barrow of compost every spring.' % i)
+            for i in range(3)]
+    cut = cut_after(inst, monkeypatch, built, make, tell, now)
+    assert 'cut to fit' in cut and cut.count(now) == 1 and '- [1] was reworded, it now reads: %s\n' % now in cut
+    later = ''.join(drain(inst, 'kitchen'))
+    assert all(b['text'] in later for b in beds) and now not in later
+
+
 def test_a_debt_with_two_entries_in_the_record_is_named_once_when_it_closes(inst):
     """A reworded debt whose notice the cap held back at a resume has its old entry in the record beside the present
-    one, which the fresh list showed. The owner closes it: one line names it, once."""
+    one. The owner closes it: one line names it, once."""
     for i in range(10):
         cards.add_debt(inst, 'garden', 'Weed bed %02d.' % i)
     start(inst, 'garden')
@@ -1287,8 +1344,8 @@ def test_a_debt_with_two_entries_in_the_record_is_named_once_when_it_closes(inst
 
 
 def test_a_seen_debt_with_two_entries_in_the_record_is_named_once_when_it_closes(inst):
-    """A record can hold two entries of one debt of a topic the session sees (an earlier version listed a reworded debt
-    as new as well, so one whose notice the cap held back kept both): its closure is one line."""
+    """A record holds two entries of one debt of a topic the session sees while the notice that it was reworded waits
+    (here an older wording written directly): its closure is one line."""
     start(inst, 'kitchen')                          # it sees everything in garden
     rec = json.load(open(context.delivered_path(inst, 'kitchen')))
     entry = context.debt_entry(cards.load_card(inst, 'garden').debt(1))

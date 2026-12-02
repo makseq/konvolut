@@ -330,8 +330,10 @@ def card(inst, st, me, tid, cmd, want):
         pieces = [line + '\n' for line in lines]
         text, start, end = page(pieces, what, cmd + ['--card'], want, first=True)
         if noted:
+            # a line is shown when its text is whole on the page: one that fills the page leaves its line break
+            # to the next
             ends = list(itertools.accumulate(len(p) for p in pieces))
-            shown = [ref for i, ref in refs if start <= ends[i] - len(pieces[i]) and ends[i] <= end]
+            shown = [ref for i, ref in refs if start <= ends[i] - len(pieces[i]) and ends[i] - 1 <= end]
             try:
                 # the own topic's view (mode None) shows the linked topics' items cut, as a start text does
                 context.register(inst, me, shown, whole=mode is not None)
