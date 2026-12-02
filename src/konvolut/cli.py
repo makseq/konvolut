@@ -9,7 +9,7 @@
   konvolut --home PATH hook-start TOPIC_ID | hook-prompt TOPIC_ID [mark] | hook-stop TOPIC_ID | hook-ask TOPIC_ID
   konvolut [--home PATH | --project PATH] conclude|debt|done|drop|defer|reopen|keep|archive|confirm|restore|inbox|
                                           note|new ...   (topic sessions)
-  konvolut [--home PATH | --project PATH] read [TOPIC_ID] ...   (a topic's own Claude Code conversation)
+  konvolut [--home PATH | --project PATH] read [TOPIC_ID] ...   (a topic's own Claude Code conversation, or its card)
   konvolut [--home PATH | --project PATH] migrate extract|check|apply|install-skill ...   (bring an old session in)
 
 Which map a command uses is in config.py (choose_home, open_map); topic sessions, their hooks and the
@@ -46,6 +46,7 @@ For a topic session (the topic comes from $TOPIC_ID):
   new "name" ["first thought"] [--mode all|conclusions|sometimes|none]
   read [TOPIC_ID] [--turns A[-B]] [--grep TEXT] [--since YYYY-MM-DD] [--page N]   a topic's own conversation
   read [TOPIC_ID] --agents | --agent AGENT_ID [--grep TEXT] [--page N]            the helpers of that conversation
+  read [TOPIC_ID] --card [--page N]                                               what holds now on a topic's card
 The map: the folder given with --home; else the map of the project folder given with --project; else
 $KONVOLUT_HOME (set in topic sessions); else the map of the current folder. The map of a project folder
 lies in ~/.local/share/konvolut, in a folder named after the project's path (/p/myproject: p-myproject).'''

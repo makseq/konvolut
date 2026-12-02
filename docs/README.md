@@ -30,7 +30,7 @@ Design records:
 - [design/migrate.md](design/migrate.md): bringing an old Claude Code session into a map (extract,
   check, apply, the skill, seeded sessions).
 - [design/session-reader.md](design/session-reader.md): `konvolut read`, a topic's own conversation and
-  its helpers, page by page, for topic sessions.
+  its helpers, page by page, for topic sessions, and with `--card` what holds now on a topic's card.
 - [design/preact-page.md](design/preact-page.md): the map page rewritten on Preact and htm, without a
   build step.
 - [design/map-per-project.md](design/map-per-project.md): one map per project folder, `--project`, port
@@ -45,8 +45,9 @@ Design records:
   settings panel behind the gear in the header (the terminal's colour theme, background, font, size and
   line height, kept for all maps and sent to the running terminals).
 - [design/card-actions.md](design/card-actions.md): working a card: numbered conclusions and notes, who changed
-  an item, when and why, the fate of a note, archived conclusions, the new session commands, and the card's
-  buttons that type a request (check, build, check all, process) into the topic's own session.
+  an item, when and why, the fate of a note, archived conclusions, the new session commands, the card's
+  buttons that type a request (check, build, check all, process) into the topic's own session, and how a
+  session is told what stops holding.
 
 Research notes:
 

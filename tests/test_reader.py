@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from konvolut import reader, sessions
+from konvolut import cards, context, reader, sessions
 from konvolut.errors import KonvolutError
 
 from conftest import EXE, clean_env
@@ -459,3 +459,169 @@ def test_a_helpers_own_compaction_is_one_note(tmp_path):
     assert [k for k, _, _ in d['steps']] == ['text', 'tool', 'note', 'text']
     assert d['steps'][2][2] == sessions.HELPER_SUMMARY_NOTE
     assert d['report'] == 'All beds weeded.'
+
+
+# ---------- konvolut read --card ----------
+
+def start(inst, tid):
+    """A session of topic tid starts: its delivery record is written."""
+    context.save_delivered(inst, tid, context.session_start_text(inst, tid)[1])
+
+
+def delta(inst, tid):
+    """The text before the session's next message, delivered."""
+    text, now = context.prompt_delta_text(inst, tid)
+    context.save_delivered(inst, tid, now)
+    return text
+
+
+def test_read_card_shows_the_own_card_in_full(inst):
+    """A session's own card: all that holds, numbered and whole, what is not listed counted, and what it sees in other
+    topics exactly as its session start text shows it."""
+    exe = inst.executable
+    long = 'The oven stays by the window, ' + 'facing the garden, ' * 30 + 'for the light.'
+    c = cards.add_conclusion(inst, 'kitchen', long)
+    cards.set_conclusion_state(inst, 'kitchen', 'archived', 'owner', 'moved', num=1)
+    cards.add_debt(inst, 'kitchen', 'Paint the walls')
+    cards.set_debt_status(inst, 'kitchen', 1, 'done', by='owner', why='fitted')
+    n = cards.add_note(inst, 'kitchen', 'attic', 'Attic', 'Mind the stairs')
+    cards.set_note_fate(inst, 'kitchen', 'noted', 'owner', 'ok', num=1)
+    raised = cards.add_conclusion(inst, 'garden', 'Beds are raised, ' + 'one foot high, ' * 30 + 'with paths between.')
+    out = read(inst, '--card')
+    lines = out.split('\n')
+    assert re.fullmatch(r'# Card of topic "Kitchen" \(kitchen\) as of \d{4}-\d\d-\d\d \d\d:\d\d: page 1 of 1\.',
+                        lines[0])
+    assert lines[1:4] == ['Card file: %s.' % inst.card_path('kitchen'), '', context.OWN_CONCL.format(exe)]
+    assert lines[4:8] == ['- [2] %s · %s' % (c['date'], long), '', context.OWN_DEBTS, '- [2] Paint the walls']
+    assert lines[8:11] == ['', context.OWN_NOTES.format(exe), '- [2] %s · from "Attic" (attic): Mind the stairs'
+                           % n['date']]
+    assert lines[11:13] == ['', 'Not listed: 1 archived conclusion, 1 closed or deferred debt, 1 decided note; they '
+                                'are in the card file.']
+    assert 'The oven stays by the window.' not in out and 'Order a new tap' not in out and 'Herbs' not in out
+    # what it sees: as at a session start (the latest items, cut), with the command for all that holds there
+    first = context.session_start_text(inst, 'kitchen')[0]
+    seen = first[first.index('\n## What this topic sees in other topics\n'):first.index('\n\n## Topics on the map')]
+    assert out.endswith(seen + '\n') and 'All that holds there: %s read garden --card' % exe in seen
+    assert raised['text'] not in seen and raised['text'][:200] in seen
+    assert body(read(inst, 'kitchen', '--card')) == body(out)          # its own id given
+
+
+def test_read_card_shows_a_linked_topic_as_its_link_shows_it(inst):
+    exe = inst.executable
+    long = 'Beds are raised, ' + 'one foot high, ' * 30 + 'with paths between.'
+    cards.add_conclusion(inst, 'garden', long)
+    cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'shaded', num=1)
+    cards.add_debt(inst, 'attic', 'Fix the hatch')
+    head = r'# Card of topic %s as of \d{4}-\d\d-\d\d \d\d:\d\d, %s: page 1 of 1\.'
+    # sees everything: in full, the conclusions without numbers, the open debts with theirs, the conversation
+    lines = read(inst, 'garden', '--card').split('\n')
+    assert re.fullmatch(head % (r'"Garden" \(garden\)', r'for topic "Kitchen" \(kitchen\), which sees everything in '
+                                                         r'it'), lines[0])
+    assert lines[1:6] == ['Conclusions:', '- 2026-03-04 · The soil is clay: add sand.',
+                          '- %s · %s' % (cards.load_card(inst, 'garden').numbered('conclusions', 3)['date'], long),
+                          'Open debts:', '- [1] Buy seeds for carrots.']
+    assert lines[6].startswith('Archive of its conversation from before the map: ')
+    assert lines[7:] == ['Read its current conversation and its helpers: `%s read garden`, `--agents`.' % exe, '']
+    # sees only conclusions: says that the debts are not shown
+    assert read(inst, 'attic', '--card').split('\n')[1:] == [
+        'Conclusions:', '- 2026-03-03 · Insulate before winter.',
+        'Its debts are not shown: this link shows only conclusions.', '']
+    assert re.fullmatch(head % (r'"Attic" \(attic\)', r'for topic "Kitchen" \(kitchen\), which sees only conclusions '
+                                                       r'in it'), read(inst, 'attic', '--card').split('\n')[0])
+    # occasionally looks in: what it is about and the card file only
+    lines = read(inst, 'shed', '--card').split('\n')
+    assert re.fullmatch(head % (r'"Shed" \(shed\)', r'for topic "Kitchen" \(kitchen\), which occasionally looks into '
+                                                     r'its data'), lines[0])
+    assert lines[1:] == ['What it is about: Shed. Card: %s' % inst.card_path('shed'),
+                         'Only what it is about is shown under this link.', '']
+    # any link will do; none is refused
+    assert read(inst, 'kitchen', '--card', topic='garden').split('\n')[1:3] == [
+        'Conclusions:', '- 2026-03-02 · The oven stays by the window.']
+    with pytest.raises(KonvolutError, match='^Topic "Attic" \\(attic\\) cannot be read from here: "Garden" \\(garden\\) '
+                                            'has no link to it; only this topic and the topics it has a link to can be '
+                                            'read with --card.$'):
+        read(inst, 'attic', '--card', topic='garden')
+    # the owner's shell: any topic, as under "sees everything"
+    lines = read(inst, 'attic', '--card', topic=None).split('\n')
+    assert re.fullmatch(head % (r'"Attic" \(attic\)', 'as a topic that sees everything in it'), lines[0])
+    assert lines[1:5] == ['Conclusions:', '- 2026-03-03 · Insulate before winter.', 'Open debts:', '- [1] Fix the hatch']
+    with pytest.raises(KonvolutError, match='^Usage:'):
+        read(inst, '--card', topic=None)
+    for bad in (('--turns', '1'), ('--agents',), ('--agent', 'a111'), ('--grep', 'x'), ('--since', '2026-03-01')):
+        with pytest.raises(KonvolutError, match='^Usage:'):
+            read(inst, 'garden', '--card', *bad)
+    with pytest.raises(KonvolutError, match='There is 1 page: --page takes a number from 1 to 1.'):
+        read(inst, 'garden', '--card', '--page', '2')
+
+
+def test_read_card_pages_start_at_the_first(inst, monkeypatch):
+    monkeypatch.setattr(reader, 'PAGE_BYTES', 3000)
+    for i in range(20):
+        cards.add_conclusion(inst, 'attic', 'Beam %02d is sound; ' % i + 'checked end to end, ' * 12 + 'no rot.')
+    first = read(inst, 'attic', '--card')
+    n = page_count(first)
+    assert n >= 3 and first == read(inst, 'attic', '--card', '--page', '1')
+    pages = [read(inst, 'attic', '--card', '--page', str(k)) for k in range(1, n + 1)]
+    exe = inst.executable
+    assert head_of(pages[1]).endswith(': page 2 of %d. Previous page: `%s`. Next page: `%s`.' % (
+        n, shlex.join([exe, 'read', 'attic', '--card', '--page', '1']),
+        shlex.join([exe, 'read', 'attic', '--card', '--page', '3'])))
+    assert all(len(p.encode('utf-8')) <= reader.PAGE_BYTES for p in pages)
+    assert all(body(p).startswith(('- ', 'Conclusions:')) for p in pages)       # a page starts at a line
+    whole = ''.join(body(p) for p in pages)
+    assert all(whole.count('Beam %02d is sound' % i) == 1 for i in range(20))
+
+
+def test_read_card_registers_what_it_printed_of_other_topics(inst, monkeypatch):
+    """A conclusion or a debt a session first saw through read --card is not sent again as new, and is named when it
+    stops holding; only what was on the printed page counts. The own topic's items are not registered, so the owner's
+    change to them is still named, and the owner's shell registers nothing."""
+    start(inst, 'kitchen')
+    boards = cards.add_conclusion(inst, 'attic', 'Lay new boards')
+    water = cards.add_debt(inst, 'garden', 'Water the beds')
+    assert 'Lay new boards' in read(inst, 'attic', '--card') and 'Water the beds' in read(inst, 'garden', '--card')
+    assert delta(inst, 'kitchen') == ''                     # not sent again as new
+    # first seen through read --card, then archived before the next message: named
+    beams = cards.add_conclusion(inst, 'attic', 'Check the beams')
+    paint = cards.add_debt(inst, 'garden', 'Paint the fence')
+    assert 'Check the beams' in read(inst, '--card') and 'Paint the fence' in read(inst, 'garden', '--card')
+    a = cards.set_conclusion_state(inst, 'attic', 'archived', 'owner', 'they are sound', num=beams['num'])
+    cards.set_debt_status(inst, 'garden', paint['num'], 'dropped', by='owner', why='no fence')
+    text = delta(inst, 'kitchen')
+    assert '- %s · Check the beams (archived %s by owner: they are sound)\n' % (beams['date'], a['at']) in text
+    assert '- [%d] Paint the fence (dropped, by owner: no fence)\n' % paint['num'] in text
+    assert 'New ' not in text and delta(inst, 'kitchen') == ''
+    # the own topic's items are not registered: the owner's change seen only through read --card is still named
+    tap = cards.add_debt(inst, 'kitchen', 'Fit the tap')
+    assert '- [%d] Fit the tap' % tap['num'] in read(inst, '--card')
+    assert delta(inst, 'kitchen') == ('# Konvolut: new since the previous message\n\nChanged on this topic\'s own card, '
+                                      'not by this session\'s commands:\n- debt [%d] is open (added or reopened): Fit '
+                                      'the tap\n' % tap['num'])
+    # only the lines on the printed page; the owner's shell and a session without a record register nothing
+    monkeypatch.setattr(reader, 'PAGE_BYTES', 3000)
+    beds = [cards.add_conclusion(inst, 'garden', 'Bed %02d gets ' % i + 'compost and mulch, ' * 12 + 'in spring.')
+            for i in range(12)]
+    page1 = read(inst, 'garden', '--card')
+    assert page_count(page1) >= 2 and beds[0]['text'] in page1 and beds[-1]['text'] not in page1
+    before = open(context.delivered_path(inst, 'kitchen')).read()
+    read(inst, 'garden', '--card', '--page', '2', topic=None)
+    read(inst, 'kitchen', '--card', topic='garden')
+    assert open(context.delivered_path(inst, 'kitchen')).read() == before
+    assert not os.path.exists(context.delivered_path(inst, 'garden'))
+    for b in beds:
+        cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'moved', num=b['num'])
+    text = ''.join(iter(lambda: delta(inst, 'kitchen'), ''))
+    assert ['Bed %02d gets' % i in text for i in range(12)] == [b['text'] in page1 for b in beds]
+    assert 'New conclusions' not in text
+
+
+def test_read_card_through_the_command_line(home, inst):
+    def cli(*argv, **env):
+        p = subprocess.run([sys.executable, EXE] + list(argv), capture_output=True, env=clean_env(home, **env),
+                           timeout=30)
+        return p.returncode, p.stdout.decode('utf-8'), p.stderr.decode('utf-8')
+    code, out, err = cli('read', '--card', TOPIC_ID='kitchen')
+    assert (code, err) == (0, '') and out.startswith('# Card of topic "Kitchen" (kitchen) as of ')
+    code, out, err = cli('read', 'attic', '--card', TOPIC_ID='garden')
+    assert (code, out) == (1, '') and err.startswith('Topic "Attic" (attic) cannot be read from here') \
+        and err.count('\n') == 1

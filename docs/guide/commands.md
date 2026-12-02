@@ -3,7 +3,7 @@
 # Commands
 
 This page lists the `konvolut` commands that you and the topic sessions type: the map commands, the card
-commands, `konvolut read`, and how topic ids work. `konvolut` alone, or with an unknown word, prints a
+commands, `konvolut read` (a topic's conversation, or its card), and how topic ids work. `konvolut` alone, or with an unknown word, prints a
 short usage text. The commands that bring an old session in are on [Migrating an old session](migrate.md).
 
 ## Map commands
@@ -106,6 +106,33 @@ konvolut read [TOPIC_ID] --agent AGENT_ID [--grep TEXT] [--page N]
 
 The start text of each session lists the exact `read` commands for its topic and for the topics it sees
 everything in. More on how the reader came to be in [design/session-reader.md](../design/session-reader.md).
+
+## Reading a topic's card
+
+```
+konvolut read [TOPIC_ID] --card [--page N]
+```
+
+It shows what holds now on a topic's card, as the asking session may see it. The card file itself also keeps
+archived conclusions, closed debts and decided notes, and it shows everything whatever the link, so sessions
+are pointed to this command instead.
+
+- **Its own topic** (the default): every conclusion that holds and every open debt, numbered and whole, the
+  undecided notes, one line counting what is archived, closed or deferred, or decided (those are in the card
+  file, whose path it names), and then what the topic sees in other topics, as the session's start text
+  shows it, each topic followed by the command that shows all that holds there.
+- **A topic it has a link to**, as that link shows it: under "sees everything" its conclusions that hold
+  (without numbers, as other topics' conclusions are always shown), its open debts and how to read its
+  conversation; under "only conclusions" its conclusions, with a line saying that its debts are not shown;
+  under "occasionally looks in" what it is about and where its card is.
+- **Who may ask.** A session asks for its own topic and for any topic it has a link to, in any mode; in your
+  own shell (no `$TOPIC_ID`) every topic is shown as under "sees everything".
+- **Pages** as for a conversation, but the first page is the default.
+- **The session is told later.** The other topics' conclusions and debts a session was shown this way count
+  as received: they are not sent again as new before your next message, and the session is told when one of
+  them stops holding. Your shell's views count for no session.
+
+The texts a session gets before your messages point to this command when a list is longer than they show.
 
 ## Topic ids
 

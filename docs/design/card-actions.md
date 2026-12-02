@@ -342,6 +342,63 @@ During the plan review, the owner's real cards were read by the old parser and b
 was read differently. The same comparison of the test suite's old-style cards with the code as built (six
 cards, 32 items) found no difference; 22 of their item lines get their numbers on the next write.
 
+## Later: a session is told what stops holding
+
+Added 2026-12-02 in two steps: "Session texts: a session is told when a conclusion or debt of a topic it sees
+stops holding" (cacfeae) and "a withdrawal counts as told exactly when its whole line is printed, also around
+the size cut" (0fb0ba6) on main; then, on the branch `told-when-stops`, "a session is told what someone else
+changed on its own card, and its commands acknowledge their own changes" (3446c0d) and the commit that adds
+`konvolut read --card` and this section.
+
+**Problem.** A session was never told that something it had received stopped holding: a conclusion of a topic
+it sees archived or replaced, a debt there closed or deferred, or a change the owner made on its own card on
+the page. It kept acting on the old state until it started again, and even then the fresh card only left the
+item out.
+
+**Push, plus a command to look.** The texts the map already sends before each of the owner's messages, and at
+a resume or a compaction, now also name what stopped holding in the topics a session sees (who, when, why; for
+a replacement that holds, its text) and what someone else changed on its own card (archived, restored, added,
+closed, deferred, reopened, reworded, a deferral whose date has passed, a note decided or undecided again).
+`konvolut read [TOPIC_ID] --card` shows all that holds now, as the asking session may see it (see
+[session-reader.md](session-reader.md#later-the-card-view---card)); the texts point to it instead of the card
+files.
+
+**The delivery record** (`run/delivered/<topic id>.json`, version 3) keeps, per topic the session sees, the
+keys of the conclusions that hold (`c`) and, under "sees everything", the open debts (`d`), each debt as its
+number with a short hash of its wording, so a debt reworded under the same number, or a number used again, is
+named as no longer holding in its old wording and arrives as new; an entry of an older version (the number
+alone) matches by number. `n` keeps the incoming notes' keys and `o` the own card's conclusions that hold,
+open debts and undecided notes. A record of version 2 or without a version is told once what the session now
+hears and the `read --card` command (and, before a message, to run it once, since the owner's earlier changes
+were never reported); its first text names nothing about the own card.
+
+**Told only when printed.** A key leaves the record, or a key that entered the own card goes in, exactly when
+the whole line that names it is in the printed text. What a cap or the final size cut leaves out stays and
+follows with the next message; a line printed before the cut is not repeated, and a restore made in between
+is news.
+
+**One lock.** Every read-change-write of a record (the two hooks, the commands' acknowledgement, and the
+registration of what `read --card` printed) holds one lock file in the delivered folder for at most 3 seconds.
+It is taken before the cards' lock, never inside it. A hook that cannot get it says nothing and changes
+nothing, so the next message tells all of it.
+
+**The commands acknowledge their own changes.** After a session command succeeds, exactly the items it
+changed (and, for `conclude --replaces`, the conclusions it replaced) are put into `o` or taken out of it by
+their resulting state. Not two snapshots of the card around the command, and not a rewrite of `o` from the
+card: either would swallow a change the owner made meanwhile. When the record cannot be written, the command
+still answers and says on a second line that the change may be mentioned again; the exit code stays 0.
+
+**Rejected.** Pull only (the owner's first idea): a session does not know when to look, and reading every
+neighbour before each answer costs tokens and is forgotten. Keeping the texts of delivered items in the
+record, to quote a line deleted by hand: rare, and one counting line is enough. Waking an idle session when a
+neighbour drops a conclusion: a separate, untested mechanism; the news waits for the owner's next message, as
+new conclusions always have.
+
+**Deferred.** A link switched off and on again while a conclusion was archived in between is not reported (the
+session is told that it no longer sees the topic, and later gets the list that holds). The session's `inbox`
+command does not refuse a note the owner has already decided as noted or obsolete (only one that became a
+debt); the session is told of the owner's decision with the next message.
+
 ## Open items and risks
 
 - **Claude Code's drawing.** Finding the input box depends on the rules, the prompt sign with a no-break space
@@ -395,7 +452,8 @@ cards, 32 items) found no difference; 22 of their item lines get their numbers o
   change to the card needs the same check again.
 - **Found while checking, not changed:** when reading a card takes longer than the half-second poll, the page
   asks for it again on every poll and drops the older answers, so the card never appears. Real reads are fast.
-- **Not done:** kitty; requests that survive a restart of the server. Telling linked sessions that a conclusion
-  they received earlier was archived (or a debt closed) was added later: see "When something stops holding" in
+- **Not done:** kitty; requests that survive a restart of the server. Telling a session that something it
+  received stopped holding, and what the owner changed on its own card, was added later: see
+  [Later: a session is told what stops holding](#later-a-session-is-told-what-stops-holding) and
   [Links between topics](../guide/using-the-map.md#links-between-topics). **Not established by the spike:**
   the start screens of a long resumed session, the plan-approval dialog, and other Claude Code versions.

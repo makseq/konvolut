@@ -6,7 +6,8 @@
 - **Commits on main:** `c0538c9` (Add konvolut read: a topic's own conversation and its helpers,
   page by page), joined to the main line by the merge `3103e36`.
 - **Code:** `src/konvolut/reader.py` (command, access rule, paging), `src/konvolut/sessions.py` (all
-  knowledge of the session files, including helper files), `src/konvolut/context.py` (hook texts),
+  knowledge of the session files, including helper files), `src/konvolut/context.py` (hook texts, and
+  the texts of the `--card` view),
   `src/konvolut/claude.py` (the command is allowed without a prompt). Tests: `tests/test_reader.py`.
 
 ## Problem
@@ -125,6 +126,42 @@ Review of the implementation (two defects, both fixed):
 - the printed next-page command left out the map option, so following it in the owner's shell could
   read another map; the page commands now name the map when needed;
 - impossible dates such as `--since 2026-02-30` were accepted; they now give the one-line error.
+
+## Later: the card view, `--card`
+
+Added with the change that tells a session when something it received stops holding (see
+[card-actions.md](card-actions.md#later-a-session-is-told-what-stops-holding)).
+
+```
+konvolut read [TOPIC_ID] --card [--page N]
+```
+
+**Why.** The hook texts show the latest items of long lists and used to point to the card files for the
+rest. Since the card actions, a card file also keeps archived conclusions, closed debts and decided notes,
+and it shows a neighbour's debts whatever the link. `--card` prints only what holds now, as the asking
+session may see it, and the hook texts now point to it.
+
+**What it shows.** For the session's own topic (the default): every conclusion that holds and every open
+debt with their numbers and whole texts, the undecided notes, one line that counts what is archived, closed
+or deferred, or decided (with the card file's path), and then what the topic sees in other topics exactly as
+its session start text shows it: the same function builds that block for both. For a linked topic, what
+the link shows, in full: under "sees everything" its conclusions that hold (without numbers, as everywhere
+for another topic), its open debts and the lines about its conversation; under "only conclusions" its
+conclusions and a line saying that its debts are not shown; under "occasionally looks in" what it is about
+and the card file's path.
+
+**Who may ask.** A session asks for its own topic and for any topic it has a link to, in any mode (the
+conversation stays limited to "sees everything"); without a link the answer is the same kind of one plain
+line. The owner's shell sees every topic as under "sees everything". `--card` takes only `--page`.
+
+**Pages.** The same pages as above, one piece per line, but the first page is the default: the own
+conclusions come first. The page commands keep `--card`.
+
+**It counts as received.** When a session asks, the other topics' conclusions and debts whose lines are on
+the printed page are added to its delivery record, under the record's lock; nothing is ever taken out, and
+nothing happens before the session's first delivery. So an item first seen here is not sent again as new
+with the next message, and the session is told when it stops holding. The own topic's items are not added:
+the owner's changes to them are still announced. The owner's shell adds nothing.
 
 ## Open items
 

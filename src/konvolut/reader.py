@@ -1,20 +1,26 @@
 """konvolut read: the original Claude Code conversation of a topic and the helpers (subagents) of that
-conversation, as readable text for a topic session, page by page.
+conversation, as readable text for a topic session, page by page; and with --card all that holds now on a
+topic's card, as the asking session may see it.
 
   konvolut read [TOPIC_ID] [--turns A[-B]] [--grep TEXT] [--since YYYY-MM-DD] [--page N]
   konvolut read [TOPIC_ID] --agents [--grep TEXT] [--page N]
   konvolut read [TOPIC_ID] --agent AGENT_ID [--grep TEXT] [--page N]
+  konvolut read [TOPIC_ID] --card [--page N]
 
-TOPIC_ID defaults to $TOPIC_ID. A session (with $TOPIC_ID) may read its own topic and the topics it sees
-everything in; the owner's shell (without $TOPIC_ID) every topic. This keeps the link modes meaningful;
-it is not a security boundary. The session file format is known to sessions.py only.
+TOPIC_ID defaults to $TOPIC_ID. A session (with $TOPIC_ID) may read the conversation of its own topic and of
+the topics it sees everything in, and the card of its own topic and of every topic it has a link to (as the
+link shows it); the owner's shell (without $TOPIC_ID) every topic, a card as under "sees everything". This
+keeps the link modes meaningful; it is not a security boundary. The session file format is known to
+sessions.py only; the card's texts are made by context.card_view. The other topics' items a session is shown
+with --card are added to its delivery record (context.register), so it is told when one stops holding.
 """
 import datetime
+import itertools
 import os
 import re
 import shlex
 
-from . import sessions
+from . import context, sessions
 from .config import resolve_home
 from .context import history_file
 from .errors import KonvolutError
@@ -34,11 +40,13 @@ USAGE = '''Usage:
   konvolut read [TOPIC_ID] [--turns A[-B]] [--grep TEXT] [--since YYYY-MM-DD] [--page N]
   konvolut read [TOPIC_ID] --agents [--grep TEXT] [--page N]
   konvolut read [TOPIC_ID] --agent AGENT_ID [--grep TEXT] [--page N]
-TOPIC_ID is this topic ($TOPIC_ID) when left out. The default page is the last (newest) one.'''
+  konvolut read [TOPIC_ID] --card [--page N]
+TOPIC_ID is this topic ($TOPIC_ID) when left out. The default page is the last (newest) one; with --card the
+first one.'''
 
 
 def _parse(args):
-    opts = {'tid': None, 'agents': False}
+    opts = {'tid': None, 'agents': False, 'card': False}
     i = 0
     while i < len(args):
         a = args[i]
@@ -50,15 +58,16 @@ def _parse(args):
                 i += 1
                 val = args[i]
             opts[name[2:]] = val
-        elif a == '--agents':
-            opts['agents'] = True
+        elif a in ('--agents', '--card'):
+            opts[a[2:]] = True
         elif a.startswith('-') or opts['tid'] is not None:
             raise KonvolutError(USAGE)
         else:
             opts['tid'] = a
         i += 1
     helpers = opts['agents'] or 'agent' in opts
-    if (opts['agents'] and 'agent' in opts) or (helpers and ('turns' in opts or 'since' in opts)):
+    if (opts['agents'] and 'agent' in opts) or (helpers and ('turns' in opts or 'since' in opts)) or \
+            (opts['card'] and (helpers or any(k in opts for k in ('turns', 'since', 'grep')))):
         raise KonvolutError(USAGE)
     return opts
 
@@ -268,18 +277,49 @@ def _header(what, cmd):
     return header
 
 
-def page(text, what, cmd, want):
+def page(text, what, cmd, want, first=False):
+    """(page `want` of the text ''.join(text) with its header line, where its body starts and ends in that text).
+    Without want the last page, or with first the first one."""
     header = _header(what, cmd)
     bodies = split_pages(text, header)
     n = len(bodies)
     if want is None:
-        k = n
+        k = 1 if first else n
     elif not re.fullmatch(r'\d+', want.strip()) or not 1 <= int(want) <= n:
         raise KonvolutError('There %s: --page takes a number from 1 to %d.' % ('is 1 page' if n == 1 else
                                                                                'are %d pages' % n, n))
     else:
         k = int(want)
-    return header(k, n) + '\n' + bodies[k - 1]
+    start = sum(len(b) for b in bodies[:k - 1])
+    return header(k, n) + '\n' + bodies[k - 1], start, start + len(bodies[k - 1])
+
+
+# ---------- the card ----------
+
+def _card_mode(st, by_id, me, tid):
+    """How a --card view shows topic tid to the asker: None for a session's own topic, else the mode of its link to
+    the topic (any mode will do); the owner's shell sees every topic as under "sees everything"."""
+    if not me:
+        return 'full_history'
+    if tid == me:
+        return None
+    link = next((l for l in context.out_links(st, me, by_id) if l['to'] == tid), None)
+    if link is None:
+        raise KonvolutError('Topic %s cannot be read from here: %s has no link to it; only this topic and the topics '
+                            'it has a link to can be read with --card.' % (_who(by_id[tid]), _who(by_id[me])))
+    return link['mode']
+
+
+def card(inst, st, me, tid, cmd, want):
+    """The page of the --card view; a session's record gets the other topics' items whose lines are whole on it."""
+    by_id = topics_by_id(st)
+    what, lines, refs = context.card_view(inst, st, tid, me, _card_mode(st, by_id, me, tid))
+    pieces = [line + '\n' for line in lines]
+    text, start, end = page(pieces, what, cmd + ['--card'], want, first=True)
+    if me:
+        ends = list(itertools.accumulate(len(p) for p in pieces))
+        context.register(inst, me, [ref for i, ref in refs if start <= ends[i] - len(pieces[i]) and ends[i] <= end])
+    return text
 
 
 # ---------- the command ----------
@@ -298,6 +338,10 @@ def run(inst, args, env=None):
         raise KonvolutError(USAGE)
     if tid not in by_id:
         raise KonvolutError('There is no topic with id "%s". There are: %s.' % (tid, ', '.join(sorted(by_id))))
+    # the page commands name this map when the command would not find it by itself (the owner's --home)
+    cmd = [inst.executable] + ([] if resolve_home(None, env) == inst.home else ['--home', inst.home]) + ['read', tid]
+    if opts['card']:
+        return card(inst, st, me, tid, cmd, opts.get('page'))
     _check_access(st, by_id, me, tid)
     t = by_id[tid]
     sdir = inst.session_dir()
@@ -306,8 +350,6 @@ def run(inst, args, env=None):
         h = history_file(inst, tid)
         raise KonvolutError('Topic %s has no conversation of its own yet%s.'
                             % (_who(t), '; its earlier conversation is in %s' % h if h else ''))
-    # the page commands name this map when the command would not find it by itself (the owner's --home)
-    cmd = [inst.executable] + ([] if resolve_home(None, env) == inst.home else ['--home', inst.home]) + ['read', tid]
     if opts['agents'] or 'agent' in opts:
         helpers = sessions.helper_files(sdir, t['session'])
         if not helpers:
@@ -333,4 +375,4 @@ def run(inst, args, env=None):
                 cmd += ['--' + k, opts[k]]
     if 'grep' in opts:
         cmd += ['--grep', opts['grep']]
-    return page(text, what, cmd, opts.get('page'))
+    return page(text, what, cmd, opts.get('page'))[0]

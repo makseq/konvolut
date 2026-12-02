@@ -6,14 +6,16 @@
                       card and what it sees in other topics
   prompt_delta_text   UserPromptSubmit hook: only what changed since the last delivery,
                       nothing at all when nothing changed
+  card_view           konvolut read [TOPIC_ID] --card (reader.py pages it): all that holds now on
+                      a topic's card, as the asking session may see it
 
 What a session has already been told is kept in run/delivered/<topic id>.json: {v, links, c, d, n, o}, see
 delivered_now. A record older than DELIVERED_V gets what changed since its version once (update_lines),
 with its next message or in its next SessionStart text (a compaction of a running session runs it too),
 whichever comes first. Archived conclusions are never sent; decided notes are not listed. The own card is
 read with cards.ready_card, so a number a session is shown is the one in the file. Every read-change-write
-of a record holds record_lock (the hooks, and the session commands' acknowledge), taken before the cards'
-lock and never inside it.
+of a record holds record_lock (the hooks, the session commands' acknowledge, and register for what `read
+--card` printed), taken before the cards' lock and never inside it.
 
 A conclusion or a debt of a linked topic that the session was told of and that no longer holds there
 (archived or replaced, closed or deferred, a debt reworded) is named once, with the next message or in a
@@ -49,7 +51,7 @@ from .state import MODE_HOW, MODE_ORDER, MODES, MapState, topics_by_id
 from .storage import WriteLock, atomic_write
 
 # Claude Code cuts plain hook output at 10 000 characters, so a hook text stays under LIMIT:
-# lists show their latest items, long items are cut, and the rest is pointed to in the card file (a list of
+# lists show their latest items, long items are cut, and the rest is pointed to with `read --card` (a list of
 # what stopped holding shows its first items, and the rest follows with the next message).
 LIMIT = 9000
 CAPS = {'own': (10, 420), 'debts': (15, 300), 'notes': (10, 300), 'link': (5, 260), 'link_debts': (6, 200),
@@ -66,16 +68,31 @@ def _caps(scale):
 
 
 def _cut(s, n):
-    return s if len(s) <= n else s[:n - 1].rstrip() + ELLIPSIS
+    """s cut to n characters; n None: whole."""
+    return s if n is None or len(s) <= n else s[:n - 1].rstrip() + ELLIPSIS
 
 
-def _list(items, fmt, path, cap):
-    """The latest cap[0] items, each cut to cap[1] characters; the rest is pointed to in the card file."""
-    shown = items[-cap[0]:]
-    out = [fmt(it, cap[1]) for it in shown]
+def _list(items, fmt, more, cap):
+    """The latest cap[0] items, each cut to cap[1] characters, after a line that says how many more there are and
+    where (more: '; all ...: COMMAND'); cap None: all of them, whole."""
+    shown = items[-cap[0]:] if cap else items
+    out = [fmt(it, cap[1] if cap else None) for it in shown]
     if len(items) > len(shown):
-        out.insert(0, '- (%d more earlier: in the file %s)' % (len(items) - len(shown), path))
+        out.insert(0, '- (%d more earlier%s)' % (len(items) - len(shown), more))
     return out
+
+
+def _read_card(T, to=None):
+    """The command that shows all that holds now: on this topic's card, or in topic `to`."""
+    return '%s read %s--card' % (T, to + ' ' if to else '')
+
+
+def _all_own(T):
+    return '; all of them: ' + _read_card(T)
+
+
+def _all_there(T, to):
+    return '; all that holds: ' + _read_card(T, to)
 
 
 def _concl(it, n):
@@ -105,9 +122,9 @@ def _note(by_id):
     return fmt
 
 
-def _fit(build):
-    """build(caps) -> list of lines; tightens the caps until the text fits under LIMIT.
-    (text, how many of the lines of the last build are in the text whole)."""
+def _fit(build, T):
+    """build(caps) -> list of lines; tightens the caps until the text fits under LIMIT (T: the executable, for
+    the note of a cut). (text, how many of the lines of the last build are in the text whole)."""
     for scale in (1, 0.75, 0.55, 0.4, 0.3):
         lines = build(_caps(scale))
         text = '\n'.join(lines) + '\n'
@@ -121,7 +138,8 @@ def _fit(build):
         if end > len(head):
             break
         kept += 1
-    return head + '\n' + ELLIPSIS + ' (cut to fit; the full text is in the card files)\n', kept
+    return head + '\n' + ELLIPSIS + (' (cut to fit; `%s` shows this topic\'s card and what it sees in full)\n'
+                                     % _read_card(T)), kept
 
 
 # ---------- what stopped holding in the topics a session sees ----------
@@ -397,6 +415,113 @@ def out_links(st, tid, by_id):
     return ls
 
 
+# ---------- what a topic sees in other topics: the session start text and `read --card` ----------
+
+OWN_CONCL = ('## Conclusions of this topic (the number in brackets is for {0} archive N --why "..."; a new conclusion '
+             'that replaces some names them: {0} conclude "text" --replaces N,M)')
+OWN_DEBTS = ('## Open debts of this topic (the number in brackets is for the done, drop, defer and reopen commands; add '
+             '--why "one line" to say why)')
+OWN_NOTES = ('## Undecided notes for this topic from other topics (decide the fate of each one now: {0} inbox N debt, {0} '
+             'inbox N noted --why "what you did with it" or {0} inbox N obsolete --why "the reason")')
+
+
+def _about(o, path):
+    return 'What it is about: %s. Card: %s' % (o['name'], path)
+
+
+def _items(L, refs, items, fmt, more, cap, k, to, none):
+    """_list of the items of topic `to`, or the line `none` when there are none; refs gets (line index, ref) of each
+    item line, a ref being (record list k, to, key)."""
+    if not items:
+        L.append(none)
+        return
+    shown = items[-cap[0]:] if cap else items
+    L += _list(items, fmt, more, cap)
+    for i, it in enumerate(shown):
+        refs.append((len(L) - len(shown) + i, (k, to, it['key'] if k == 'c' else debt_entry(it))))
+
+
+def _sees(inst, L, refs, mode, to, oc, cap):
+    """The lines of what a topic sees in topic `to` (oc: its card) under a link of this mode, "occasionally looks in"
+    aside: its conclusions that hold, and under "sees everything" its open debts and how to read its conversation.
+    cap: the caps of a hook text (the latest items, cut), or None: all of them, whole. refs: see _items."""
+    more = _all_there(inst.executable, to)
+    L.append('Conclusions:')
+    _items(L, refs, active_conclusions(oc), _concl, more, cap and cap['link'], 'c', to, '- (none yet)')
+    if mode == 'full_history':
+        L.append('Open debts:')
+        _items(L, refs, open_debts(oc), _debt, more, cap and cap['link_debts'], 'd', to, '- (none)')
+        h = history_file(inst, to)
+        if h:
+            L.append('Archive of its conversation from before the map: %s (about %d KB, not loaded into the session; '
+                     'search in it or read it in parts).' % (h, _size_kb(h)))
+        L.append(_read_link(inst, to))
+
+
+def seen_block(inst, L, links, by_id, lcards, cap, sections, refs):
+    """Appends to L what a topic sees in other topics (links: out_links, lcards: their cards by id), as the session
+    start text and `read --card` show it: the latest items, cut to cap. sections gets (end line, topic id) of each
+    topic; refs: see _items."""
+    T = inst.executable
+    if links:
+        L += ['', '## What this topic sees in other topics']
+    for l in links:
+        o = by_id[l['to']]
+        L.append('')
+        if l['mode'] == 'occasional_reference':
+            L.append('### "%s" (%s): this topic occasionally looks into its data. %s'
+                     % (o['label'], o['id'], _about(o, inst.card_path(o['id']))))
+        else:
+            L.append('### "%s" (%s): this topic sees %s in it' % (o['label'], o['id'], MODE_HOW[l['mode']]))
+            _sees(inst, L, refs, l['mode'], o['id'], lcards[o['id']], cap)
+            L.append('All that holds there: ' + _read_card(T, o['id']))
+        sections.append((len(L), o['id']))
+
+
+def _who(t):
+    return '"%s" (%s)' % (t['label'], t['id'])
+
+
+def card_view(inst, st, tid, asker, mode):
+    """konvolut read [TOPIC_ID] --card: (title, lines, refs) of the card of topic tid as it is now. mode None: the
+    asking session's own topic, all that holds numbered and whole, what is not listed counted, and what it sees in
+    other topics as its session start text shows it. Else the topic as a link of that mode from topic asker shows
+    it, in full ('full_history' and no asker: the owner's shell). refs: of the other topics' item lines (_items),
+    for register; the own topic's items have none."""
+    by_id = topics_by_id(st)
+    t, T = by_id[tid], inst.executable
+    title = 'Card of topic %s as of %s' % (_who(t), datetime.datetime.now().strftime('%Y-%m-%d %H:%M'))
+    L, refs = [], []
+    if mode is None:
+        card = ready_card(inst, tid)        # the numbers it shows are in the file
+        concl, debts, notes = active_conclusions(card), open_debts(card), undecided_notes(card)
+        L += ['Card file: %s.' % inst.card_path(tid), '', OWN_CONCL.format(T)]
+        L += [_own_concl(it, None) for it in concl] or ['- (none yet)']
+        L += ['', OWN_DEBTS] + ([_debt(it, None) for it in debts] or ['- (none)'])
+        if notes:
+            L += ['', OWN_NOTES.format(T)] + [_note(by_id)(it, None) for it in notes]
+        rest = [(len(card.items(k)) - len(shown), word) for k, shown, word in (
+            ('conclusions', concl, 'archived conclusion'), ('debts', debts, 'closed or deferred debt'),
+            ('inbox', notes, 'decided note'))] if card else []
+        rest = ['%d %s%s' % (n, word, '' if n == 1 else 's') for n, word in rest if n]
+        if rest:
+            L += ['', 'Not listed: %s; they are in the card file.' % ', '.join(rest)]
+        links = out_links(st, tid, by_id)
+        seen_block(inst, L, links, by_id, {l['to']: load_card(inst, l['to']) for l in links}, _caps(1), [], refs)
+        return title, L, refs
+    if mode == 'occasional_reference':
+        how = 'which occasionally looks into its data'
+    else:
+        how = 'which sees %s in it' % MODE_HOW[mode]
+    title += ', for topic %s, %s' % (_who(by_id[asker]), how) if asker else ', as a topic that sees everything in it'
+    if mode == 'occasional_reference':
+        return title, [_about(t, inst.card_path(tid)), 'Only what it is about is shown under this link.'], refs
+    _sees(inst, L, refs, mode, tid, load_card(inst, tid), None)
+    if mode == 'conclusions_only':
+        L.append('Its debts are not shown: this link shows only conclusions.')
+    return title, L, refs
+
+
 # ---------- session start ----------
 
 def session_start_text(inst, tid):
@@ -454,50 +579,21 @@ def session_start_text(inst, tid):
             if left:
                 L.append(FOLLOW % left)
             _missing(L, told, gm, gc or gd)
-        L += ['', '## Conclusions of this topic (the number in brackets is for %s archive N --why "..."; a new '
-              'conclusion that replaces some names them: %s conclude "text" --replaces N,M)' % (T, T)]
-        L += _list(concl, _own_concl, path, cap['own']) if concl else ['- (none yet)']
-        L += ['', '## Open debts of this topic (the number in brackets is for the done, drop, defer and reopen '
-              'commands; add --why "one line" to say why)']
-        L += _list(debts, _debt, path, cap['debts']) if debts else ['- (none)']
+        L += ['', OWN_CONCL.format(T)]
+        L += _list(concl, _own_concl, _all_own(T), cap['own']) if concl else ['- (none yet)']
+        L += ['', OWN_DEBTS]
+        L += _list(debts, _debt, _all_own(T), cap['debts']) if debts else ['- (none)']
         if other:
             L.append('%d more debts are closed or deferred: they are in the card file.' % len(other))
         if notes:
-            L += ['', '## Undecided notes for this topic from other topics (decide the fate of each one now: %s inbox '
-                  'N debt, %s inbox N noted --why "what you did with it" or %s inbox N obsolete --why "the reason")'
-                  % (T, T, T)]
-            L += _list(notes, _note(by_id), path, cap['notes'])
+            L += ['', OWN_NOTES.format(T)]
+            L += _list(notes, _note(by_id), _all_own(T), cap['notes'])
             sections.append((len(L), None))
-        if links:
-            L += ['', '## What this topic sees in other topics']
-        for l in links:
-            o = by_id[l['to']]
-            oc = lcards[o['id']]
-            op = inst.card_path(o['id'])
-            L.append('')
-            if l['mode'] == 'occasional_reference':
-                L.append('### "%s" (%s): this topic occasionally looks into its data. What it is about: %s. Card: %s'
-                         % (o['label'], o['id'], o['name'], op))
-                sections.append((len(L), o['id']))
-                continue
-            L.append('### "%s" (%s): this topic sees %s in it. Card: %s' % (o['label'], o['id'], MODE_HOW[l['mode']], op))
-            oconcl = active_conclusions(oc)
-            L.append('Conclusions:')
-            L += _list(oconcl, _concl, op, cap['link']) if oconcl else ['- (none yet)']
-            if l['mode'] == 'full_history':
-                od = open_debts(oc)
-                L.append('Open debts:')
-                L += _list(od, _debt, op, cap['link_debts']) if od else ['- (none)']
-                h = history_file(inst, o['id'])
-                if h:
-                    L.append('Archive of its conversation from before the map: %s (about %d KB, not loaded into the '
-                             'session; search in it or read it in parts).' % (h, _size_kb(h)))
-                L.append(_read_link(inst, o['id']))
-            sections.append((len(L), o['id']))
+        seen_block(inst, L, links, by_id, lcards, cap, sections, [])
         L += ['', '## Topics on the map (id: short name), the id is needed for the note command']
         L.append('; '.join('%s: %s' % (o['id'], o['label']) for o in st['topics']))
         return L
-    text, kept = _fit(build)
+    text, kept = _fit(build, T)
     # a topic whose section the cut left out goes back to how the previous record had it, so what the session
     # was told of it before stays known (on a first start it is dropped and arrives as newly seen); it keeps
     # the keys it was not told
@@ -568,6 +664,26 @@ def acknowledge(inst, tid, items):
             keys = [x for x in rec['o'].get(kind, []) if _dkey(x) != it['key']]
             rec['o'][kind] = keys + ([debt_entry(it) if kind == 'd' else it['key']] if holds else [])
         save_delivered(inst, tid, rec)
+
+
+def register(inst, tid, refs):
+    """`read --card` printed these items of other topics to the session of topic tid (refs: (record list 'c' or 'd',
+    topic id, key or debt_entry)): each goes into the session's delivery record, so it is not sent again as new and
+    is named when it stops holding. Only added, never taken out; nothing when the topic has no record yet."""
+    if not refs:
+        return
+    with record_lock(inst):
+        rec = load_delivered(inst, tid)
+        if not isinstance(rec, dict):
+            return
+        new = False
+        for k, to, key in refs:
+            keys = rec.setdefault(k, {}).setdefault(to, [])
+            if key not in keys:
+                keys.append(key)
+                new = True
+        if new:
+            save_delivered(inst, tid, rec)
 
 
 # ---------- before each prompt ----------
@@ -657,12 +773,11 @@ def prompt_delta_text(inst, tid):
         L.append('# Konvolut: new since the previous message')
         for to, mode, was, new_c, new_d, (gc, gd, gm) in plan:
             o = by_id[to]
-            op = inst.card_path(to)
             L.append('')
             if was != mode:
                 if mode == 'occasional_reference':
-                    L.append('### "%s" (%s): this topic now occasionally looks into its data. What it is about: %s. '
-                             'Card: %s' % (o['label'], to, o['name'], op))
+                    L.append('### "%s" (%s): this topic now occasionally looks into its data. %s'
+                             % (o['label'], to, _about(o, inst.card_path(to))))
                 else:
                     L.append('### "%s" (%s): this topic now sees %s in it' % (o['label'], to, MODE_HOW[mode]))
                 if mode == 'full_history':
@@ -681,12 +796,12 @@ def prompt_delta_text(inst, tid):
                     L.append(FOLLOW % left)
             if new_c:
                 L.append('New conclusions in "%s" (%s):' % (o['label'], to) if was == mode else 'Conclusions:')
-                L += _list(new_c, _concl, op, cap['own'])
-            elif was != mode and mode != 'occasional_reference':
-                L.append('No conclusions yet.')
+                L += _list(new_c, _concl, _all_there(T, to), cap['own'])
+            elif was != mode and mode != 'occasional_reference' and not active_conclusions(lcards.get(to)):
+                L.append('No conclusions yet.')         # not when the session has all of them already
             if new_d:
                 L.append('New open debts in "%s" (%s):' % (o['label'], to))
-                L += _list(new_d, _debt, op, cap['link_debts'])
+                L += _list(new_d, _debt, _all_there(T, to), cap['link_debts'])
             sections.append((len(L), to))
         for to in gone:
             L += ['', 'This topic no longer sees "%s" (%s).' % (by_id[to]['label'], to)]
@@ -697,10 +812,10 @@ def prompt_delta_text(inst, tid):
         if new_n:
             L += ['', 'New notes for this topic (decide the fate of each one now: %s inbox N debt, %s inbox N noted '
                   '--why "..." or %s inbox N obsolete --why "..."):' % (T, T, T)]
-            L += _list(new_n, _note(by_id), inst.card_path(tid), cap['notes'])
+            L += _list(new_n, _note(by_id), _all_own(T), cap['notes'])
             sections.append((len(L), None))
         return L
-    text, kept = _fit(build)
+    text, kept = _fit(build, T)
     now = _pending(now, prev, sections, kept, new_n)
     return text, _untold(now, told, kept, [t for p in plan for t in _refs(p[5])] + own[2], own[3])
 
@@ -742,7 +857,8 @@ def startup_text(inst, t):
         'At the start of the session (and after the conversation is compacted) you receive the fresh card of this '
         'topic and what it sees in other topics. Before each message of the owner you receive only the changes: new '
         'conclusions in the topics this topic sees, what stopped holding there (archived or replaced conclusions, '
-        'closed debts), and new notes for it. If nothing changed, nothing arrives. When an item stops holding, stop '
+        'closed debts), what the owner changed on this topic\'s own card on the map page (your own commands are not '
+        'repeated to you), and new notes for it. If nothing changed, nothing arrives. When an item stops holding, stop '
         'relying on it; if a conclusion of this topic rests on it, check that conclusion and archive or replace it; '
         'tell the owner when work was based on it.',
         'Requests from the map start with "Konvolut request:": the owner sent them with a button on the card. Do '
@@ -783,6 +899,8 @@ def startup_text(inst, t):
         'The original conversation of this topic (also what was said before a compaction) or of a topic it sees '
         'everything in, and the helpers (subagents) of that conversation, can be read page by page with %s read '
         '[TOPIC_ID]; the text at the start of the session lists the exact commands.' % T,
+        '%s read --card shows this topic\'s card as it is now (what holds, numbered) with what it sees in other '
+        'topics; %s read TOPIC_ID --card shows all that holds now in a topic this one sees.' % (T, T),
         'Card of the topic: %s. You may read it; change it with the commands above.' % inst.card_path(t['id']),
         '',
     ])

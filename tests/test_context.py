@@ -42,21 +42,24 @@ def set_link(inst, a, b, mode):
 
 
 def test_session_start_shows_the_three_link_modes(inst):
+    exe = inst.executable
     text = start(inst, 'kitchen')
     lines = text.split('\n')
     assert lines[0].startswith('# Konvolut: fresh card of topic "Kitchen" (id kitchen) as of ')
     assert '- [1] Order a new tap.' in lines
     assert '- [1] 2026-03-05 · from "Garden" (garden): Herbs could grow on the kitchen sill.' in lines
-    # sees everything: conclusions, open debts and the conversation file
-    i = lines.index('### "Garden" (garden): this topic sees everything in it. Card: %s' % inst.card_path('garden'))
+    # sees everything: conclusions, open debts and the conversation file, then the command for all that holds there
+    i = lines.index('### "Garden" (garden): this topic sees everything in it')
     assert lines[i + 1:i + 6] == ['Conclusions:', '- 2026-03-01 · Beds go to the south side.',
                                   '- 2026-03-04 · The soil is clay: add sand.', 'Open debts:',
                                   '- [1] Buy seeds for carrots.']
     assert lines[i + 6].startswith('Archive of its conversation from before the map: %s (about ' % os.path.join(inst.history_dir, 'garden.md'))
+    assert lines[i + 8:i + 10] == ['All that holds there: %s read garden --card' % exe, '']
     # sees only conclusions: no debts
-    i = lines.index('### "Attic" (attic): this topic sees only conclusions in it. Card: %s' % inst.card_path('attic'))
-    assert lines[i + 1:i + 4] == ['Conclusions:', '- 2026-03-03 · Insulate before winter.', '']
-    # occasionally looks in: one line
+    i = lines.index('### "Attic" (attic): this topic sees only conclusions in it')
+    assert lines[i + 1:i + 5] == ['Conclusions:', '- 2026-03-03 · Insulate before winter.',
+                                  'All that holds there: %s read attic --card' % exe, '']
+    # occasionally looks in: one line, with the card file
     assert ('### "Shed" (shed): this topic occasionally looks into its data. What it is about: Shed. Card: %s'
             % inst.card_path('shed')) in lines
     assert lines[-2] == 'garden: Garden; kitchen: Kitchen; attic: Attic; shed: Shed'
@@ -79,7 +82,7 @@ def test_session_start_names_the_read_command(inst):
             '`%s read kitchen`, `--agents`, `--agent ID`, `--grep TEXT`, `--page N`.' % exe) in text
     # a link that sees everything: its current conversation; the other link modes: not offered
     assert 'Read its current conversation and its helpers: `%s read garden`, `--agents`.' % exe in text
-    assert 'read attic' not in text and 'read shed' not in text
+    assert 'read attic`' not in text and 'read shed' not in text
 
 
 def test_prompt_delta_names_the_read_command_when_a_link_starts_to_see_everything(inst):
@@ -151,7 +154,11 @@ def test_size_limit(inst):
     cards.update_card(inst, 'kitchen', fill)
     text = start(inst, 'kitchen')
     assert len(text) <= context.LIMIT
-    assert re.search(r'^- \(\d+ more earlier: in the file %s\)$' % re.escape(inst.card_path('kitchen')), text, re.M)
+    # the rest is pointed to with the command that shows all of it: of this topic, and of a topic it sees
+    assert re.search(r'^- \(\d+ more earlier; all of them: %s read --card\)$' % re.escape(inst.executable), text, re.M)
+    assert re.search(r'^- \(\d+ more earlier; all that holds: %s read garden --card\)$' % re.escape(inst.executable),
+                     text, re.M)
+    assert 'more earlier: in the file' not in text
     assert 'conclusion 119 ' in text and 'conclusion 0 ' not in text
     assert any(line.endswith('…') for line in text.split('\n'))
 
@@ -200,7 +207,11 @@ def test_startup_text(inst):
     assert 'Add --why "one line" to say why (for done: the evidence' in text
     assert 'Requests from the map start with "Konvolut request:"' in text
     assert ('new conclusions in the topics this topic sees, what stopped holding there (archived or replaced '
-            'conclusions, closed debts), and new notes for it.') in text
+            'conclusions, closed debts), what the owner changed on this topic\'s own card on the map page (your own '
+            'commands are not repeated to you), and new notes for it.') in text
+    assert ("{0} read --card shows this topic's card as it is now (what holds, numbered) with what it sees in other "
+            "topics; {0} read TOPIC_ID --card shows all that holds now in a topic this one sees.".format(
+                inst.executable)) in text
     assert ('When an item stops holding, stop relying on it; if a conclusion of this topic rests on it, check that '
             'conclusion and archive or replace it; tell the owner when work was based on it.') in text
     assert '- Give every new note from another topic its fate as soon as you receive it.' in text
@@ -418,7 +429,7 @@ def test_session_start_shows_what_holds_and_what_is_undecided(inst):
     # another topic's conclusions: only those that hold, without numbers; only the undecided notes, numbered,
     # with what to do with them
     lines = start(inst, 'kitchen').split('\n')
-    i = lines.index('### "Garden" (garden): this topic sees everything in it. Card: %s' % inst.card_path('garden'))
+    i = lines.index('### "Garden" (garden): this topic sees everything in it')
     assert lines[i + 1:i + 4] == ['Conclusions:', '- 2026-03-04 · The soil is clay: add sand.', 'Open debts:']
     i = lines.index('## Undecided notes for this topic from other topics (decide the fate of each one now: {0} inbox N '
                     'debt, {0} inbox N noted --why "what you did with it" or {0} inbox N obsolete --why "the '
@@ -628,9 +639,9 @@ def built(monkeypatch):
     """The lines of the last build of each hook text, by the text, for whole_lines."""
     out, fit = {}, context._fit
 
-    def spy(build):
+    def spy(build, *args):
         last = []
-        text, kept = fit(lambda cap: last.append(build(cap)) or last[-1])
+        text, kept = fit(lambda cap: last.append(build(cap)) or last[-1], *args)
         out[text] = last[-1]
         return text, kept
     monkeypatch.setattr(context, '_fit', spy)
@@ -642,7 +653,7 @@ def whole_lines(text, built):
     note: that line is whole when it is the whole line of the build (built: the lines of each text's last build),
     also when the cut falls exactly at its end."""
     lines = text.split('\n')[:-1]
-    if not lines or not lines[-1].endswith('(cut to fit; the full text is in the card files)'):
+    if not lines or not lines[-1].endswith(" shows this topic's card and what it sees in full)"):
         return lines
     head = lines[:-1]
     return head if head[-1] == built[text][len(head) - 1] else head[:-1]
@@ -1087,3 +1098,42 @@ def test_a_hook_that_cannot_get_the_record_lock_says_nothing_and_changes_nothing
     assert open(inst.hook_log).read().count(' hook-prompt kitchen: ') == 1
     code, out, _ = hook(home, 'hook-prompt', 'kitchen')
     assert code == 0 and 'Plant beans' in out
+
+
+def test_a_changed_link_says_no_conclusions_yet_only_when_none_holds(inst):
+    """A link that changes between "everything" and "only conclusions" for a topic whose conclusions the session has
+    already: nothing in place of new conclusions. "No conclusions yet." only when none holds there."""
+    exe = inst.executable
+    start(inst, 'kitchen')
+    set_link(inst, 'kitchen', 'attic', 'full_history')
+    assert delta(inst, 'kitchen') == (
+        '# Konvolut: new since the previous message\n\n### "Attic" (attic): this topic now sees everything in it\nRead '
+        'its current conversation and its helpers: `%s read attic`, `--agents`.\n' % exe)
+    set_link(inst, 'kitchen', 'attic', 'conclusions_only')
+    assert delta(inst, 'kitchen') == ('# Konvolut: new since the previous message\n\n### "Attic" (attic): this topic '
+                                      'now sees only conclusions in it\n')
+    cards.set_conclusion_state(inst, 'attic', 'archived', 'owner', 'the attic stays cold', num=1)
+    assert 'Insulate before winter.' in delta(inst, 'kitchen')
+    set_link(inst, 'kitchen', 'attic', 'full_history')
+    assert delta(inst, 'kitchen').endswith('### "Attic" (attic): this topic now sees everything in it\nRead its current '
+                                           'conversation and its helpers: `%s read attic`, `--agents`.\nNo conclusions '
+                                           'yet.\n' % exe)
+
+
+def test_the_pointers_to_the_rest_name_the_read_command(home, inst):
+    """A list longer than its cap points to the rest with `read --card`, not to a card file (which holds archived,
+    closed and decided items too, whatever the link shows), and so does the note of the size cut; the hooks still
+    never fail."""
+    exe = inst.executable
+    start(inst, 'kitchen')
+    for i in range(12):
+        cards.add_conclusion(inst, 'attic', 'Beam %d is sound.' % i)
+        cards.add_note(inst, 'kitchen', 'garden', 'Garden', 'Herb %d wants sun.' % i)
+    text = delta(inst, 'kitchen')
+    assert '\n- (2 more earlier; all that holds: %s read attic --card)\n- 2026' % exe in text
+    assert '\n- (2 more earlier; all of them: %s read --card)\n- [' % exe in text
+    assert 'in the file' not in text
+    seen_rooms(inst)
+    code, out, err = hook(home, 'hook-start', 'kitchen')
+    assert (code, err) == (0, '') and out.endswith(
+        "\n… (cut to fit; `%s read --card` shows this topic's card and what it sees in full)\n" % exe)

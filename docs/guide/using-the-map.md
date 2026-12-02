@@ -251,13 +251,24 @@ When a session gets it:
   debts is closed, dropped or deferred. It is told with your next message, or in its fresh start text when
   it is resumed or compacted first. The line says who did it and why (for a replacement, the text of the
   new conclusion) and asks the session to stop relying on the item and to check what in its own topic rests
-  on it. A line deleted or reworded by hand in that card is only counted.
-- **Not yet told:** changes you make on the topic's own card on the page (a conclusion you archive or
-  restore, a debt you close, defer or reopen, an item you add). Until this is fixed, tell the session
-  yourself when it matters, or close its tab and open the topic again.
-- Texts are kept under Claude Code's 10 000 character limit for hook output: long lists show their latest
-  items and point to the card file; a list of what stopped holding shows its first items, and the rest
-  comes with the next message.
+  on it. A debt reworded by hand under its number is named as no longer holding in its old wording and
+  arrives again as new; any other line deleted or reworded by hand in that card is only counted.
+- **Changes on its own card:** a session is told what you change on its own topic's card on the page: a
+  conclusion you archive, restore or add, a debt you close, defer, reopen or add (and one whose deferral
+  date has passed), a note you decide or send back to the inbox. A line reworded by hand under the same
+  debt number is named too, and a line deleted by hand is counted. What the session did with its own
+  commands is not repeated to it, even when you changed something else on the card in between.
+- **When it is told:** all of this comes with your next message, or in the fresh start text when the
+  session is resumed or compacted first, whichever is earlier. An idle session hears nothing until then:
+  nothing wakes it.
+- **Told once, and only what it saw:** an item counts as told only when its whole line reached the
+  session. Texts are kept under Claude Code's 10 000 character limit for hook output: long lists show their
+  latest items and name the command that shows the rest; a list of what stopped holding or of changes on
+  its own card shows its first items, and the rest comes with the next message.
+- **Looking it up:** in a session, `konvolut read --card` shows all that holds now on its own topic's card,
+  numbered, with what it sees in other topics, and `konvolut read TOPIC_ID --card` all that holds in a
+  topic it has a link to, as that link shows it (see
+  [Reading a topic's card](commands.md#reading-a-topics-card)).
 
 **To link two topics**, open topic A and its card's Settings tab. Under "What this topic sees", choose
 topic B (type to filter the list), choose the mode, and press "Link": A now sees B. Each link there has a

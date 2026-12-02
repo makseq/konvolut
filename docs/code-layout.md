@@ -20,13 +20,16 @@ src/konvolut/
   state.py, layout.py   the map: topics, links, arrow-key neighbours, free spots for new topics
   sessions.py           Claude Code's session files (the undocumented part)
   history.py            what the Conversation tab of the card shows
-  context.py            texts for sessions: start-up, session start, per-prompt changes
+  context.py            texts for sessions: start-up, session start, per-prompt changes (also what stopped
+                        holding and the owner's changes to the own card), the read --card view; the
+                        delivery records of what each session was told
   migrate.py            konvolut migrate: extract, check, apply, install-skill
   claude.py             claude command line, hooks and permissions of a topic session
   commands.py           the session commands
   delivery.py           requests of the card's buttons to a topic's session: the queue, the thread that
                         types them in, when they are finished
-  reader.py             konvolut read: a topic's own conversation and its helpers, page by page
+  reader.py             konvolut read: a topic's own conversation and its helpers, or with --card its
+                        card as the asking session may see it, page by page
   visits.py             what is "new" since your last visit of a topic
   terminal.py           terminal interface: tmux sessions (the terminal in the map window) and kitty;
                         the access check of `konvolut term-attach`; typing a request into a session
