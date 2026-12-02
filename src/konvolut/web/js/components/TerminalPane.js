@@ -5,12 +5,12 @@
 // With a kitty terminal nothing of this is drawn and the page is the map alone.
 //
 // Above the frames, a tab per open session, in the order the sessions were opened (the server's "open"), the
-// current topic's underlined. A press on a tab makes its topic current, as a press on its dot does, and gives
-// the keyboard to its terminal. Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+Alt+<n> switch tabs wherever the keyboard is:
-// keys.js catches them on the page, the script added to the terminal page (ttyd_page.js) inside a frame, which
-// tells the page by a message. Neither the bar nor its tabs ever take the keyboard: a press anywhere on the bar
-// leaves it where it was, except that a press on a tab then moves it into that tab's terminal (see switchTab and
-// pickTab).
+// current topic's underlined. A press on a tab makes its topic current and gives the keyboard to its terminal,
+// as a click on its dot does (pickTopic). Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+Alt+<n> switch tabs wherever the
+// keyboard is: keys.js catches them on the page, the script added to the terminal page (ttyd_page.js) inside a
+// frame, which tells the page by a message. Neither the bar nor its tabs ever take the keyboard: a press
+// anywhere on the bar leaves it where it was, except that a press on a tab then moves it into that tab's
+// terminal (see switchTab and pickTopic).
 //
 // The terminals' look (settings.js): every frame is sent it when it changes, and a frame again whenever its
 // terminal says it has connected ({konvolut: 'terminal-ready'}, after ttyd has set its own start options), so a
@@ -319,11 +319,13 @@ export function switchTab(move) {
   if (i < ids.length && ids[i] !== store.cur) focusTopic(ids[i]);
 }
 
-// a press on a tab: its topic becomes current, as with a press on its dot, and the keyboard goes into its
-// terminal. The tab takes no focus (the bar cancels the press, Tabs below): the keyboard is either still in the
-// frame it was in or on the page, and is moved from there as Ctrl+Alt+Space moves it, unless it is in this
-// topic's frame already
-function pickTab(id) {
+// a press on a tab, or a click on a dot of the map (or on a key cap beside one): its topic becomes current and the
+// keyboard goes into its terminal. A tab takes no focus (the bar cancels the press, Tabs below), and a press on
+// the map has given the keyboard to the map (pressOnMap): it is moved from where it is as Ctrl+Alt+Space moves it,
+// unless it is in this topic's frame already. Nothing while the new-topic form is open (a press on a dot held
+// while N opened it ends under the form): the form is modal, keeps the keyboard and is about the current topic
+export function pickTopic(id) {
+  if (store.newOpen) return;
   focusTopic(id);
   if (!(keyboardInTerminal() && document.activeElement === frames.get(id))) focusTerminal();
 }
@@ -405,7 +407,7 @@ function Tabs(props) {
       return html`<button type="button" key=${id} className=${'term-tab ' + colorClass(t) + (cur ? ' is-current' : '')}
           tabIndex="-1" aria-current=${cur ? 'true' : null}
           title=${t.name + (i < 9 ? ' (Ctrl+Alt+' + (i + 1) + ')' : '') + TAB_KEYS}
-          onClick=${function () { pickTab(id); }}>
+          onClick=${function () { pickTopic(id); }}>
         <span className="term-tab-dot"></span><span className="term-tab-name">${t.label}</span>
       </button>`;
     })}

@@ -254,7 +254,9 @@ in the map's own window (the app window `konvolut start` opens) the map gets it.
 than this page lists the sessions by name: the tabs then keep the order in which the page first saw
 them until the map is restarted.
 
-- Clicking a dot or using the arrow keys on the map keeps the keyboard on the map.
+- Clicking a dot (or the key cap beside one) makes its topic current and puts the keyboard into its
+  terminal, as clicking its tab does. The arrow keys on the map keep the keyboard on the map; a click
+  on an empty spot of the map gives the map the keyboard.
 - Ctrl+Alt+arrows in the terminal switch topics and keep the keyboard in the terminal: it goes into
   the new topic's terminal.
 - Ctrl+Alt+N in the terminal opens the new-topic form with the keyboard in its name field; when the
@@ -280,9 +282,10 @@ second, and a restarted terminal starts with them. A map server older than the p
 restarted) has no settings, and the gear is not shown; nor is it with the kitty terminal.
 
 Each topic's terminal is loaded once and kept, so switching topics on the map is instant. When the
-keyboard has to go into a terminal that is already loaded (Ctrl+Alt+arrows, Ctrl+Alt+Space, closing the
-form), that terminal is loaded again, which takes a fraction of a second and loses nothing (tmux keeps
-the screen): the browser does not let the map page put the keyboard back into a terminal that lost it.
+keyboard has to go into a terminal that is already loaded (clicking a dot or a tab, Ctrl+Alt+arrows,
+Ctrl+Alt+Space, closing the form), that terminal is loaded again, which takes a fraction of a second and
+loses nothing (tmux keeps the screen): the browser does not let the map page put the keyboard back into
+a terminal that lost it.
 Keys typed in the terminal never reach the map page, so the terminal's own keys are tmux key bindings
 that call `konvolut move`, `konvolut new-form` and `konvolut focus-map`; tmux's own prefix key
 (Ctrl+B) is turned off, so it reaches the program in the terminal. A new session waits up to five

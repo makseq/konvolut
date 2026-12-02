@@ -6,12 +6,12 @@ import { MARK_GAP, BADGE_R, BADGE_AT, REPLY_R, REPLY_AT, ASK_R, ASK_AT, SPIN_AT,
 import { routeLinks, ARROW_L, ARROW_SINK } from '../edges.js';
 import { answerTime } from '../dates.js';
 import { attachView, flushView, layoutView, resetView, wheelZoom, panBy, hasView, sliding } from '../view.js';
-import { call, focusTopic } from '../api.js';
+import { call } from '../api.js';
 import { icon } from '../icons.js';
 import { spinRing, waveRings } from '../marks.js';
 import { toast } from './Toast.js';
 import { Legend } from './Legend.js';
-import { pressOnMap } from './TerminalPane.js';
+import { pressOnMap, pickTopic } from './TerminalPane.js';
 
 // A topic's colour, as the class of style.css that gives it: the colour the owner chose for the topic (its number
 // in the palette, "color", null for none), else its family's, by the family's place in the map's list of families
@@ -124,7 +124,7 @@ function Hints({ t }) {          // a key cap at each neighbour: which arrow key
     const x = n.x - c - HINT_LINE / 2 - w, y = n.y - c - HINT_DROP - HINT_H;
     const title = (k > 1 ? 'Keys ' : 'Key ') + glyphs[id].split('').join(' ') + (k > 1 ? ' lead here: ' : ' leads here: ') + n.label;
     return html`<g key=${id} className="hint" transform=${'translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ')'}
-        onClick=${function () { focusTopic(id); }}>
+        onClick=${function () { pickTopic(id); }}>
       <title>${title}</title>
       <rect className="cap-shadow" x="0" y=${HINT_DROP} width=${w} height=${HINT_H} rx="5" />
       <rect className="cap" x="0" y="0" width=${w} height=${HINT_H} rx="5" />
@@ -256,7 +256,7 @@ export function MapCanvas() {
     panBy(ddx, ddy);
   }
 
-  /* ---------- dragging a point: saves its place, never switches the topic ---------- */
+  /* ---------- dragging a point: saves its place, never switches the topic; a click picks it ---------- */
   // the position is worked out here, in the handler; the point is drawn by the next render
   function startDrag(e, t) {
     if (e.button !== 0) return;
@@ -286,7 +286,7 @@ export function MapCanvas() {
     const d = store.dragging;
     if (!d || e.pointerId !== d.id) return;
     store.dragging = null;
-    if (!d.moved) { if (e.type === 'pointerup' && !store.spaceDown) focusTopic(d.t.id); return; }
+    if (!d.moved) { if (e.type === 'pointerup' && !store.spaceDown) pickTopic(d.t.id); return; }
     repaint();                                 // the point loses its "dragged" look
     if (e.type !== 'pointerup') { d.t.x = d.x0; d.t.y = d.y0; return; }   // cancelled: back to where it was
     call('/api/topic/place', { id: d.t.id, x: d.t.x, y: d.t.y }).then(function (res) {
