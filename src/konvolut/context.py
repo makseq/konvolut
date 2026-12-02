@@ -20,8 +20,9 @@ of a record holds record_lock (the hooks, the session commands' acknowledge, and
 A conclusion or a debt of a linked topic that the session was told of and that no longer holds there
 (archived or replaced, closed or deferred, a debt reworded) is named once, with the next message or in a
 SessionStart text that has a previous record (see _gone); so is a change of the topic's own card made by
-someone else than the session's commands (see _own). A key leaves the record, or one that entered the own
-card goes into it, only when the whole line that names it is in the printed text (_untold).
+someone else than the session's commands (see _own), and a link that was removed (see _unlinked). A key
+leaves the record, or one that entered the own card goes into it, only when the whole line that names it is
+in the printed text (_untold).
 
 The hooks also leave time marks for the map in run/activity/: <topic id>.prompt and .stop (epoch
 seconds): when the owner last sent the session a message (UserPromptSubmit) and when the agent last
@@ -146,6 +147,7 @@ def _fit(build, T):
 
 REPLACED = re.compile(r'replaced by \[(\d+)\]')      # the reason `conclude --replaces` writes
 FOLLOW = '- (%d more will follow with the next message)'
+UNLINKED = 'This topic no longer sees "%s" (%s).'
 
 
 def debt_entry(it):
@@ -204,8 +206,9 @@ def _refs(g):
 
 
 def _came(g):
-    """The present entries of the reworded debts _gone returned: received when the line that names one is
-    printed, and only then."""
+    """The present entries of the reworded debts _gone returned: received when a line that shows one is
+    printed (the line that names it, or its line in a session start text's list of open debts), and only
+    then."""
     return [ts[-1] for ts, it in g[1] if it.get('reworded')]
 
 
@@ -261,13 +264,25 @@ def _gone_list(L, told, items, fmt, cap):
     return max(0, len(items) - cap[0])
 
 
+def _count(refs):
+    """How many items refs name: the entries of one debt number are one item."""
+    return len({(a, b, _dkey(key)) for a, b, key in refs})
+
+
 def _missing(L, told, missing, more):
     """One line for the refs of keys no longer on the card: it tells all of them. more: lines above it in the
     topic's list name others."""
     if missing:
+        n = _count(missing)
         L.append('- (%d%s received earlier %s no longer on that card: removed or reworded by hand)'
-                 % (len(missing), ' more' if more else '', 'is' if len(missing) == 1 else 'are'))
+                 % (n, ' more' if more else '', 'is' if n == 1 else 'are'))
         told.append((len(L), missing))
+
+
+def _unlinked(prev, now, by_id):
+    """The topics still on the map that the delivery record prev has a link to and that this topic no longer sees
+    (now: what holds). Each is named in one line (UNLINKED), and it leaves the record when that line is printed."""
+    return [to for to in prev.get('links', {}) if to not in now['links'] and to in by_id]
 
 
 # ---------- what changed on the topic's own card, not by the session's own commands ----------
@@ -352,8 +367,9 @@ def _own_list(L, told, own, by_id, cap):
     if left:
         L.append(FOLLOW % left)
     if missing:
+        n = _count(missing)
         L.append('- (%d %s no longer on the card: removed or reworded by hand)'
-                 % (len(missing), 'item is' if len(missing) == 1 else 'items are'))
+                 % (n, 'item is' if n == 1 else 'items are'))
         told.append((len(L), missing))
 
 
@@ -367,9 +383,10 @@ def _untold(now, told, kept, gone, entered=()):
     line is whole in the text: one left out (by a cap or by the final cut) is put back, so it is gone again
     next time and named then; one printed is taken out, also of a topic that _pending put back as it was
     because the cut split its section, so it is not named twice and a restore that follows is news. A key
-    that entered the own card (entered: its refs) is in the record exactly when its line was printed too. A
-    conclusion that holds and is quoted as the replacement in a printed line is put in: the session was told
-    of it, so it is named when it stops holding and not sent again as new.
+    that entered the own card (entered: its refs) is in the record exactly when its line was printed too. A key
+    that holds and whose line was printed is put in as well (an item of a topic whose section the cut ended,
+    which _pending put back as it was; a conclusion quoted as the replacement in a printed line): the session
+    was told of it, so it is named when it stops holding and not sent again as new.
     told: [(end line, [ref])] of the last build, kept: the number of whole lines in the text."""
     shown = _shown(told, kept)
     for k, to, key in gone:
@@ -392,10 +409,11 @@ def _pending(now, prev, sections, kept, told, new_notes):
     """Takes out of the delivery record `now` what the final cut of the text left out, so it is shown
     next time: sections is [(end line, linked topic id, or None for the notes)], told and kept as for _untold
     (a note's line tells ('o', 'n', key)), new_notes the listed notes the session had not received; a linked
-    topic cut away goes back to how prev had it. When the cut ends the text inside the notes, each of new_notes
-    whose line is not whole is taken out, one the cap left out too; one whose line is whole stays, so the
-    owner's decision on it is named. (The own card's changes need no section: _untold keeps each one that was
-    not printed.)"""
+    topic cut away (or one no longer seen, whose line was cut away) goes back to how prev had it, and _untold
+    then puts in each of its items whose line is whole. When the cut ends the text inside the notes, each of
+    new_notes whose line is not whole is taken out, one the cap left out too; one whose line is whole stays, so
+    the owner's decision on it is named. (The own card's changes need no section: _untold keeps each one that
+    was not printed.)"""
     for end, to in sections:
         if end <= kept:
             continue
@@ -571,6 +589,7 @@ def session_start_text(inst, tid):
     # what stopped holding since the last delivery: a resumed or compacted session may still have it in mind
     gone = [(l['to'], _gone(prev, record, l['to'], lcards[l['to']])) for l in links] if prev else []
     gone = [(to, g) for to, g in gone if any(g)]
+    unlinked = _unlinked(prev, record, by_id) if prev else []
     own = _own(prev or {}, record, card, by_id, entered=False)     # what entered is told by the fresh lists
     sections, told = [], []
 
@@ -591,7 +610,7 @@ def session_start_text(inst, tid):
         update = update_lines(inst, tid, prev, start=True)
         if update:
             L += [''] + update
-        if gone or own[2]:
+        if gone or own[2] or unlinked:
             L += ['', '## No longer holds since this session was last told: stop relying on these (they may still be '
                   'in your memory or in a summary), and check anything of this topic that rests on them']
         if own[2]:
@@ -605,7 +624,11 @@ def session_start_text(inst, tid):
             if left:
                 L.append(FOLLOW % left)
             _missing(L, told, gm, gc or gd)
-        # an own item that entered the card since the session was last told is told by its line here
+        for to in unlinked:         # one the cut leaves out keeps its entries, so the next message names it
+            L.append(UNLINKED % (by_id[to]['label'], to))
+            sections.append((len(L), to))
+        # an item line of the fresh lists tells its key: an own item that entered the card since the session was
+        # last told, and an item of another topic also where the cut ends that topic's section
         fresh = []
         L += ['', OWN_CONCL.format(T)]
         _items(L, fresh, concl, _own_concl, _all_own(T), cap['own'], 'o', 'c', '- (none yet)')
@@ -617,16 +640,16 @@ def session_start_text(inst, tid):
             L += ['', OWN_NOTES.format(T)]
             _items(L, fresh, notes, _note(by_id), _all_own(T), cap['notes'], 'o', 'n', None)
             sections.append((len(L), None))
+        seen_block(inst, L, links, by_id, lcards, cap, sections, fresh)
         told.extend((i + 1, [ref]) for i, ref in fresh)
-        seen_block(inst, L, links, by_id, lcards, cap, sections, [])
         L += ['', '## Topics on the map (id: short name), the id is needed for the note command']
         L.append('; '.join('%s: %s' % (o['id'], o['label']) for o in st['topics']))
         return L
     text, kept = _fit(build, T)
     # a topic whose section the cut left out goes back to how the previous record had it, so what the session
     # was told of it before stays known (on a first start it is dropped and arrives as newly seen); it keeps
-    # the keys it was not told. Of the notes, only those it had not received are taken out, when their lines are
-    # not printed.
+    # the keys it was not told, and gets those whose lines were printed (_untold). Of the notes, only those it
+    # had not received are taken out, when their lines are not printed.
     seen = set((prev or {}).get('n', []))
     record = _pending(record, prev or {}, sections, kept, told, [it for it in notes if it['key'] not in seen])
     return text, _untold(record, told, kept, [t for _, g in gone for t in _refs(g)] + own[2],
@@ -787,7 +810,7 @@ def prompt_delta_text(inst, tid):
         g = _gone(prev, now, to, oc)
         if was != mode or new_c or new_d or any(g):
             plan.append((to, mode, was, new_c, new_d, g))
-    gone = [to for to in prev.get('links', {}) if to not in now['links'] and to in by_id]
+    gone = _unlinked(prev, now, by_id)
     pn = set(prev.get('n', []))
     # a note decided before the session saw it (by the owner) counts as delivered and is not shown
     new_n = [it for it in undecided_notes(card) if it['key'] not in pn]
@@ -805,6 +828,7 @@ def prompt_delta_text(inst, tid):
             return L
         L += [''] if L else []
         L.append('# Konvolut: new since the previous message')
+        listed = []         # a new item whose line is printed is known, also when the cut ends its section
         for to, mode, was, new_c, new_d, (gc, gd, gm) in plan:
             o = by_id[to]
             L.append('')
@@ -830,15 +854,15 @@ def prompt_delta_text(inst, tid):
                     L.append(FOLLOW % left)
             if new_c:
                 L.append('New conclusions in "%s" (%s):' % (o['label'], to) if was == mode else 'Conclusions:')
-                L += _list(new_c, _concl, _all_there(T, to), cap['own'])
+                _items(L, listed, new_c, _concl, _all_there(T, to), cap['own'], 'c', to, None)
             elif was != mode and mode != 'occasional_reference' and not active_conclusions(lcards.get(to)):
                 L.append('No conclusions yet.')         # not when the session has all of them already
             if new_d:
                 L.append('New open debts in "%s" (%s):' % (o['label'], to))
-                L += _list(new_d, _debt, _all_there(T, to), cap['link_debts'])
+                _items(L, listed, new_d, _debt, _all_there(T, to), cap['link_debts'], 'd', to, None)
             sections.append((len(L), to))
         for to in gone:
-            L += ['', 'This topic no longer sees "%s" (%s).' % (by_id[to]['label'], to)]
+            L += ['', UNLINKED % (by_id[to]['label'], to)]
             sections.append((len(L), to))
         if own[2] or own[3]:
             L += ['', 'Changed on this topic\'s own card, not by this session\'s commands:']
@@ -846,10 +870,9 @@ def prompt_delta_text(inst, tid):
         if new_n:
             L += ['', 'New notes for this topic (decide the fate of each one now: %s inbox N debt, %s inbox N noted '
                   '--why "..." or %s inbox N obsolete --why "..."):' % (T, T, T)]
-            listed = []         # a note whose line is printed stays known, also when the cut ends the list
             _items(L, listed, new_n, _note(by_id), _all_own(T), cap['notes'], 'o', 'n', None)
-            told.extend((i + 1, [ref]) for i, ref in listed)
             sections.append((len(L), None))
+        told.extend((i + 1, [ref]) for i, ref in listed)
         return L
     text, kept = _fit(build, T)
     now = _pending(now, prev, sections, kept, told, new_n)

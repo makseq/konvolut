@@ -252,7 +252,8 @@ When a session gets it:
   it is resumed or compacted first. The line says who did it and why (for a replacement, the text of the
   new conclusion) and asks the session to stop relying on the item and to check what in its own topic rests
   on it. A debt reworded by hand under its number is named once, in one line that says how it reads now;
-  any other line deleted or reworded by hand in that card is only counted.
+  any other line deleted or reworded by hand in that card is only counted. A link you remove is named the
+  same way: the session is told that it no longer sees that topic.
 - **Changes on its own card:** a session is told what you change on its own topic's card on the page: a
   conclusion you archive, restore or add, a debt you close, defer, reopen or add (and one whose deferral
   date has passed), a note you decide or send back to the inbox. A line reworded by hand under the same

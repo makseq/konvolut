@@ -1,6 +1,7 @@
 import datetime
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -8,10 +9,11 @@ import time
 
 import pytest
 
-from konvolut import cards, claude, context
-from konvolut.state import MapState
+from konvolut import cards, claude, commands, context
+from konvolut.config import Instance
+from konvolut.state import MapState, topics_by_id
 
-from conftest import EXE, clean_env
+from conftest import EXE, clean_env, write_home
 
 
 def hook(home, kind, tid, *extra, stdin=''):
@@ -1043,7 +1045,7 @@ def test_a_debt_reworded_under_its_number_is_named_once_with_how_it_reads_now(in
 def test_more_reworded_debts_than_the_cap_shows_each_reach_the_session_once(inst):
     """Each reworded debt of a topic it sees reaches the session in one line with how it reads now, over the following
     messages, before a message or at a resume; one the cap left out keeps its old entry, and its present one stays
-    out of the record until then."""
+    out of the record until then, unless a start text's list of open debts showed it."""
     for i in range(11):
         cards.add_debt(inst, 'garden', 'Weed bed %02d.' % i)
     start(inst, 'kitchen')
@@ -1057,8 +1059,11 @@ def test_more_reworded_debts_than_the_cap_shows_each_reach_the_session_once(inst
         assert '\n- (4 more will follow with the next message)\n' in first
         shown = {int(n) for n in re.findall(r'^- \[(\d+)\] was reworded', first, re.M)}
         assert len(shown) == 8
+        listed = {int(n) for n in re.findall(r'^- \[(\d+)\] (?!was reworded).* %s$' % re.escape(word), first, re.M)}
+        assert len(listed) == (6 if told_first is start else 0)
         rec = json.load(open(context.delivered_path(inst, 'kitchen')))['d']['garden']
-        assert sorted(rec) == sorted(context.debt_entry(d if d['num'] in shown else was) for d, was in zip(now, debts))
+        assert sorted(rec) == sorted([context.debt_entry(d) for d in now if d['num'] in shown | listed] +
+                                     [context.debt_entry(was) for d, was in zip(now, debts) if d['num'] not in shown])
         texts = [first] + drain(inst, 'kitchen')
         assert len(texts) == 2
         lines = [line for t in texts for line in t.split('\n')]
@@ -1196,6 +1201,69 @@ def test_a_new_note_printed_before_the_size_cut_stays_known(inst, monkeypatch, b
         assert delta(inst, 'garden') == ''
 
 
+def cut_after(inst, monkeypatch, built, make, tell, text):
+    """The text `tell` gives and delivers for kitchen when the size cut falls right after the line that ends with
+    `text`; the limit is measured on the last build of `make`, with the tightest caps, which is not delivered."""
+    with monkeypatch.context() as m:
+        m.setattr(context, 'LIMIT', 300)
+        last = '\n'.join(built[make(inst, 'kitchen')[0]])
+        m.setattr(context, 'LIMIT', last.index(text + '\n') + len(text) + 120)
+        return tell(inst, 'kitchen')
+
+
+@pytest.mark.parametrize('kind', ['c', 'd'])
+@pytest.mark.parametrize('archived', [False, True])
+def test_a_new_item_of_a_seen_topic_printed_before_the_size_cut_is_known(inst, monkeypatch, built, kind, archived):
+    """The size cut ends a text before a message inside a topic's new conclusions (or, under "sees everything", its
+    new debts), after one whole line: that item is known, so it is not sent again and is named when it stops
+    holding; the others arrive with the next message."""
+    start(inst, 'kitchen')                          # it sees everything in garden
+    if kind == 'c':
+        new = [cards.add_conclusion(inst, 'garden', 'Bed %d gets a full barrow of compost every spring.' % i)
+               for i in range(2)]
+    else:
+        new = [cards.add_debt(inst, 'garden', 'Weed bed %d before the first frost of the year.' % i) for i in range(2)]
+    beam = cards.add_conclusion(inst, 'attic', 'The beams are sound, the roof needs no new rafters this year.')
+    cut = cut_after(inst, monkeypatch, built, context.prompt_delta_text, delta, new[0]['text'])
+    assert 'cut to fit' in cut and new[0]['text'] in cut and new[1]['text'] not in cut
+    if archived and kind == 'c':
+        a = cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'shaded', num=new[0]['num'])
+        named = '%s\n- %s · %s (archived %s by owner: shaded)\n' % (gone_head('Garden', 'garden'), new[0]['date'],
+                                                                   new[0]['text'], a['at'])
+    elif archived:
+        cards.set_debt_status(inst, 'garden', new[0]['num'], 'done', by='owner', why='weeded')
+        named = 'No longer open in "Garden" (garden):\n- [%d] %s (done, by owner: weeded)\n' % (new[0]['num'],
+                                                                                           new[0]['text'])
+    later = delta(inst, 'kitchen')
+    assert new[1]['text'] in later and beam['text'] in later
+    assert later.count(new[0]['text']) == archived
+    if archived:
+        assert named in later
+    assert delta(inst, 'kitchen') == ''
+
+
+@pytest.mark.parametrize('resumed', [False, True])
+@pytest.mark.parametrize('archived', [False, True])
+def test_a_seen_topics_conclusion_printed_before_the_size_cut_of_a_start_text_is_known(inst, monkeypatch, built,
+                                                                                      resumed, archived):
+    """The size cut ends a session start text inside the conclusions of a topic it sees, after one whole line, at a
+    resume or at a first start: that conclusion is known, so it is not sent again with the next message and is
+    named when it stops holding; the one after it arrives with the next message."""
+    if resumed:
+        start(inst, 'kitchen')
+    new = [cards.add_conclusion(inst, 'garden', 'Bed %d gets a full barrow of compost.' % i) for i in range(2)]
+    cut = cut_after(inst, monkeypatch, built, context.session_start_text, start, new[0]['text'])
+    assert 'cut to fit' in cut and new[0]['text'] in cut and new[1]['text'] not in cut
+    if archived:
+        a = cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'shaded', num=new[0]['num'])
+    later = delta(inst, 'kitchen')
+    assert new[1]['text'] in later and later.count(new[0]['text']) == archived
+    if archived:
+        assert '%s\n- %s · %s (archived %s by owner: shaded)\n' % (gone_head('Garden', 'garden'), new[0]['date'],
+                                                                  new[0]['text'], a['at']) in later
+    assert delta(inst, 'kitchen') == ''
+
+
 def test_a_debt_with_two_entries_in_the_record_is_named_once_when_it_closes(inst):
     """A reworded debt whose notice the cap held back at a resume has its old entry in the record beside the present
     one, which the fresh list showed. The owner closes it: one line names it, once."""
@@ -1229,6 +1297,46 @@ def test_a_seen_debt_with_two_entries_in_the_record_is_named_once_when_it_closes
     cards.set_debt_status(inst, 'garden', 1, 'done', by='owner', why='bought')
     assert delta(inst, 'kitchen') == ('# Konvolut: new since the previous message\n\nNo longer open in "Garden" '
                                       '(garden):\n- [1] Buy seeds for carrots. (done, by owner: bought)\n')
+    assert delta(inst, 'kitchen') == ''
+
+
+def test_a_debt_with_two_entries_in_the_record_deleted_by_hand_is_counted_once(inst):
+    """A debt with an old and a present entry in the record whose line is deleted by hand is one item in the line that
+    counts what is no longer on the card, on the own card and in a topic the session sees."""
+    start(inst, 'kitchen')                          # it sees everything in garden
+    rec = json.load(open(context.delivered_path(inst, 'kitchen')))
+    for part, sub, tid in (('o', 'd', 'kitchen'), ('d', 'garden', 'garden')):
+        entry = context.debt_entry(cards.load_card(inst, tid).debt(1))
+        rec[part][sub] = [context._dkey(entry) + '~0000', entry]
+    context.save_delivered(inst, 'kitchen', rec)
+    reword(inst, 'kitchen', '- [1] open · 2026-03-02 · Order a new tap.\n', '')
+    reword(inst, 'garden', '- [1] open · 2026-03-01 · Buy seeds for carrots.\n', '')
+    assert delta(inst, 'kitchen') == (
+        '# Konvolut: new since the previous message\n\n%s\n- (1 received earlier is no longer on that card: removed or '
+        'reworded by hand)\n\n%s\n- (1 item is no longer on the card: removed or reworded by hand)\n'
+        % (gone_head('Garden', 'garden'), OWN_HEAD))
+    assert delta(inst, 'kitchen') == ''
+
+
+def test_a_resumed_session_is_told_which_topics_it_no_longer_sees(inst, monkeypatch, built):
+    """A link removed while the session was away is named in its start text, with what stopped holding, and leaves the
+    record then; when the size cut leaves that line out, the next message names it."""
+    head = ('## No longer holds since this session was last told: stop relying on these (they may still be in your '
+            'memory or in a summary), and check anything of this topic that rests on them')
+    start(inst, 'kitchen')
+    set_link(inst, 'kitchen', 'attic', None)
+    lines = start(inst, 'kitchen').split('\n')
+    i = lines.index(head)
+    assert lines[i + 1:i + 4] == ['This topic no longer sees "Attic" (attic).', '',
+                                  context.OWN_CONCL.format(inst.executable)]
+    rec = json.load(open(context.delivered_path(inst, 'kitchen')))
+    assert 'attic' not in rec['links'] and 'attic' not in rec['c']
+    assert delta(inst, 'kitchen') == '' and head not in start(inst, 'kitchen')        # told once
+    set_link(inst, 'kitchen', 'garden', None)
+    cut = cut_after(inst, monkeypatch, built, context.session_start_text, start, head)
+    assert 'cut to fit' in cut and head in cut and 'no longer sees' not in cut
+    assert delta(inst, 'kitchen') == ('# Konvolut: new since the previous message\n\nThis topic no longer sees '
+                                      '"Garden" (garden).\n')
     assert delta(inst, 'kitchen') == ''
 
 
@@ -1281,3 +1389,306 @@ def test_the_pointers_to_the_rest_name_the_read_command(home, inst):
     code, out, err = hook(home, 'hook-start', 'kitchen')
     assert (code, err) == (0, '') and out.endswith(
         "\n… (cut to fit; `%s read --card` shows this topic's card and what it sees in full)\n" % exe)
+
+
+
+# ---------- the rule itself, on random sequences ----------
+
+WHY = ('shaded', 'too dry', 'the plan changed')
+SECTION = {'c': 'conclusions', 'd': 'debts', 'n': 'inbox'}
+
+
+def hand_edit(inst, tid, line, new=None):
+    """The item line `line` of topic tid's card replaced by `new`, or deleted, as by hand."""
+    p = inst.card_path(tid)
+    lines = open(p, encoding='utf-8').read().split('\n')
+    assert lines.count(line) == 1
+    lines[lines.index(line):lines.index(line) + 1] = [] if new is None else [new]
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(lines))
+
+
+def holds(it):
+    """An item of a card holds: a conclusion not archived, an open debt, an undecided note."""
+    if it['t'] == 'c':
+        return it['state'] == 'active'
+    return cards.debt_state(it) == 'open' if it['t'] == 'd' else cards.note_fate(it) == 'undecided'
+
+
+def choices(inst, tid):
+    """What a random change of topic tid's card can take: {change: True, or the items it can take}."""
+    card = cards.load_card(inst, tid)
+    c, d, n = card.items('conclusions'), card.items('debts'), card.items('inbox')
+    return {'conclude': True, 'debt': True, 'archive': [x for x in c if holds(x)],
+            'restore': [x for x in c if not holds(x)], 'close': [x for x in d if holds(x)],
+            'reopen': [x for x in d if not holds(x)], 'reword': d, 'delete': c + d + n,
+            'decide': [x for x in n if holds(x)], 'undecide': [x for x in n if x['fate'] in ('noted', 'obsolete')]}
+
+
+def someone_changes(inst, rng, tid, text, touched):
+    """One random change of topic tid's card that is not a command of kitchen's session: in a topic kitchen sees, by
+    that topic's owner, session or a check; on kitchen's own card, by the owner on the page or a note from another
+    topic; or a line reworded or deleted by hand. touched gets (topic, kind, ident) of each item it changed: topic
+    'own' for kitchen's card, ident the item's number, or the text of a conclusion of another topic; and
+    (topic, '#', None) after a hand edit."""
+    topic = 'own' if tid == 'kitchen' else tid
+    can = choices(inst, tid)
+    if topic != 'own':
+        del can['decide'], can['undecide']
+    names = sorted(k for k, v in can.items() if v) + ['note'] * (topic == 'own')
+    op = rng.choices(names, [{'archive': 3, 'close': 3, 'conclude': 2, 'debt': 2, 'note': 2}.get(k, 1)
+                             for k in names])[0]                # many withdrawals and new items
+    x = rng.choice(can[op]) if isinstance(can.get(op), list) else None
+    by = 'owner' if topic == 'own' else rng.choice(('owner', 'session', 'check'))
+    changed = [x]
+    if op == 'conclude':
+        old = [rng.choice(can['archive'])] if can['archive'] and rng.random() < 0.3 else []
+        changed = old + [cards.add_conclusion(inst, tid, text, replaces=[o['num'] for o in old])]
+    elif op in ('debt', 'note'):
+        changed = [cards.add_debt(inst, tid, text) if op == 'debt' else
+                   cards.add_note(inst, tid, 'garden', 'Garden', text)]
+    elif op in ('archive', 'restore'):
+        cards.set_conclusion_state(inst, tid, 'archived' if op == 'archive' else 'active', by, rng.choice(WHY),
+                                   num=x['num'])
+    elif op in ('close', 'reopen'):
+        status = rng.choice(('done', 'dropped', 'deferred')) if op == 'close' else 'open'
+        cards.set_debt_status(inst, tid, x['num'], status, '2099-06-01', rng.choice((by, '')), rng.choice(WHY))
+    elif op in ('decide', 'undecide'):
+        fate = rng.choice(('noted', 'obsolete', 'debt')) if op == 'decide' else 'undecided'
+        r = cards.set_note_fate(inst, tid, fate, by, rng.choice(WHY), num=x['num'])
+        changed += [r[1]] if fate == 'debt' else []
+    else:
+        hand_edit(inst, tid, x['raw'], x['raw'].replace(x['text'], text) if op == 'reword' else None)
+        touched.add((topic, '#', None))
+    touched.update((topic, it['t'], it['text'] if it['t'] == 'c' and topic != 'own' else it['num'])
+                   for it in changed)
+
+
+def session_command(inst, rng, text):
+    """One random command of kitchen's session on its own card, through the commands' entry point; the (kind,
+    number) of each item it changed, which the session knows from its command."""
+    can = choices(inst, 'kitchen')
+    can = {'conclude': True, 'debt': True, 'archive': can['archive'], 'restore': can['restore'],
+           'done': can['close'], 'drop': can['close'], 'defer': can['close'], 'reopen': can['reopen'],
+           'inbox': can['decide'] + can['undecide']}
+    op = rng.choice(sorted(k for k, v in can.items() if v))
+    x = rng.choice(can[op]) if op not in ('conclude', 'debt') else None
+    argv, old = [op, text if x is None else str(x['num'])], None
+    if op == 'conclude' and can['archive'] and rng.random() < 0.3:
+        old = rng.choice(can['archive'])
+        argv += ['--replaces', str(old['num'])]
+    argv += {'defer': ['2099-06-01'], 'inbox': [rng.choice(('noted', 'obsolete', 'debt'))]}.get(op, [])
+    if op in ('archive', 'done', 'drop') or op == 'inbox' and argv[-1] != 'debt':
+        argv += ['--why', rng.choice(WHY)]
+    said = commands.run_command(inst, argv, {'TOPIC_ID': 'kitchen'})
+    assert '\n' not in said, said           # the record noted the change
+    nums = [int(v) for v in re.findall(r'\[(\d+)\]', said)]
+    if op in ('conclude', 'debt'):
+        return [(op[0], nums[0])] + ([('c', old['num'])] if old else [])
+    return [('n', x['num'])] + [('d', v) for v in nums[1:]] if op == 'inbox' else [(x['t'], x['num'])]
+
+
+HEAD_KIND = {'No longer holds in': (None, 'gone'), 'In': (None, 'gone'), 'No longer open in': ('d', 'gone'),
+             'New conclusions in': ('c', 'new'), 'New open debts in': ('d', 'new')}
+
+
+def told_lines(lines, at_start):
+    """(topic, kind, line, how) of each item line among the whole lines of a hook text for kitchen: topic 'own' or a
+    topic kitchen sees; kind 'c', 'd', 'n', or '#' for a line that counts items no longer on a card; how 'gone' (what
+    stopped holding, or changed on the own card), 'new' (a list of new items), 'fresh' (a start text's lists), or
+    'pointer' for a list's line that points to the items its cap left out."""
+    out, topic, kind, how, seen = [], None, None, None, None
+    fresh = 'fresh' if at_start else 'new'
+    for line in lines:
+        m = re.match(r'(No longer holds in|No longer open in|New conclusions in|New open debts in|In|###) "[^"]*" '
+                     r'\((\w+)\)', line)
+        if m and m[1] == '###':
+            topic, seen = None, m[2]
+        elif m:
+            topic, (kind, how) = m[2], HEAD_KIND[m[1]]
+        elif line in (OWN_HEAD, "On this topic's own card:"):
+            topic, kind, how = 'own', None, 'gone'
+        elif line in ('Conclusions:', 'Open debts:') and seen:
+            topic, kind, how = seen, 'c' if line == 'Conclusions:' else 'd', fresh
+        elif line.startswith(('## Conclusions of', '## Open debts of', '## Undecided notes', 'New notes for')):
+            topic, kind, how = 'own', 'c' if 'Conclusions' in line else 'd' if 'Open debts' in line else 'n', fresh
+        elif not line.startswith('- ') or topic is None:
+            topic = None
+        elif line.startswith('- ('):
+            if 'no longer on' in line:
+                out.append((topic, '#', line, how))
+            elif ' more earlier; ' in line:
+                out.append((topic, kind, line, 'pointer'))
+        elif kind is None and topic == 'own':
+            out.append((topic, re.match(r'- (conclusion|debt|note) \[', line)[1][0], line, how))
+        else:
+            out.append((topic, kind or ('d' if line.startswith(('- [', '- no longer open: [')) else 'c'), line, how))
+    return out
+
+
+def what_it_tells(inst, topic, kind, line, how):
+    """[(item, what the session now takes it to be, checked)] of an item line: item (topic, kind, number, or the text
+    of another topic's conclusion), what: the item's text while it holds, None once it stopped; checked False for a
+    replacement quoted in a withdrawal line, which is not a line of its own."""
+    if topic != 'own' and kind == 'c':
+        body = line[2:].split(' · ', 1)[-1]
+        if ' (archived ' not in body:
+            return [((topic, 'c', body), body, True)]
+        text, rest = body.split(' (archived ', 1)
+        return [((topic, 'c', text), None, True)] + [((topic, 'c', q), q, False)
+                                                     for q in re.findall(r'; replaced by: "([^"]*)"', rest)]
+    if topic == 'own' and how == 'gone':
+        m = re.match(r'- \w+ \[(\d+)\] (.*)', line)
+        stopped = m[2].startswith(('archived', 'is done', 'is dropped', 'is deferred')) or ' was decided: ' in m[2]
+    else:
+        m = re.match(r'- (?:no longer open: )?\[(\d+)\]', line)
+        stopped = how == 'gone' and 'was reworded' not in line
+    if stopped:
+        return [((topic, kind, int(m[1])), None, True)]
+    card = cards.load_card(inst, 'kitchen' if topic == 'own' else topic)
+    return [((topic, kind, int(m[1])), card.numbered(SECTION[kind], int(m[1]))['text'], True)]
+
+
+def as_now(inst, item, held=True):
+    """What an item (see what_it_tells) is on the cards now: its text while it holds, else None. held=False: its text
+    while its line is on the card, whatever its state."""
+    topic, kind, ident = item
+    card = cards.load_card(inst, 'kitchen' if topic == 'own' else topic)
+    if topic != 'own' and kind == 'c':
+        on = any(c['text'] == ident and (holds(c) or not held) for c in card.items('conclusions'))
+        return ident if on else None
+    it = card.numbered(SECTION[kind], ident)
+    return it['text'] if it is not None and (holds(it) or not held) else None
+
+
+def holding(inst, topic, kind):
+    """The items (see what_it_tells) of a card's list of this kind that hold now."""
+    card = cards.load_card(inst, 'kitchen' if topic == 'own' else topic)
+    return [(topic, kind, it['text'] if kind == 'c' and topic != 'own' else it['num'])
+            for it in card.items(SECTION[kind]) if holds(it)]
+
+
+def comparable(rec):
+    """A delivery record without its list of all incoming notes, lists sorted: a note decided or deleted before the
+    session was shown it leaves that list without a word (by design); the undecided ones are compared in "o"."""
+    return {'v': rec['v'], 'links': rec['links'], 'o': {k: sorted(v) for k, v in rec['o'].items()},
+            **{k: {to: sorted(v) for to, v in rec[k].items() if v} for k in 'cd'}}
+
+
+def play(inst, rng, built, stats):
+    """One random sequence for kitchen's session (see the test below)."""
+    known, last, touched, counts, tags = {}, {}, set(), set(), iter(range(1, 10 ** 6))
+
+    def text():
+        return 'T%d %s' % (next(tags), rng.choice(('waters the beds', 'fixes the gate', 'moves the oven')))
+
+    def tell(item, what, how):
+        if not (how == 'fresh' and known.get(item) == what):
+            last[item] = how                # a start text's list does not hide that a debt was reworded before
+        known[item] = what
+
+    def hook(at_start):
+        nonlocal counts
+        before = context.load_delivered(inst, 'kitchen')
+        context.LIMIT = 9000                # measured on the text as it would be uncut, not delivered
+        full = len((context.session_start_text if at_start else context.prompt_delta_text)(inst, 'kitchen')[0])
+        context.LIMIT = 500 + int(rng.random() * max(0, full - 300))      # the caps and the cut fall anywhere in it
+        out = start(inst, 'kitchen') if at_start else delta(inst, 'kitchen')
+        assert len(out) <= context.LIMIT
+        if not out:                         # nothing to tell: the record already held what holds
+            st = MapState(inst).load()
+            assert comparable(before) == comparable(context.delivered_now(inst, st, 'kitchen', topics_by_id(st)))
+        stats['cut'] += 'cut to fit' in out
+        stats['follow'] += 'will follow with the next message' in out
+        missing, told, now, behind = [], [], set(), []
+        for topic, kind, line, how in told_lines(whole_lines(out, built), at_start):
+            if how == 'pointer':
+                # the items a cap left out of a list that the cut did not end count as told behind its pointer, so a
+                # restored one may never be named: the test makes no claim about those it did not show
+                behind += holding(inst, topic, kind)
+                stats['capped'] += 1
+                continue
+            if kind == '#':
+                # the same count in the same place twice in a row, while no line there was edited by hand
+                assert (topic, line) not in counts or (topic, '#', None) in touched, line
+                now.add((topic, line))
+                stats['count'] += 1
+                # it tells each item of that card whose line is gone (a debt whose number is taken again is not gone:
+                # it is named as reworded)
+                missing += [item for item, what in known.items() if item[0] == topic and what is not None and
+                            (as_now(inst, item, held=False) is None if item[1] == 'd'
+                             else as_now(inst, item, held=False) != what)]
+                continue
+            for item, what, checked in what_it_tells(inst, topic, kind, line, how):
+                h = 'reworded' if 'was reworded' in line else how
+                stats['reworded'] += h == 'reworded'
+                # the same news of an item that nothing changed since the session last learned it (a reworded
+                # debt is named after a start text listed it while its old wording was not told yet)
+                assert not (checked and h != 'fresh' and item in known and known[item] == what and
+                            item not in touched and not (h == 'reworded' and last[item] == 'fresh')), line
+                told.append((item, what, h))
+        for item in missing:                # a line of the same text that names the item says what it is now
+            tell(item, None, 'gone')
+        for item, what, h in told:
+            tell(item, what, h)
+        for item in set(behind) - {item for item, _, _ in told}:
+            known.pop(item, None)
+        counts = now
+        touched.clear()
+        return out
+
+    for tid in ('garden', 'attic', 'kitchen'):      # more items than the caps show, written directly
+        card = cards.load_card(inst, tid)
+        for _ in range(rng.randint(2, 6)):
+            card.add('conclusions', {'t': 'c', 'date': cards.now_stamp(), 'text': text()})
+            card.add('debts', {'t': 'd', 'num': None, 'status': 'open', 'until': '', 'date': cards.now_stamp(),
+                               'text': text()})
+            if tid == 'kitchen':
+                card.add('inbox', {'t': 'n', 'date': cards.now_stamp(), 'status': 'new', 'from': 'attic',
+                                   'from_label': 'Attic', 'text': text()})
+        with open(inst.card_path(tid), 'w', encoding='utf-8') as f:
+            f.write(card.render())
+    hook(True)                              # the session starts: no record yet
+    for _ in range(8):                      # bursts of changes, mostly on one card, each told by a text
+        tid = rng.choice(('garden', 'attic', 'kitchen'))
+        for _ in range(rng.randint(1, 10)):
+            if rng.random() < 0.2:
+                for kind, num in session_command(inst, rng, text()):
+                    tell(('own', kind, num), as_now(inst, ('own', kind, num)), 'cmd')
+                    touched.discard(('own', kind, num))
+            else:
+                someone_changes(inst, rng, tid if rng.random() < 0.8 else 'kitchen', text(), touched)
+        hook(rng.random() < 0.3)
+    quiet = 0
+    for n in range(30):                     # no more changes: the texts become empty
+        quiet = quiet + 1 if not hook(False) else 0
+        if quiet == 2:
+            break
+    assert quiet == 2
+    stats['hooks'] += n
+    for item, what in known.items():        # what the session was told last of each item is what holds
+        assert as_now(inst, item) == what, item
+
+
+def test_an_item_counts_as_told_exactly_when_its_whole_line_is_printed(tmp_path, monkeypatch, built):
+    """The rule under every list of the hook texts, on random sequences of changes on the invented map: in the topics
+    kitchen sees, on its own card by the owner, by hand, and by its session's own commands, with the texts before a
+    message and sometimes a start text in between, under a small size limit, so that caps and cuts happen. Then,
+    without more changes, the texts become empty within a few messages. Checked: an empty text means the record
+    already held what holds (nothing pending, nothing extra); no line tells the session again what it was told and
+    nothing changed since (a withdrawal, a change of its own card, a new item, a count of lines deleted by hand); and
+    at the end, what the session was told last of each item is what the cards hold."""
+    clock = iter(range(10 ** 6))
+    monkeypatch.setattr(cards, 'now_stamp', lambda: (datetime.datetime(2026, 12, 1) + datetime.timedelta(
+        seconds=next(clock))).strftime('%Y-%m-%d %H:%M:%S'))
+    monkeypatch.setattr(cards, 'today', lambda: datetime.date(2026, 12, 1))
+    monkeypatch.setattr(cards, 'read_settled', lambda path: open(path, encoding='utf-8').read())   # no editor here
+    monkeypatch.setattr(os, 'fsync', lambda fd: None)          # the files are thrown away
+    monkeypatch.setattr(context, 'LIMIT', context.LIMIT)
+    stats = dict.fromkeys(('cut', 'follow', 'capped', 'count', 'reworded', 'hooks'), 0)
+    for seed in range(40):
+        home = write_home(str(tmp_path / str(seed)))
+        inst = Instance(home, env=clean_env(home))
+        inst.executable = 'konvolut'        # the same texts wherever the checkout is
+        play(inst, random.Random(seed), built, stats)
+    assert all(stats.values()), stats       # the caps and the cuts happened, and so did what is checked
