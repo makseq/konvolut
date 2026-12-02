@@ -1,14 +1,17 @@
+import fcntl
 import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+import threading
 
 import pytest
 
 from konvolut import cards, context, reader, sessions
 from konvolut.errors import KonvolutError
+from konvolut.storage import WriteLock
 
 from conftest import EXE, clean_env
 
@@ -640,6 +643,79 @@ def test_read_card_shows_the_page_when_the_record_cannot_be_written(inst, monkey
     assert body(read(inst, 'garden', '--card')) == body(page) + reader.NOT_NOTED + '\n'
     assert reader.NOT_NOTED == 'Konvolut could not note what was shown, so these items may be sent again as new.'
     assert reader.NOT_NOTED not in read(inst, 'garden', '--card', topic=None)        # the owner's shell notes nothing
+
+
+def reword(inst, tid, old, new):
+    """The owner edits topic tid's card file by hand."""
+    p = inst.card_path(tid)
+    with open(p, encoding='utf-8') as f:
+        text = f.read()
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(text.replace(old, new))
+
+
+def test_read_card_reads_the_cards_under_the_record_lock(inst, monkeypatch):
+    """A hook that comes while read --card makes its page waits until the page's items are noted, so what stopped
+    holding meanwhile is named once: a conclusion archived, and a debt reworded under its number."""
+    start(inst, 'kitchen')
+    made, said = context.card_view, []
+
+    def hook():
+        with context.record_lock(inst):
+            said.append(delta(inst, 'kitchen'))
+
+    def card_view(*a):
+        out = made(*a)                                  # the page shows them as they were
+        cards.set_conclusion_state(inst, 'garden', 'archived', 'owner', 'shaded', num=1)
+        reword(inst, 'garden', 'Buy seeds for carrots.', 'Buy seeds for beets.')
+        th.start()
+        th.join(1)
+        assert not said                                 # it waits
+        return out
+    th = threading.Thread(target=hook)
+    monkeypatch.setattr(context, 'card_view', card_view)
+    page = read(inst, 'garden', '--card')
+    th.join(10)
+    assert 'Beds go to the south side.' in page and '- [1] Buy seeds for carrots.' in page
+    assert len(said) == 1 and 'Beds go to the south side. (archived ' in said[0]
+    assert '- [1] was reworded, it now reads: Buy seeds for beets.\n' in said[0]
+    assert delta(inst, 'kitchen') == ''
+
+
+def test_read_card_shows_the_page_when_the_record_lock_stays_busy(inst, monkeypatch):
+    start(inst, 'kitchen')
+    boards = cards.add_conclusion(inst, 'attic', 'Lay new boards')
+    path = context.record_lock(inst).path
+    monkeypatch.setattr(context, 'record_lock', lambda inst: WriteLock(path, timeout=0.2))
+    before = open(context.delivered_path(inst, 'kitchen')).read()
+    fd = os.open(path, os.O_RDWR | os.O_CREAT)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)                  # another program holds the record
+        out = read(inst, 'attic', '--card')
+    finally:
+        os.close(fd)
+    assert '- %s · Lay new boards\n' % boards['date'] in out
+    assert out.endswith('\n' + reader.NOT_NOTED + '\n')
+    assert open(context.delivered_path(inst, 'kitchen')).read() == before
+    assert 'Lay new boards' in delta(inst, 'kitchen')   # sent as new
+
+
+def test_read_card_of_its_own_topic_leaves_a_reword_past_the_cut_to_the_next_message(inst):
+    """The own topic's view shows a linked topic's debts cut, as a start text does: a debt reworded past the cut looks
+    the same there, so it does not replace the wording the session had, and the next message names the reword.
+    read TOPIC --card shows it whole and replaces it."""
+    long = 'Mend the fence, ' + 'post by post, ' * 20 + 'before spring.'
+    num = cards.add_debt(inst, 'garden', long)['num']
+    start(inst, 'kitchen')
+    before = read(inst, '--card')
+    reword(inst, 'garden', 'before spring.', 'before summer.')
+    assert body(read(inst, '--card')) == body(before) and long[:150] in before and long not in before
+    text = delta(inst, 'kitchen')
+    assert 'No longer open in "Garden" (garden):\n- [%d] was reworded, it now reads: Mend the fence, ' % num in text
+    assert delta(inst, 'kitchen') == ''
+    reword(inst, 'garden', 'before summer.', 'before autumn.')
+    assert '- [%d] %s\n' % (num, long.replace('spring', 'autumn')) in read(inst, 'garden', '--card')
+    assert delta(inst, 'kitchen') == ''
 
 
 def test_read_card_through_the_command_line(home, inst):

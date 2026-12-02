@@ -14,8 +14,8 @@ delivered_now. A record older than DELIVERED_V gets what changed since its versi
 with its next message or in its next SessionStart text (a compaction of a running session runs it too),
 whichever comes first. Archived conclusions are never sent; decided notes are not listed. The own card is
 read with cards.ready_card, so a number a session is shown is the one in the file. Every read-change-write
-of a record holds record_lock (the hooks, the session commands' acknowledge, and register for what `read
---card` printed), taken before the cards' lock and never inside it.
+of a record holds record_lock (the hooks, the session commands' acknowledge, and `read --card` from before it
+reads the cards until register has noted what it printed), taken before the cards' lock and never inside it.
 
 A conclusion or a debt of a linked topic that the session was told of and that no longer holds there
 (archived or replaced, closed or deferred, a debt reworded) is named once, with the next message or in a
@@ -721,11 +721,13 @@ def acknowledge(inst, tid, items):
         save_delivered(inst, tid, rec)
 
 
-def register(inst, tid, refs):
+def register(inst, tid, refs, whole=True):
     """`read --card` printed these items of other topics to the session of topic tid (refs: (record list 'c' or 'd',
     topic id, key or debt_entry)): each goes into the session's delivery record, so it is not sent again as new and
-    is named when it stops holding. Only added, but a debt's entry replaces every entry with its number: the
-    session was shown how it reads now. Nothing when the topic has no record yet."""
+    is named when it stops holding. Only added, but when the view showed the items whole (whole), a debt's entry
+    replaces every entry with its number: the session was shown how it reads now. A view that cuts them (the own
+    topic's) leaves a debt the record has in another wording as it is, since a reword past the cut looks the same
+    there: the next message names it. Nothing when the topic has no record yet."""
     if not refs:
         return
     with record_lock(inst):
@@ -736,6 +738,8 @@ def register(inst, tid, refs):
         for k, to, key in refs:
             keys = rec.setdefault(k, {}).setdefault(to, [])
             old = [x for x in keys if k == 'd' and x != key and _dkey(x) == _dkey(key)]
+            if old and not whole:
+                continue
             if old or key not in keys:
                 rec[k][to] = [x for x in keys if x not in old and x != key] + [key]
                 new = True

@@ -158,13 +158,17 @@ line. The owner's shell sees every topic as under "sees everything". `--card` ta
 conclusions come first. The page commands keep `--card`.
 
 **It counts as received.** When a session asks, the other topics' conclusions and debts whose lines are on the
-printed page are added to its delivery record, under the record's lock; nothing is taken out but the entry of
-a debt's older wording when the page shows the debt under the same number, and nothing happens before the
-session's first delivery. So an item first seen here is not sent again as new with the next message, and the
-session is told when it stops holding. The own topic's items are not added: the owner's changes to them are
-still announced. The owner's shell adds nothing. When the record cannot be written (its lock stays busy, or
-the write fails), the page is shown all the same, with one more line saying that Konvolut could not note what
-was shown, so these items may be sent again as new.
+printed page are added to its delivery record. The record's lock is held from before the cards are read until
+then, so a hook that comes in between waits: it cannot name an item that stopped holding and then see it put
+back. Nothing is taken out but the entry of a debt's older wording when the page shows the debt whole under
+the same number (`read TOPIC --card`). The own topic's view shows the linked topics' items cut, as a session
+start text does, and a debt reworded past the cut looks the same there: a debt that the record has in another
+wording is left as it is, so the next message names the reword. Nothing happens before the session's first
+delivery. So an item first seen here is not sent again as new with the next message, and the session is told
+when it stops holding. The own topic's items are not added: the owner's changes to them are still announced.
+The owner's shell adds nothing. When the record cannot be written (its lock stays busy, or the write fails),
+the page is shown all the same (made without the lock when it stays busy), with one more line saying that
+Konvolut could not note what was shown, so these items may be sent again as new.
 
 ## Open items
 

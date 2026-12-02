@@ -378,10 +378,10 @@ the whole line that names it is in the printed text. What a cap or the final siz
 follows with the next message; a line printed before the cut is not repeated, and a restore made in between
 is news.
 
-**One lock.** Every read-change-write of a record (the two hooks, the commands' acknowledgement, and the
-registration of what `read --card` printed) holds one lock file in the delivered folder for at most 3 seconds.
-It is taken before the cards' lock, never inside it. A hook that cannot get it says nothing and changes
-nothing, so the next message tells all of it.
+**One lock.** Every read-change-write of a record (the two hooks, the commands' acknowledgement, and `read
+--card` from reading the cards to noting what it printed) holds one lock file in the delivered folder; each
+waits for it at most 3 seconds. It is taken before the cards' lock, never inside it. A hook that cannot get it
+says nothing and changes nothing, so the next message tells all of it.
 
 **The commands acknowledge their own changes.** After a session command succeeds, exactly the items it changed
 (and, for `conclude --replaces`, the conclusions that the same write archived) are put into `o` or taken out

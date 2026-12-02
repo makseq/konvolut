@@ -14,6 +14,7 @@ keeps the link modes meaningful; it is not a security boundary. The session file
 sessions.py only; the card's texts are made by context.card_view. The other topics' items a session is shown
 with --card are added to its delivery record (context.register), so it is told when one stops holding.
 """
+import contextlib
 import datetime
 import itertools
 import os
@@ -313,19 +314,30 @@ def _card_mode(st, by_id, me, tid):
 
 def card(inst, st, me, tid, cmd, want):
     """The page of the --card view; a session's record gets the other topics' items whose lines are whole on it.
-    When the record cannot be written, the page comes all the same, with a line that says so."""
+    Its lock is held from before the cards are read until then, so a hook cannot tell the session meanwhile that
+    one of them stopped holding and see it put back. When the lock cannot be taken or the record cannot be
+    written, the page comes all the same, with a line that says so."""
     by_id = topics_by_id(st)
-    what, lines, refs = context.card_view(inst, st, tid, me, _card_mode(st, by_id, me, tid))
-    pieces = [line + '\n' for line in lines]
-    text, start, end = page(pieces, what, cmd + ['--card'], want, first=True)
-    if me:
-        ends = list(itertools.accumulate(len(p) for p in pieces))
-        try:
-            context.register(inst, me, [ref for i, ref in refs
-                                        if start <= ends[i] - len(pieces[i]) and ends[i] <= end])
-        except Exception:   # noqa: BLE001 - the page is made: the session gets it
-            text += NOT_NOTED + '\n'
-    return text
+    mode = _card_mode(st, by_id, me, tid)
+    noted = bool(me)
+    with contextlib.ExitStack() as held:
+        if me:
+            try:
+                held.enter_context(context.record_lock(inst))
+            except Exception:   # noqa: BLE001 - busy: the page is made without it and nothing is noted
+                noted = False
+        what, lines, refs = context.card_view(inst, st, tid, me, mode)
+        pieces = [line + '\n' for line in lines]
+        text, start, end = page(pieces, what, cmd + ['--card'], want, first=True)
+        if noted:
+            ends = list(itertools.accumulate(len(p) for p in pieces))
+            shown = [ref for i, ref in refs if start <= ends[i] - len(pieces[i]) and ends[i] <= end]
+            try:
+                # the own topic's view (mode None) shows the linked topics' items cut, as a start text does
+                context.register(inst, me, shown, whole=mode is not None)
+            except Exception:   # noqa: BLE001 - the page is made: the session gets it
+                noted = False
+    return text + ('' if noted or not me else NOT_NOTED + '\n')
 
 
 # ---------- the command ----------
