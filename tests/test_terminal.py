@@ -146,6 +146,192 @@ def test_the_generated_tmux_configuration_binds_the_keys(inst, tmp_path):
         t.kill_server()
 
 
+# ---------- requests typed into a session ----------
+
+FAKE_CLAUDE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'fake_claude.py')
+NBSP, RULE = '\u00a0', '\u2500' * 40
+DIM, UNDIM = '\x1b[2m', '\x1b[22m'
+
+
+def screen(*box, above=('❯ fix the tests', '', '⏺ Done.'), top=RULE):
+    """A capture-pane -e text: some transcript, then Claude Code's input box with these rows (none: no box)."""
+    rows = list(above)
+    if box:
+        rows += [top, '❯' + NBSP + box[0]] + ['  ' + r for r in box[1:]] + [RULE, '  ? for shortcuts']
+    return '\n'.join(rows) + '\n'
+
+
+def scrolled(*rows):
+    """The box of a text taller than it: the upper rule says how many rows are above, the prompt row is gone."""
+    return '\n'.join(['⏺ Done.', '─' * 3 + ' ↑ 3 more ' + '─' * 50 + ' Garden ─']
+                     + ['  ' + r for r in rows] + [RULE, '  ? for shortcuts']) + '\n'
+
+
+def test_the_input_box_is_found_in_the_pane_text():
+    ib = terminal.input_box
+    assert ib(screen(DIM + 'Try "edit <filepath> to..."' + UNDIM)) == ('Try "edit <filepath> to..."', '', False)
+    assert ib(screen('half typed draft')) == ('half typed draft', 'half typed draft', False)
+    assert ib(screen('first line', 'second line')) == ('first line\nsecond line', 'first line\nsecond line', False)
+    assert ib(screen('  indented', '  code')) == ('indented\n  code', 'indented\n  code', False)
+    # busy: the grey prompt sign (a colour, not dim) and the dim placeholder; "38;5;2" is a colour, not dim
+    busy = screen(DIM + 'Press up to edit queued messages' + '\x1b[0m')
+    assert ib(busy.replace('❯' + NBSP, '\x1b[38;5;246m❯\x1b[39m' + NBSP)) == (
+        'Press up to edit queued messages', '', False)
+    assert ib(screen('\x1b[38;5;2mgreen words\x1b[39m and plain')) == ('green words and plain',
+                                                                        'green words and plain', False)
+    assert ib(screen('\x1b[1;2;38;2;10;20;30mdim\x1b[0m bright')) == ('dim bright', 'bright', False)
+    # the upper rule may carry the session's name; a text taller than the box shows its end
+    named = '\x1b[38;5;244m' + '─' * 60 + ' Garden ─\x1b[39m'
+    assert ib(screen('words', top=named)) == ('words', 'words', False)
+    assert ib(scrolled('the end of a', 'long request.')) == ('the end of a\nlong request.',
+                                                            'the end of a\nlong request.', True)
+    # a permission dialog and a question: the prompt sign with a normal space, no box
+    assert ib('\n'.join(['Bash command', '  touch x', 'Do you want to proceed?', '❯ 1. Yes', '  2. No', ''])) \
+        is None
+    assert ib(screen(above=('Which colour?', RULE, '❯ 1. Green', '  2. Blue'))) is None
+    # an old message in the transcript, drawn as the box is: the box below it counts
+    old = (RULE, '❯' + NBSP + 'an old message', RULE, '')
+    assert ib(screen('new words', above=old)) == ('new words', 'new words', False)
+    assert ib('\n'.join([RULE, '❯' + NBSP + 'no closing rule', '  more'])) is None    # cut off: not the box
+    assert ib(screen('') + '\n\n') == ('', '', False)
+    assert ib('') is None
+
+
+class Scripted(TmuxTerminal):
+    """A TmuxTerminal whose tmux answers from a script: the captures in order (the last one stays), and one
+    command that fails."""
+
+    def __init__(self, *captures, fail=None):
+        super().__init__('tmux', 'sock', 'conf', attach_wait=0)
+        self.captures = list(captures)
+        self.fail = fail
+        self.calls = []
+
+    def run(self, *args, timeout=5, input=None):
+        self.calls.append('Enter' if args[:1] == ('send-keys',) else args[0])
+        if args[0] == self.fail:
+            return False, '', 'no server running on sock'
+        if args[0] == 'capture-pane':
+            return True, self.captures.pop(0) if len(self.captures) > 1 else self.captures[0], ''
+        return True, '', ''
+
+
+REQUEST = 'Konvolut request: check debt [4] of this topic ("Fix the door."; read its full text in the card first).'
+
+
+def test_enter_is_pressed_only_on_a_box_that_holds_the_request(monkeypatch):
+    monkeypatch.setattr(terminal.time, 'sleep', lambda s: None)
+    empty = screen(DIM + 'Try "fix the tests"' + UNDIM)
+    holds = screen(REQUEST)
+    t = Scripted(empty, empty, holds, empty)
+    assert t.send_request('garden', REQUEST) == ('sent', '')
+    assert t.calls == ['capture-pane', 'capture-pane', 'copy-mode', 'load-buffer', 'paste-buffer', 'capture-pane',
+                       'Enter', 'capture-pane']
+    # wrapped in a narrow pane, its end in a box too short for it, or shown as Claude Code's placeholder of a long
+    # paste: still the request
+    wrapped = screen(REQUEST[:30], REQUEST[30:70], REQUEST[70:])
+    for shown in (wrapped, scrolled(REQUEST[40:70], REQUEST[70:]), screen('[Pasted text #1 +3 lines]'),
+                  screen('[Pasted text #2]')):
+        assert Scripted(empty, empty, shown, empty).send_request('garden', REQUEST) == ('sent', ''), shown
+    # the box after the paste holds more than the request, or a dialog opened: no Enter at all
+    for after, why in ((screen(REQUEST + ' and more'), terminal.OWNER_TYPED),
+                       (screen('x' + REQUEST), terminal.OWNER_TYPED),
+                       (screen(REQUEST[40:]), terminal.OWNER_TYPED),
+                       (scrolled(REQUEST[40:70], REQUEST[70:] + 'x'), terminal.OWNER_TYPED),
+                       (scrolled(REQUEST[40:70]), terminal.OWNER_TYPED),
+                       (screen('[Pasted text #1] and more'), terminal.OWNER_TYPED),
+                       (screen(), terminal.DIALOG_OPENED)):
+        t = Scripted(empty, empty, after)
+        assert t.send_request('garden', REQUEST) == ('failed', why) and 'Enter' not in t.calls
+    # the first Enter was lost: a second one, again only after a look; never a third
+    t = Scripted(empty, empty, holds, holds, empty)
+    assert t.send_request('garden', REQUEST) == ('sent', '') and t.calls.count('Enter') == 2
+    t = Scripted(empty, empty, holds)
+    assert t.send_request('garden', REQUEST) == ('failed', terminal.STAYED) and t.calls.count('Enter') == 2
+    assert t.calls[-3:] == ['capture-pane', 'Enter', 'capture-pane']
+    # held: no box, the owner's draft (also one that appears on the second look); nothing typed, and the owner's
+    # scrolling (copy mode) is left alone
+    for captures, why in (((screen(),), 'no_box'), ((screen('my draft'),), 'draft'), ((empty, screen()), 'no_box'),
+                          ((empty, screen('my draft')), 'draft')):
+        t = Scripted(*captures)
+        assert t.send_request('garden', REQUEST) == ('hold', why) and set(t.calls) == {'capture-pane'}
+
+
+def test_a_failed_tmux_command_fails_the_request(monkeypatch):
+    monkeypatch.setattr(terminal.time, 'sleep', lambda s: None)
+    empty = screen(DIM + 'Try "fix the tests"' + UNDIM)
+    for cmd in ('copy-mode', 'capture-pane', 'load-buffer', 'paste-buffer', 'send-keys'):
+        t = Scripted(empty, empty, screen(REQUEST), empty, fail=cmd)
+        assert t.send_request('garden', REQUEST) == ('failed', 'tmux did not take the request: no server running on '
+                                                     'sock'), cmd
+        assert t.calls.count('Enter') == (1 if cmd == 'send-keys' else 0), cmd
+        assert ('delete-buffer' in t.calls) == (cmd == 'paste-buffer'), cmd      # a buffer not pasted is not left
+    t = TmuxTerminal('/nonexistent/tmux', 'sock', 'conf')               # tmux cannot be run at all
+    res, why = t.send_request('garden', REQUEST)
+    assert res == 'failed' and why.startswith('tmux did not take the request: ')
+
+
+@needs_tmux
+def test_a_request_reaches_a_program_in_tmux(tmux, tmp_path):
+    out, mode = tmp_path / 'out.jsonl', tmp_path / 'mode'
+    pane = '=garden:'
+
+    def box():
+        return terminal.input_box(tmux.run('capture-pane', '-p', '-e', '-t', pane)[1])
+
+    def events():
+        return [json.loads(x) for x in out.read_text().splitlines()] if out.exists() else []
+    assert tmux.open_tab('garden', 'Garden', 'Garden', str(tmp_path), {},
+                         [sys.executable, FAKE_CLAUDE, str(out), str(mode)], False)[0]
+    assert wait_for(lambda: box() == ('Try "fix the tests"', '', False))
+    # quotes, backticks, $, a backslash, letters of other alphabets and a line break arrive as they are, once, as
+    # one message
+    text = 'Konvolut request: say "hi" with `echo $HOME` and a \\ here, caf\u00e9 \u0434\u043e\u043c \u2192;\nthen stop.'
+    assert tmux.send_request('garden', text) == ('sent', '')
+    assert events() == [{'message': text}]
+    # a long request wraps in the box and is still recognised
+    long = 'Konvolut request: ' + ' '.join('word%d' % i for i in range(60))
+    assert tmux.send_request('garden', long) == ('sent', '')
+    assert events()[-1] == {'message': long}
+    # the owner's draft holds it, and the owner scrolling meanwhile stays where he is
+    assert tmux.run('send-keys', '-t', pane, '-l', 'half typed')[0]
+    assert wait_for(lambda: box() == ('half typed', 'half typed', False))
+    assert tmux.run('copy-mode', '-t', pane)[0]
+    assert tmux.send_request('garden', 'Konvolut request: wait.') == ('hold', 'draft')
+    assert tmux.run('display-message', '-p', '-t', pane, '#{pane_in_mode}')[1].strip() == '1'
+    assert tmux.run('copy-mode', '-q', '-t', pane)[0]
+    assert tmux.run('send-keys', '-t', pane, 'C-u')[0]
+    assert wait_for(lambda: box() == ('Try "fix the tests"', '', False))
+    # a question on screen holds it, and is not answered by it
+    mode.write_text('dialog')
+    assert wait_for(lambda: box() is None)
+    assert tmux.send_request('garden', 'Konvolut request: wait.') == ('hold', 'no_box')
+    mode.write_text('')
+    assert wait_for(lambda: box() is not None)
+    # the owner left the pane in copy mode: the request still gets its Enter
+    assert tmux.run('copy-mode', '-t', pane)[0]
+    assert tmux.run('display-message', '-p', '-t', pane, '#{pane_in_mode}')[1].strip() == '1'
+    assert tmux.send_request('garden', 'Konvolut request: from copy mode.') == ('sent', '')
+    assert len(events()) == 3 and events()[-1] == {'message': 'Konvolut request: from copy mode.'}
+    # the owner types as the paste lands, or a question opens: no Enter, nothing submitted or answered
+    mode.write_text('typed-after-paste')
+    assert tmux.send_request('garden', 'Konvolut request: typed over.') == ('failed', terminal.OWNER_TYPED)
+    assert box()[1] == 'Konvolut request: typed over. and more' and len(events()) == 3
+    assert tmux.run('send-keys', '-t', pane, 'C-u')[0]
+    mode.write_text('dialog-after-paste')
+    assert wait_for(lambda: box() == ('Try "fix the tests"', '', False))
+    assert tmux.send_request('garden', 'Konvolut request: too late.') == ('failed', terminal.DIALOG_OPENED)
+    time.sleep(0.3)
+    assert box() is None and len(events()) == 3
+    assert not [b for b in tmux.run('list-buffers', '-F', '#{buffer_name}')[1].split() if b.startswith('konvolut-')]
+
+
+def test_only_the_embedded_terminal_takes_requests():
+    assert TmuxTerminal.takes_requests is True and KittyTerminal.takes_requests is False
+    with pytest.raises(NotImplementedError):
+        KittyTerminal('kitten', 'sock').send_request('garden', 'Konvolut request: x')
+
+
 def test_tmux_quoting():
     assert desktop.tmux_quote('a "b" $HOME \\ #{x}') == '"a \\"b\\" \\$HOME \\\\ ##{x}"'
 
