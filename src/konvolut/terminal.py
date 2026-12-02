@@ -217,6 +217,8 @@ DIALOG_OPENED = ('a dialog or a menu opened while the request was being typed, s
 OWNER_TYPED = ('you typed in the session while the request was being typed, so it was not sent: it is left in the '
                'session\'s input')
 STAYED = 'it stayed in the input box of the session: press Enter there to send it'
+STAYED_WITH_TYPED = ('it stayed in the session\'s input together with what you typed there, so it was not sent: press '
+                     'Enter there to send both, or remove it')
 
 
 class TmuxFailed(Exception):
@@ -298,8 +300,10 @@ class TmuxTerminal(Terminal):
         a live session: docs/design/card-actions.md). A bracketed paste keeps the text one message and nothing in it
         is read as a key. Enter is pressed only right after a look at the screen that shows the box holding exactly
         the request (or Claude Code's placeholder for a long paste), at most twice: an Enter that reached a question
-        or a permission dialog instead would answer it. Any tmux command that fails fails the request. Never sends
-        Escape, Ctrl+C or Ctrl+S: they interrupt the turn, clear the box or swap the owner's draft."""
+        or a permission dialog instead would answer it. A box that after an Enter shows the request together with
+        other text (the Enter was lost and the owner typed) fails it, nothing more pressed. Any tmux command that
+        fails fails the request. Never sends Escape, Ctrl+C or Ctrl+S: they interrupt the turn, clear the box or swap
+        the owner's draft."""
         pane = '=%s:' % topic_id        # a pane target needs the ":"; "=name" alone names the session
 
         def tmux(*args, input=None):
@@ -346,8 +350,12 @@ class TmuxTerminal(Terminal):
             for _ in range(2):
                 tmux('send-keys', '-t', pane, 'Enter')
                 time.sleep(1.0)
-                if not holds(box()):
-                    return 'sent', ''           # submitted, or queued while the session is busy
+                b = box()
+                if holds(b):
+                    continue
+                if b is not None and (_squeezed(text)[-40:] in _squeezed(b[1]) or PLACEHOLDER.search(b[1])):
+                    return 'failed', STAYED_WITH_TYPED      # still there, with the owner's text: no more Enter
+                return 'sent', ''               # submitted, or queued while the session is busy
             return 'failed', STAYED
         except TmuxFailed as e:
             return 'failed', 'tmux did not take the request: %s' % e

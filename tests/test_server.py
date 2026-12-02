@@ -837,6 +837,60 @@ def test_a_draft_holds_and_a_held_request_can_be_withdrawn(home, inst):
         s.close()
 
 
+def test_a_held_request_is_made_again_from_the_card_before_it_is_typed(home, inst):
+    term = FakeTerminal()
+    term.list = tabs_of('kitchen', 'garden')
+    term.screen['garden'] = 'draft'
+    s = by_hand(home, term)
+    typed = term.send_request
+    calls = []
+    term.send_request = lambda tid, text: (calls.append(text), typed(tid, text))[1]
+    try:
+        # the owner decides the only undecided note himself while the request is held: it is not sent
+        note = cards.add_note(inst, 'garden', 'kitchen', 'Kitchen', 'The hose leaks.')
+        assert asking(s, 'garden', 'process_inbox')['ok']
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('process_inbox', None, 'held', 'draft')] and len(calls) == 1
+        cards.set_note_fate(inst, 'garden', 'noted', 'owner', key=note['key'])
+        term.screen['garden'] = 'box'
+        s.app.delivery.tick()
+        st = s.get('/api/state')[1]
+        assert st['requests'] == {} and len(calls) == 1 and term.sent == []
+        assert st['notice'] == ('The request to sort out its inbox was not sent to the session of "Garden": Nothing '
+                                'to process: every note has its fate.')
+        # the open debts change while "check all" is held: it names the ones open when it is typed
+        term.screen['garden'] = 'draft'
+        assert asking(s, 'garden', 'check_debts')['ok']
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('check_debts', None, 'held', 'draft')]
+        cards.add_debt(inst, 'garden', 'Water the beds.')                       # debt 4
+        cards.set_debt_status(inst, 'garden', 1, 'done', by='owner')
+        term.screen['garden'] = 'box'
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('check_debts', None, 'sent', '')]
+        assert '(1: numbers 4;' in term.sent[-1][1] and calls[-1] == term.sent[-1][1]
+        debt4 = cards.load_card(inst, 'garden').numbered('debts', 4)
+        assert s.app.delivery.items['garden'][0]['targets'] == {debt4['key']: debt4['fp']}
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('check_debts', None, 'sent', '')]     # debt 4 has no verdict yet
+        # a hand edit gives the number of a held one-item request to another item: it is not sent
+        term.screen['garden'] = 'draft'
+        assert asking(s, 'garden', 'check_conclusion', 1)['ok']
+        s.app.delivery.tick()
+        path = inst.card_path('garden')
+        text = open(path, encoding='utf-8').read()
+        assert '- [1] 2026-03-01 · Beds go to the south side.\n' in text
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text.replace('Beds go to the south side.', 'Beds go east.'))
+        term.screen['garden'] = 'box'
+        s.app.delivery.tick()
+        assert requests_of(s, 'garden') == [('check_debts', None, 'sent', '')] and len(term.sent) == 1
+        assert s.get('/api/state')[1]['notice'] == ('The request to check conclusion [1] was not sent to the session '
+                                                    'of "Garden": The card has changed: look at it again.')
+    finally:
+        s.close()
+
+
 def test_requests_of_a_busy_topic_go_in_order(home, inst):
     term = FakeTerminal()
     term.list = tabs_of('kitchen', 'garden')

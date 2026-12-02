@@ -117,7 +117,9 @@ start-up text names the new commands and says that a message starting with "Konv
 button on the card. A session started before this change keeps its old start-up text (Claude Code records it
 with the session's first request and sends that record again on resume), so the delivery record now carries a
 version (`"v": 2`): when the per-message hook finds a record without it, it says once, before anything else and
-in under 900 characters, which commands are new and where the numbers are.
+in under 900 characters, which commands are new and where the numbers are. When the session starts again first
+(a resume, or the compaction of a running session), its start text carries the same lines, under the card's
+heading.
 
 **Requests: one mechanism, the topic's own session.** Every button that asks the session (check and build on a
 debt, check all debts, check a conclusion or all of them, process the inbox) makes the map type one ready-made
@@ -144,7 +146,9 @@ items).
    much is above) or exactly Claude Code's placeholder for a long paste; anything else means the owner typed in
    that moment: fail, nothing pressed.
 5. Press Enter; look again after a second; while the box still holds the request, press Enter once more, at
-   most twice in all. The request is sent once a look shows the box no longer holds it.
+   most twice in all. The request is sent once a look shows the box no longer holds it. If that look shows the
+   request still in the box together with other text (the Enter was lost and the owner typed after it), the
+   request fails and nothing more is pressed.
 
 Any tmux command that fails fails the request. Escape, Ctrl+C and Ctrl+S are never sent: they interrupt the
 turn, clear the box or swap the owner's draft. The input box is found by its drawing: the lowest row that
@@ -168,15 +172,17 @@ request being typed goes back to held, and the thread goes on.
 
 **States, and when a request is finished.** A request is `held` (queued, opening, asking, no_box or draft),
 `sending` (set under the delivery lock before the terminal is called, so it can be neither withdrawn nor
-forgotten while it is typed) or `sent`. A sent request stays, and the same request is refused, until every
-item it names carries a verdict written after the request was accepted: its fingerprint differs from the one
-taken then, or the item is gone. The items are the debt or conclusion of a one-item request, and the open
-debts, the conclusions that hold or the undecided notes listed at acceptance for the others. That is why a
-conclusion that a check finds still true gets the `confirm` mark: every check leaves a trace. A sent request
-also ends when the session closes, or when the owner forgets it (the session keeps it); a held one can be
-withdrawn. A failure removes the request and says why in the page's message bar, where a failed session start
-is shown too. Requests live in memory only: a server restart loses the held ones, and the sent ones are
-already inside Claude Code. A check of one debt is refused while all open debts are being checked.
+forgotten while it is typed) or `sent`. A held request is made again from the card right before it is typed, so
+it names the items as they are then; when it has nothing left to do (the owner decided the only undecided note
+himself, or the item's number now names another item), it is removed and the message bar says why. A sent request
+stays, and the same request is refused, until every item it names carries a verdict written after the request was
+typed: its fingerprint differs from the one taken then, or the item is gone. The items are the debt or conclusion
+of a one-item request, and for the others the open debts, the conclusions that hold or the undecided notes listed
+when it was typed. That is why a conclusion that a check finds still true gets the `confirm` mark: every check
+leaves a trace. A sent request also ends when the session closes, or when the owner forgets it (the session keeps
+it); a held one can be withdrawn. A failure removes the request and says why in the page's message bar, where a
+failed session start is shown too. Requests live in memory only: a server restart loses the held ones, and the
+sent ones are already inside Claude Code. A check of one debt is refused while all open debts are being checked.
 
 **The page.** Each item's head says who changed it last and when in short words ("dropped · by check · 2 Dec",
 "checked 2 Dec", "archived · manually · 2 Nov", "became debt [11] · by session · 2 Dec", "done · 2 Mar" for one
@@ -340,6 +346,18 @@ cards, 32 items) found no difference; 22 of their item lines get their numbers o
   milliseconds; it cannot be closed without support from Claude Code.
 - **The owner typing at the same moment.** Text typed before the last look fails the request; keys typed between
   that look and the Enter would be sent with it.
+- **A request taller than the input box** (a short terminal window, about 30 rows or fewer, or a session the map
+  opened in the background, which tmux makes 80 by 24) is checked by its visible end only, after the box was seen
+  empty twice just before the paste. If the owner types into that session in the few hundredths of a second
+  between that look and the paste, those characters are sent with the request. Measured with Claude Code
+  2.1.334: at 62 rows the whole request is visible down to 51 columns. Refusing to press Enter there instead
+  would leave every long request unsent in short windows.
+- **A debt is its number.** The page's check for a stale item compares keys, and a debt's key is its number, so
+  a debt whose text was replaced by hand under the same number in the half second before a click is acted on as
+  that number.
+- **Twin conclusions.** Two conclusions with the same date and text share a content key, the second with a
+  suffix. If the first is deleted by hand while a request about it is sent, the second takes over its key and
+  fingerprint, so the request stays until the owner forgets it.
 - **Cost of the fate instruction.** Every new note asks the session to decide its fate at once, which spends
   tool calls in the middle of unrelated work. Saying it only at the start of a session and relying on
   "process" is a two-line change in `context.py`.
@@ -350,6 +368,8 @@ cards, 32 items) found no difference; 22 of their item lines get their numbers o
 - **One-time effects of numbering.** An unnumbered line in Conclusions or the Inbox whose text starts with
   `[4] ` reads 4 as its number. An unnumbered conclusion or note whose text ends like a tail gets the guard's
   comma when it is numbered, so its key changes and it is delivered once more.
+- **A dated debt text.** A hand-written debt line without a status whose text starts with a date
+  (`- [1] 2026-03-01 · Renew the certificate`) takes that date as its stamp once the program rewrites the line.
 - **Updating without the restart.** An older server reads numbered conclusions and notes wrongly, and its page's
   "mark read" or "make a debt" on such a note damages the line (the README's "Updating" says to stop the server
   first). A rollback would need a script that takes the numbers and tails off conclusion and note lines; none

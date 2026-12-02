@@ -511,6 +511,18 @@ def test_a_running_session_is_told_the_new_commands_once(inst):
     assert delta(inst, 'kitchen') == ''
 
 
+def test_a_running_session_that_compacts_first_is_told_the_new_commands_at_its_start(inst):
+    update = '\n'.join(context.update_lines(inst, 'kitchen'))
+    text = start(inst, 'kitchen')                   # a new session: no record yet, nothing to update
+    assert 'Konvolut update' not in text
+    old_record(inst, 'kitchen')                     # a session of an older version compacts before the next message
+    text = start(inst, 'kitchen')
+    assert text.count(update) == 1 and text.index(update) < text.index('## Conclusions of this topic')
+    assert json.load(open(context.delivered_path(inst, 'kitchen')))['v'] == context.DELIVERED_V
+    assert delta(inst, 'kitchen') == ''                             # not again with the next message
+    assert 'Konvolut update' not in start(inst, 'kitchen')         # nor at the next start
+
+
 def test_settings_allow_the_card_commands(inst):
     allow = claude.settings_obj(inst, 'kitchen')['permissions']['allow']
     for cmd in ('conclude', 'debt', 'done', 'drop', 'defer', 'reopen', 'keep', 'archive', 'confirm', 'restore', 'inbox',

@@ -11,13 +11,15 @@ topics with requests every half second. A request is
            owner has unsent text in the input box); a held request can be withdrawn
   sending  being typed now; it can be neither withdrawn nor dismissed
   sent     typed and submitted (Claude Code queues it while the session is busy). It stays, and the same
-           request is refused, until every item it names carries a verdict written after it was accepted (the
+           request is refused, until every item it names carries a verdict written after it was typed (the
            item's fingerprint differs from the one taken then, or the item is gone), the session closes, or
            the owner dismisses it. Turn marks are never used: a request queued behind other work would look
            answered early.
 
-A busy session gets the request at once: Claude Code shows queued messages to the model at its next tool
-result or after the turn, together. A topic without an open session has it opened (no dwell: the owner
+A held request is made again from the card right before it is typed, so it names the items as they are then;
+one that has nothing left to do (the owner decided its note, its number names another item) fails. A busy
+session gets the request at once: Claude Code shows queued messages to the model at its next tool result or
+after the turn, together. A topic without an open session has it opened (no dwell: the owner
 asked) and gets the request once the input box is on screen. A failure removes the request and says why in
 the page's message bar (the launcher's notice). Any error of a topic's step is logged and shown there too;
 the thread goes on.
@@ -176,7 +178,7 @@ class Delivery:
                                     % (label_t, KINDS[COVERED_BY[kind]][0]))
             r = {'id': secrets.token_hex(6), 'tid': tid, 'kind': kind, 'num': num, 'label': label, 'text': text,
                  'targets': targets, 'state': 'held', 'reason': 'queued', 'at': time.time(), 'sent_at': None,
-                 'opened': None}
+                 'opened': None, 'key': next(iter(targets)) if kind in ONE_ITEM else None}
             reqs.append(r)
             self.cond.notify_all()
             view = _view(r)
@@ -282,6 +284,15 @@ class Delivery:
                 if r['state'] != 'held' or r not in self.items.get(tid, []):
                     continue            # withdrawn meanwhile
                 r.update(state='sending', reason='', sent_at=time.time())
+            # made again from the card as it is now: while the request was held the owner may have decided an item
+            try:
+                _, text, targets = compose(self.inst, tid, self.card(tid), r['kind'], r['num'], r['key'],
+                                           self.launcher.label(tid))
+            except KonvolutError as e:
+                self.fail(tid, [r], str(e))
+                continue
+            with self.cond:
+                r.update(text=text, targets=targets)
             res, why = self.terminal.send_request(tid, r['text'])
             with self.cond:
                 if res == 'sent':

@@ -512,19 +512,22 @@ verdict, or a change of your own), or until the session closes; a build the sess
 leaves its debt as it was, so its line stays until you forget it. The small x on the line withdraws a
 request that is held, or forgets one that was sent (the session keeps it). The same request cannot be
 made twice while its line is there: its button says so in its tooltip and does nothing, as does a
-button with nothing to do. A request that cannot be sent is removed, and the message bar says why, for
-example: the session did not open within 30 seconds, the terminal stopped answering for 30 seconds, or
-a dialog opened or you typed in the session while the request was being typed. In those last two cases
-nothing is pressed, and the request's text may be left in the session's input or in a question's
-answer field. Requests are kept in the map server's memory only: when the server restarts, the held
-ones are lost (click again; the sent ones are already in the session).
+button with nothing to do. A request that waits is made again from the card right before it is typed,
+so it names the items as they are then. A request that cannot be sent is removed, and the message bar
+says why, for example: the card changed while it waited and left it nothing to do (you decided the
+only undecided note yourself), the session did not open within 30 seconds, the terminal stopped
+answering for 30 seconds, or a dialog opened or you typed in the session while the request was being
+typed. In those last two cases nothing is pressed, and the request's text may be left in the session's
+input or in a question's answer field. Requests are kept in the map server's memory only: when the
+server restarts, the held ones are lost (click again; the sent ones are already in the session).
 
 With the kitty terminal the request buttons are not shown: before the map types into a session it
 reads the session's input box from the screen, which it can do only with tmux so far. Everything else
 in this section works with kitty too.
 
 Sessions learn the commands from their start-up text. A session that was already running when
-Konvolut was updated is told about them once, with your next message.
+Konvolut was updated is told about them once: with your next message, or when it is resumed or its
+conversation is compacted, whichever comes first.
 
 ## Card file
 

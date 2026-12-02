@@ -199,17 +199,19 @@ def test_the_input_box_is_found_in_the_pane_text():
 
 class Scripted(TmuxTerminal):
     """A TmuxTerminal whose tmux answers from a script: the captures in order (the last one stays), and one
-    command that fails."""
+    command that fails, the nth time it is run."""
 
-    def __init__(self, *captures, fail=None):
+    def __init__(self, *captures, fail=None, nth=1):
         super().__init__('tmux', 'sock', 'conf', attach_wait=0)
         self.captures = list(captures)
-        self.fail = fail
+        self.fail, self.nth = fail, nth
         self.calls = []
+        self.runs = []
 
     def run(self, *args, timeout=5, input=None):
         self.calls.append('Enter' if args[:1] == ('send-keys',) else args[0])
-        if args[0] == self.fail:
+        self.runs.append(args[0])
+        if args[0] == self.fail and self.runs.count(args[0]) == self.nth:
             return False, '', 'no server running on sock'
         if args[0] == 'capture-pane':
             return True, self.captures.pop(0) if len(self.captures) > 1 else self.captures[0], ''
@@ -249,6 +251,15 @@ def test_enter_is_pressed_only_on_a_box_that_holds_the_request(monkeypatch):
     t = Scripted(empty, empty, holds)
     assert t.send_request('garden', REQUEST) == ('failed', terminal.STAYED) and t.calls.count('Enter') == 2
     assert t.calls[-3:] == ['capture-pane', 'Enter', 'capture-pane']
+    # the first Enter was lost and the owner typed after it: the request is still there, with his text; no more Enter
+    for after in (screen(REQUEST + ' and my words'), screen('[Pasted text #1 +3 lines] and my words'),
+                  scrolled(REQUEST[40:70], REQUEST[70:] + ' and my words')):
+        shown = screen('[Pasted text #1 +3 lines]') if 'Pasted' in after else holds
+        t = Scripted(empty, empty, shown, after)
+        assert t.send_request('garden', REQUEST) == ('failed', terminal.STAYED_WITH_TYPED), after
+        assert t.calls.count('Enter') == 1 and t.calls[-2:] == ['Enter', 'capture-pane'], after
+    # the request went and the owner typed something new: sent
+    assert Scripted(empty, empty, holds, screen('my next words')).send_request('garden', REQUEST) == ('sent', '')
     # held: no box, the owner's draft (also one that appears on the second look); nothing typed, and the owner's
     # scrolling (copy mode) is left alone
     for captures, why in (((screen(),), 'no_box'), ((screen('my draft'),), 'draft'), ((empty, screen()), 'no_box'),
@@ -266,6 +277,15 @@ def test_a_failed_tmux_command_fails_the_request(monkeypatch):
                                                      'sock'), cmd
         assert t.calls.count('Enter') == (1 if cmd == 'send-keys' else 0), cmd
         assert ('delete-buffer' in t.calls) == (cmd == 'paste-buffer'), cmd      # a buffer not pasted is not left
+    # a failure after the paste or after an Enter fails it too: the capture after the paste, after the first Enter,
+    # the second Enter and the capture after it
+    holds = screen(REQUEST)
+    for cmd, nth, enters in (('capture-pane', 3, 0), ('capture-pane', 4, 1), ('send-keys', 2, 2),
+                             ('capture-pane', 5, 2)):
+        t = Scripted(empty, empty, holds, holds, empty, fail=cmd, nth=nth)
+        assert t.send_request('garden', REQUEST) == ('failed', 'tmux did not take the request: no server running on '
+                                                     'sock'), (cmd, nth)
+        assert t.calls.count('Enter') == enters and t.runs.count(cmd) == nth, (cmd, nth)
     t = TmuxTerminal('/nonexistent/tmux', 'sock', 'conf')               # tmux cannot be run at all
     res, why = t.send_request('garden', REQUEST)
     assert res == 'failed' and why.startswith('tmux did not take the request: ')

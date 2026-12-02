@@ -9,7 +9,8 @@
 
 What a session has already been told is kept in run/delivered/<topic id>.json: {v, links, c, d, n}, see
 delivered_now. A record without "v" was written before conclusions and notes had numbers and fates: the
-session is told the commands that use them once, with its next message (update_lines). Archived
+session is told the commands that use them once (update_lines), with its next message or in its next
+SessionStart text (a compaction of a running session runs it too), whichever comes first. Archived
 conclusions are never sent; decided notes are not listed. The own card is read with cards.ready_card, so
 a number a session is shown is the one in the file.
 
@@ -46,7 +47,8 @@ LIMIT = 9000
 CAPS = {'own': (10, 420), 'debts': (15, 300), 'notes': (10, 300), 'link': (5, 260), 'link_debts': (6, 200)}
 SEP = ' ' + DOT + ' '
 # The version of the delivery records: a record without "v" was written before the cards had numbers, fates and
-# the commands that use them, so its session is told about them once (update_lines) with its next message.
+# the commands that use them, so its session is told about them once (update_lines) with its next message or
+# SessionStart text.
 DELIVERED_V = 2
 
 
@@ -170,6 +172,8 @@ def session_start_text(inst, tid):
     links = out_links(st, tid, by_id)
     lcards = {l['to']: load_card(inst, l['to']) for l in links}
     own_hist = history_file(inst, tid)
+    prev = load_delivered(inst, tid)
+    update = prev is not None and 'v' not in prev       # a running session that has not been told yet
     sections = []
 
     def build(cap):
@@ -185,6 +189,8 @@ def session_start_text(inst, tid):
                      'the messages an import put at its start; search in it or read it in parts).'
                      % (own_hist, _size_kb(own_hist)))
         L.append(_read_own(inst, tid))
+        if update:
+            L += [''] + update_lines(inst, tid)
         L += ['', '## Conclusions of this topic (the number in brackets is for %s archive N --why "..."; a new '
               'conclusion that replaces some names them: %s conclude "text" --replaces N,M)' % (T, T)]
         L += _list(concl, _own_concl, path, cap['own']) if concl else ['- (none yet)']
@@ -261,6 +267,15 @@ def save_delivered(inst, tid, data):
     atomic_write(delivered_path(inst, tid), json.dumps(data, ensure_ascii=False))
 
 
+def load_delivered(inst, tid):
+    """The topic's delivery record, or None when there is none (or it cannot be read)."""
+    try:
+        with open(delivered_path(inst, tid), encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 # ---------- before each prompt ----------
 
 def update_lines(inst, tid):
@@ -283,11 +298,7 @@ def prompt_delta_text(inst, tid):
     by_id = topics_by_id(st)
     if tid not in by_id:
         return '', None
-    try:
-        with open(delivered_path(inst, tid), encoding='utf-8') as f:
-            prev = json.load(f)
-    except (OSError, ValueError):
-        prev = None
+    prev = load_delivered(inst, tid)
     card = ready_card(inst, tid)        # the numbers it shows are in the file
     lcards = {}
     now = delivered_now(inst, st, tid, by_id, card, lcards)
