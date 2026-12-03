@@ -238,6 +238,20 @@ Topics are not isolated: a link from topic A to topic B says how much A sees of 
 | sees only conclusions | B's conclusions |
 | occasionally looks into the data | one line: what B is about and where its card is |
 
+**In short, who is told when a card changes.** A change reaches the sessions below with your next message
+to each of them (or when a session is resumed or compacted), not at the moment it happens. Only the page
+itself updates live.
+
+| what changed | which sessions are told |
+|---|---|
+| a conclusion of topic B (added, archived, replaced) | the sessions of the topics that see everything or only conclusions in B |
+| a debt of topic B (added, closed, dropped, deferred, reworded) | only the sessions of the topics that see everything in B |
+| a note in B's inbox | only B's own session: no other topic sees B's inbox |
+| anything you change on B's card on the page | B's own session, and the sessions above for a conclusion or a debt |
+
+A session that only occasionally looks into B's data is told none of this: it knows where B's card file
+is and reads it when it needs to.
+
 When a session gets it:
 
 - When it starts (and after a resume or a compaction), a session gets the fresh card of its topic and
