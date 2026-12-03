@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img alt="" src="docs/images/logo-light.svg" width="80">
+  </picture>
+</p>
+
 <h1 align="center">Konvolut</h1>
 
 <p align="center">
