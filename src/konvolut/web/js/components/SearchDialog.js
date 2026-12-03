@@ -154,7 +154,7 @@ function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
 
 function statusLine(st) {
   if (st.error) return st.error;
-  if (st.short) return 'Type at least two characters';
+  if (st.short) return 'Type a word of two or more characters';
   const r = st.res;
   if (!r) return '';
   if (!r.total) return 'No messages found';
