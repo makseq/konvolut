@@ -14,7 +14,8 @@ User guide:
   uninstalling, where a map lives, what Konvolut relies on and adds to Claude Code, and what to do when
   something goes wrong.
 - [guide/using-the-map.md](guide/using-the-map.md): the window, your first session, topics and families,
-  the card, links between topics, moving around the map, the marks on the dots, and when sessions start.
+  the card, links between topics, moving around the map, searching the conversations (Ctrl+F), the marks on
+  the dots, and when sessions start.
 - [guide/terminal.md](guide/terminal.md): choosing the terminal, the terminal in the map window with its
   tabs, keys and settings, selecting and copying, Shift+Enter, and access protection.
 - [guide/commands.md](guide/commands.md): the map commands, the card commands of topic sessions,

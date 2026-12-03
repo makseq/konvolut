@@ -7,9 +7,11 @@
 //   icons.js      the line icons of the buttons                  theme.js   the colour scheme before the
 //                                                                           first paint (a classic script)
 //   settings.js   the settings panel's state, saves and the terminals' look; look.js its pure parts (node tests)
+//   search.js     the words of a search and their marks in a text (node tests)
 //   components/   App, Header (with the message bar), MapCanvas (+ Legend), MapSplit (the bar between the
 //                 map and the card), Card (with its tabs; the Conversation tab is HistoryPanel),
-//                 NewTopicDialog, Toast, TerminalPane (the terminal in the map window), SettingsPanel
+//                 NewTopicDialog, SearchDialog (Ctrl+F), Toast, TerminalPane (the terminal in the map window),
+//                 SettingsPanel
 import { html, render } from './lib.js';
 import { App } from './components/App.js';
 import { poll } from './api.js';

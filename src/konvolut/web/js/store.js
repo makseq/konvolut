@@ -42,6 +42,8 @@ export const store = {
   newOpen: false,    // the new-topic dialog is open
   newN: 0,           // how many times it was opened (each opening clears its error and focuses the name)
   newLabel: '',      // the current topic when it was opened
+  searchOpen: false, // the search dialog is open (SearchDialog.js)
+  searchN: 0,        // how many times it was opened (each opening selects the field's text and searches again)
   hints: false,      // Shift is held: the arrow-key caps show at the neighbours
   spaceDown: false,  // Space is held over the map: the mouse moves the map
   panning: false,    // the map is being moved with the mouse (grabbing cursor)

@@ -14,7 +14,8 @@
 //    have been sent after a later change, the card is read once more; the card is also reloaded when the
 //    current topic changes, the map is rebuilt, the topic's card file changed, after every move or focus
 //    answer and after link changes
-//  - a request of the terminal (Ctrl+Alt+N, Ctrl+Alt+Space) is handled once per number
+//  - a request of the terminal (Ctrl+Alt+N, Ctrl+Alt+Space) is handled once per number, and not at all while the
+//    search is open (the keyboard stays in it)
 //  - a request to a topic's session (a card's check, build, check all, process, or withdrawing one) is sent at
 //    once, as a card change is; its state comes with the polls (the state's "requests"), and one poll is made at
 //    once after it was taken, so its line on the card does not wait for the next one
@@ -174,6 +175,7 @@ function handleUi(ui) {
   if (uiSeen === null) { uiSeen = ui.n; return; }      // a request made before this page loaded is not replayed
   if (ui.n !== uiSeen) {
     uiSeen = ui.n;
+    if (store.searchOpen) return;                       // the search is modal: the keyboard stays in it
     if (ui.action === 'new_topic' && ui.age < 15) openNew();
     else if (ui.action === 'focus_map' && ui.age < 15 && !store.newOpen) focusMap();   // not under the open dialog
   }

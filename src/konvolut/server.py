@@ -20,6 +20,11 @@ GET  /api/card?id=        the card of one topic, with "new" marks; each item has
                           its fate (undecided, noted, obsolete, debt) and, for an older page, its status (new
                           while undecided, else read)
 GET  /api/history?id=     imported past messages and the topic's own session
+GET  /api/search?q=&id=   keyword search (search.py) in what the Conversation tab of topic `id` shows, or with all=1
+                          in the messages of every topic (each once); with answers=1 in the agent's answers too:
+                          {q, words, short (no word of two characters: nothing searched), total, topics (with a hit),
+                          hits (the newest 100), session_labels}
+GET  /api/message?id=&msg= one message of the topic's Conversation tab, to read a hit in full
 POST /api/focus           {id, source}            make a topic current (start its session if needed)
 POST /api/move            {dir, source}           move to the arrow-key neighbour
 POST /api/topic/create    {name, thought, mode, from}
@@ -56,7 +61,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import cards, claude, context, sessions, settings
+from . import cards, claude, context, search, sessions, settings
 from .delivery import Delivery
 from .errors import KonvolutError
 from .history import TopicHistory
@@ -313,6 +318,43 @@ class App:
         return {'ok': True, 'id': tid, 'messages': past.get(tid, []),
                 'new_work': self.history.own(self.map.topics()[tid]), 'seeded': bool(past), 'session_labels': labels}
 
+    # ---------- search (search.py): nothing is written ----------
+
+    def search_sources(self, past, tid):
+        """[(topic id, message)] a search looks through: what the Conversation tab of topic `tid` shows, or (tid None)
+        the messages of every topic, each once. An imported message is taken under the topic that owns it (one that no
+        topic owns, under the first that lists it); a topic's own session follows its imported messages, without the
+        turns an import of that session put into the archive already (the same minute and text)."""
+        topics = self.map.topics()
+        if tid is not None:
+            return [(tid, m) for m in past.get(tid, []) + self.history.own(topics[tid]) if isinstance(m, dict)]
+        listed = [(t, m) for t in topics for m in past.get(t, []) if isinstance(m, dict)]
+        owned = {m.get('msg') for _, m in listed if m.get('own')}
+        taken, seen = {t: [] for t in topics}, set()
+        for t, m in listed:
+            if m.get('msg') not in seen and (m.get('own') or m.get('msg') not in owned):
+                seen.add(m.get('msg'))
+                taken[t].append(m)
+        imported = {(str(m.get('ts') or '')[:16], str(m.get('user') or '').strip())
+                    for ms in taken.values() for m in ms}
+        out = []
+        for t, topic in topics.items():
+            out += [(t, m) for m in taken[t]]
+            out += [(t, m) for m in self.history.own(topic) if (m['ts'][:16], m['user'].strip()) not in imported]
+        return out
+
+    def search_view(self, query, tid, answers):
+        past, labels = self.history.archive()
+        ws = search.words(query)
+        short = not search.searchable(ws)
+        hits, total, topics = ([], 0, 0) if short else search.find(self.search_sources(past, tid), ws, answers)
+        return {'ok': True, 'q': query, 'words': ws, 'short': short, 'total': total, 'topics': topics, 'hits': hits,
+                'session_labels': labels}
+
+    def message(self, tid, msg):
+        """One message of the topic's Conversation tab, imported or of its own session; None when it has no such."""
+        return next((m for _, m in self.search_sources(self.history.past, tid) if m.get('msg') == msg), None)
+
     # ---------- changes made on the canvas ----------
 
     def need_topic(self, data, key='id'):
@@ -545,10 +587,20 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == '/api/state':
                 self.send_json(app.snapshot())
-            elif path in ('/api/card', '/api/history'):
+            elif path in ('/api/card', '/api/history', '/api/search', '/api/message'):
                 tid = (q.get('id') or [''])[0]
-                if tid not in app.map.topics():
+                every = path == '/api/search' and (q.get('all') or [''])[0] == '1'
+                if not every and tid not in app.map.topics():
                     return self.send_json({'ok': False, 'message': 'No such topic: %s' % tid}, 404)
+                if path == '/api/search':
+                    return self.send_json(app.search_view((q.get('q') or [''])[0], None if every else tid,
+                                                          (q.get('answers') or [''])[0] == '1'))
+                if path == '/api/message':
+                    msg = (q.get('msg') or [''])[0]
+                    m = app.message(tid, msg)
+                    if m is None:
+                        return self.send_json({'ok': False, 'message': 'No such message: %s' % msg}, 404)
+                    return self.send_json({'ok': True, 'id': tid, 'message': m})
                 self.send_json(app.card_view(tid) if path == '/api/card' else app.history_view(tid))
             elif not path.startswith('/api/') and (f := static_file(app.inst.web_dir, path)):
                 self.send_body(f[0], f[1])

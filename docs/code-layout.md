@@ -20,6 +20,7 @@ src/konvolut/
   state.py, layout.py   the map: topics, links, arrow-key neighbours, free spots for new topics
   sessions.py           Claude Code's session files (the undocumented part)
   history.py            what the Conversation tab of the card shows
+  search.py             the keyword search over the messages of the Conversation tabs (Ctrl+F; plain functions)
   context.py            texts for sessions: start-up, session start, per-prompt changes (also what stopped
                         holding and the owner's changes to the own card), the read --card view; the
                         delivery records of what each session was told
@@ -35,7 +36,8 @@ src/konvolut/
                         the access check of `konvolut term-attach`; typing a request into a session
                         (tmux only)
   ttyd_page.js          the script konvolut start adds to ttyd's page (Shift+Enter, "Text copied", typing
-                        returns to the end, the hidden scrollbar, tab keys, the look; tested with node)
+                        returns to the end, the hidden scrollbar, tab keys and Ctrl+F, the look; tested
+                        with node)
   launcher.py           switching topics, start queue
   server.py             HTTP API and static files
   desktop.py, cli.py    start / stop / status, the command line
@@ -55,6 +57,7 @@ src/konvolut/
     js/edges.js         the routes of the current topic's links on the map (plain geometry, tested with node)
     js/rich.js          the file paths and `code` in the texts of card items (tested with node)
     js/order.js         the order of card items on the page, newest first (tested with node)
+    js/search.js        the words of a search and their marks in a text (tested with node)
     js/fates.js         the card's words for who changed an item, when and why, and for a request's
                         state (tested with node)
     js/dates.js, constants.js, icons.js, marks.js   small shared parts (icons: the line icons of the
@@ -64,9 +67,9 @@ src/konvolut/
     js/components/      App, Header (with the message bar), MapCanvas (+ Legend), MapSplit (the bar
                         between the map and the card), Card (its tabs; the Conversation tab is
                         HistoryPanel, the link form's topic and mode choosers are Choosers),
-                        NewTopicDialog, Toast, TerminalPane: the terminal in the map window
-                        (a frame per topic, the tabs of the open sessions above it, the divider,
-                        hiding Konvolut), and SettingsPanel (the gear's panel)
+                        NewTopicDialog, SearchDialog (Ctrl+F), Toast, TerminalPane: the terminal
+                        in the map window (a frame per topic, the tabs of the open sessions above
+                        it, the divider, hiding Konvolut), and SettingsPanel (the gear's panel)
 .claude/skills/konvolut-migrate/SKILL.md   the skill that migrates an old session into a map
 docs/                   the user guide, design records and research notes (see docs/README.md)
 tests/                  python3 -m pytest (see Tests below)
@@ -87,8 +90,8 @@ python3 -m pytest
   most of it in the tests of the terminal in the map window, which drive a real tmux.
 - The tests that need tmux skip themselves without it.
 - Without node, these tests skip themselves too: the tests of the link routing, of the card texts' paths,
-  of the card items' order, of the card's who-and-why words, of the settings panel's logic and of the terminal page's script (their
-  scripts are in `tests/js/`).
+  of the card items' order, of the card's who-and-why words, of the search's words and marks, of the
+  settings panel's logic and of the terminal page's script (their scripts are in `tests/js/`).
 - No test reads or writes your real maps or Claude Code's projects folder, or runs the real `claude`
   program: the tests use temporary folders.
 - `tests/test_repo_hygiene.py` checks the repository itself (see the rules in [docs/README.md](README.md)).

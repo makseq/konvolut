@@ -64,6 +64,8 @@ topic's colour and short name.
   form closes, the keyboard goes back to the terminal.
 - **Ctrl+Alt+Space** moves the keyboard from the terminal to the map (showing Konvolut if it was hidden; to
   the card while the card takes the map's place) and from the map to the terminal.
+- **Ctrl+F** in the terminal opens the search over the conversations, also while Konvolut is hidden; when it
+  closes, the keyboard goes back to the terminal.
 - When the current topic has no session yet, the terminal side says so; click its dot to start it.
 
 ## Settings
@@ -110,9 +112,14 @@ The gear is not shown with the kitty terminal, nor while the map server is older
   fraction of a second and loses nothing (tmux keeps the screen): the browser does not let the map page
   put the keyboard back into a terminal that lost it.
 - **The terminal's own keys go through tmux.** Keys typed in the terminal do not reach the map page,
-  except the tab keys, which the page script passes on (see
+  except the tab keys and Ctrl+F, which the page script passes on (see
   [Shift+Enter and the page script](#shiftenter-and-the-page-script)). So the terminal's other keys are
   tmux key bindings that call `konvolut move`, `konvolut new-form` and `konvolut focus-map`.
+- **Ctrl+F belongs to Konvolut.** In the terminal of the map window, Ctrl+F opens the map's search (see
+  [Search](using-the-map.md#search)); when the search closes, the keyboard goes back to the terminal. Claude
+  Code does not get the key, so its own uses of Ctrl+F are lost there: moving the cursor one character right
+  in its input box (the right arrow key does the same), paging down in its transcript view (Ctrl+O), and
+  finding in its agents view. With the kitty terminal, Ctrl+F stays Claude Code's.
 - **No tmux prefix key.** tmux's own prefix key (Ctrl+B) is turned off, so it reaches the program in the
   terminal.
 - **A new session waits for its terminal.** A new session waits up to five seconds for its terminal to
@@ -150,7 +157,7 @@ Several things come from a small script that `konvolut start` adds to ttyd's own
 - the "Text copied" note;
 - Shift+Enter;
 - the return to the end of the output before typing;
-- the tab keys typed in the terminal;
+- the tab keys and Ctrl+F typed in the terminal;
 - the hidden scrollbar of the terminal;
 - a change of its look while it runs.
 

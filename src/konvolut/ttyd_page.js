@@ -9,13 +9,16 @@
 //    first (tmux's User0, bound in desktop.py), which leaves tmux's copy mode (the view scrolled up with the
 //    wheel, a selection that stays) and reaches no program otherwise. Before every one, with nothing
 //    remembered: the page cannot see whether the pane is in copy mode, nor whether what it sent arrived. A
-//    modifier key alone does not count, nor a Ctrl+Alt key or a tab key (the map's: switching topics leaves
-//    the view where it is).
+//    modifier key alone does not count, nor a Ctrl+Alt key or a key of the map page (a tab key: switching topics
+//    leaves the view where it is; Ctrl+F).
 //  - the map's tab keys: Ctrl+Tab and Ctrl+Shift+Tab (the next and the previous tab above the terminal) and
 //    Ctrl+Alt+1..9 (the tab at that place) go to the map page as a message, {konvolut: 'tab', step: 1 or -1}
 //    or {konvolut: 'tab', index: n}, and the terminal gets nothing of them (xterm.js would send a Tab for
 //    Ctrl+Tab and a back-tab for Ctrl+Shift+Tab). keys.js on the map page knows the same keys. Only in a
 //    frame: a terminal page opened by itself has no map page to tell.
+//  - Ctrl+F (without Alt, Shift or Meta) opens the map page's search: it goes there as {konvolut: 'search'}, the
+//    same way as the tab keys, and the terminal gets nothing of it (Claude Code loses its own Ctrl+F: the cursor
+//    one character right in its input, page down in its transcript view, find in its agents view).
 //  - the terminal's look, chosen in the map page's settings panel: the page sends it as {konvolut:
 //    'terminal-options', options: {theme, fontFamily, fontSize, lineHeight}}, taken only from the map page (the
 //    parent window) and only with known keys and good values (lookOptions); the terminal is fitted again after a
@@ -48,13 +51,14 @@
   var COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
   var FAMILY = /^[A-Za-z0-9 ,"'._-]{1,200}$/;
 
-  // the message of a tab key for the map page, or null for every other key
-  function tabMove(e) {
+  // the message of a key of the map page (a tab key, or Ctrl+F: the search), or null for every other key
+  function mapKey(e) {
     if (!framed || e.metaKey || e.isComposing) return null;
     if (e.key === 'Tab' && e.ctrlKey && !e.altKey) return { konvolut: 'tab', step: e.shiftKey ? -1 : 1 };
     if (e.ctrlKey && e.altKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
       return { konvolut: 'tab', index: Number(e.code.slice(5)) };
     }
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === 'KeyF') return { konvolut: 'search' };
     return null;
   }
 
@@ -158,18 +162,18 @@
 
     // capture listeners: they run before xterm.js's own, so the key of konvolut's own goes out first
     document.addEventListener('keydown', function (e) {
-      if (MODIFIERS.indexOf(e.key) < 0 && !(e.ctrlKey && e.altKey) && !tabMove(e)) send(LEAVE_COPY_MODE, false);
+      if (MODIFIERS.indexOf(e.key) < 0 && !(e.ctrlKey && e.altKey) && !mapKey(e)) send(LEAVE_COPY_MODE, false);
     }, true);
     document.addEventListener('paste', function () { send(LEAVE_COPY_MODE, false); }, true);
     // text that comes with no key: dictation, an input method, the emoji picker
     document.addEventListener('beforeinput', function () { send(LEAVE_COPY_MODE, false); }, true);
 
     term.attachCustomKeyEventHandler(function (e) {
-      var tab = tabMove(e);
-      if (tab) {
+      var key = mapKey(e);
+      if (key) {
         if (e.type === 'keydown') {
           e.preventDefault();               // and the browser does nothing with it either
-          window.parent.postMessage(tab, '*');
+          window.parent.postMessage(key, '*');
         }
         return false;                       // xterm.js sends nothing for its keydown, keypress, keyup
       }

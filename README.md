@@ -138,6 +138,10 @@ has changed.
 an agent works, a red "?" when it asks you something, a small red dot when it has answered and you have
 not looked yet, and a number for background tasks still running. [More](docs/guide/using-the-map.md#marks-on-the-dots)
 
+**Search your conversations.** Ctrl+F, on the map or in the terminal, finds the words you remember in your
+messages of every topic or of the current one, and in the agent's answers if you like; open a result to
+read the whole exchange, or go to its topic. [More](docs/guide/using-the-map.md#search)
+
 **Earlier conversations on demand.** `konvolut read` pages through a topic's own Claude Code conversation,
 including what a compaction summarised away, and the helpers (subagents) it started. Sessions use it to
 look things up in their own topic and the topics they see everything in. [More](docs/guide/commands.md#reading-a-topics-conversation)
@@ -155,6 +159,7 @@ terminal's settings: six colour themes, a background, the font, its size and lin
 | Keyboard to the other side | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> |
 | Next or previous session tab | <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | the same |
 | Session tab 1 to 9 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd> ... <kbd>9</kbd> | the same |
+| Search the conversations | <kbd>Ctrl</kbd>+<kbd>F</kbd> | the same |
 | Hide Konvolut, terminal only | <kbd>M</kbd> | |
 | Automatic view of the map | <kbd>0</kbd> | |
 | New line in Claude Code's input | | <kbd>Shift</kbd>+<kbd>Enter</kbd> |

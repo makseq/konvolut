@@ -3,7 +3,7 @@
 # Using the map
 
 This page explains the Konvolut window and everyday work in it: topics, cards, links, moving around the
-map, the marks on the dots and when sessions start.
+map, searching the conversations, the marks on the dots and when sessions start.
 
 ## The window
 
@@ -129,7 +129,8 @@ The card has four tabs; the browser remembers the one you chose:
 - **Debts**: the inbox on the left, the debts on the right. The tab shows the number of open debts and of
   undecided notes (notes whose fate is not decided yet).
 - **Conclusions**, with the number of those that hold (archived ones are not counted).
-- **Conversation**: the topic's messages, imported earlier messages first, then its own session's. It
+- **Conversation**: the topic's messages, imported earlier messages first, then its own session's (Ctrl+F
+  searches them, see [Search](#search)). It
   reads as a conversation, oldest first.
 - **Settings**: the topic's links in both directions, its colour and its description.
 
@@ -307,6 +308,8 @@ Keys:
 - **Holding Shift** on the map shows, next to each neighbouring topic, the arrow key that leads to it; the
   arrow keys still move while Shift is held.
 - **0** brings back the automatic view.
+- **Ctrl+F** opens the search over the conversations, on the map and in the terminal alike (see
+  [Search](#search)).
 - With the terminal in the map window: **Ctrl+Alt+Space** moves the keyboard between the terminal and the
   map (both ways); **M** hides Konvolut (the button on the bar, or Ctrl+Alt+Space in the terminal, brings
   it back); **Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+Alt+1 to 9** switch between the tabs of the open sessions
@@ -323,6 +326,39 @@ Mouse:
 - A double click on an empty spot, the 0 key or "Reset view" brings back the automatic view.
 - Dragging a dot moves it: its centre snaps to an invisible grid of 20 canvas units, on which new topics
   are placed too.
+
+## Search
+
+**Ctrl+F** opens a search over the conversations of the map, wherever the keyboard is: on the map, in a
+field of the card, or in the terminal of the map window (there Ctrl+F belongs to Konvolut, see
+[How the terminal behaves](terminal.md#how-the-terminal-behaves)).
+
+- **What it searches**: your messages as the Conversation tabs show them, imported earlier messages and
+  the topics' own sessions alike. With **"Also in the agent's answers"** checked it searches the agent's
+  answers too, again as the Conversation tab shows them (how each turn's answer ended). An automatic summary
+  (the text Claude Code writes when a conversation grows too long) is never found as one of your messages.
+- **Where**: **"All topics"** searches every topic of the map and finds each message once, under the topic it
+  belongs to, even when other topics list it too. **"This topic"** searches what the current topic's
+  Conversation tab shows, the messages it lists from neighbouring topics included. The browser remembers
+  both choices; the first time, it is all topics, without the answers.
+- **How it matches**: every word you type must occur in the same message (the same message of yours, or the
+  same answer), in any order and any letter case, also inside a longer word ("bed" finds "beds"). At least
+  one word must have two or more characters. It searches as you type.
+- **The results**: the newest first, at most 100; the line above them says how many messages in how many
+  topics were found. Each row shows the topic, the message's number as the Conversation tab names it, its
+  date, whether the words were found in your message ("You") or in the answer ("Agent"), and the text round
+  the first word found, with the words marked.
+- **Reading one**: a click on a row, or Enter on it, opens the whole message and the agent's answer under
+  it; another click folds it. **"Go to topic"** under an open message makes its topic current, as clicking
+  its dot does.
+- **Keys**: Down from the field goes to the first result, Down and Up move between the results, and Up on
+  the first one goes back to the field. **Esc** closes the search and gives the keyboard back to where it
+  was, to the terminal when it was opened there. Ctrl+F while it is open selects the text of its field.
+  While it is open, the map's other keys do nothing.
+- **Closed and opened again**, it still has your words and the results, and searches again.
+
+The search does not look into the card items, the agent's texts between its tool calls, the conversations
+of its helpers (subagents), or Claude Code sessions of the project folder that are not on the map.
 
 ## Marks on the dots
 

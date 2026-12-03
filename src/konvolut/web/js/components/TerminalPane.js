@@ -8,9 +8,9 @@
 // current topic's underlined. A press on a tab makes its topic current and gives the keyboard to its terminal,
 // as a click on its dot does (pickTopic). Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+Alt+<n> switch tabs wherever the
 // keyboard is: keys.js catches them on the page, the script added to the terminal page (ttyd_page.js) inside a
-// frame, which tells the page by a message. Neither the bar nor its tabs ever take the keyboard: a press
-// anywhere on the bar leaves it where it was, except that a press on a tab then moves it into that tab's
-// terminal (see switchTab and pickTopic).
+// frame, which tells the page by a message; Ctrl+F (the search) comes the same way. Neither the bar nor its tabs
+// ever take the keyboard: a press anywhere on the bar leaves it where it was, except that a press on a tab then
+// moves it into that tab's terminal (see switchTab and pickTopic).
 //
 // The terminals' look (settings.js): every frame is sent it when it changes, and a frame again whenever its
 // terminal says it has connected ({konvolut: 'terminal-ready'}, after ttyd has set its own start options), so a
@@ -38,6 +38,7 @@ import { store, setState } from '../store.js';
 import { focusTopic } from '../api.js';
 import { currentLook, closeSettings } from '../settings.js';
 import { colorClass } from './MapCanvas.js';
+import { openSearch } from './SearchDialog.js';
 
 // the key of the hidden side keeps its old name, so a choice saved before the button was renamed still holds
 const SPLIT_KEY = 'konvolut.split', HIDDEN_KEY = 'konvolut.mapHidden';
@@ -270,15 +271,16 @@ function focusFirst(els) {
   }
 }
 
-// A frame has the keyboard: may it keep it? Not while the new-topic dialog is open (the dialog is modal: a
-// frame made or loaded again just before it opened connects under it and would take what is typed into it).
+// A frame has the keyboard: may it keep it? Not while the new-topic dialog or the search is open (they are modal: a
+// frame made or loaded again just before one opened connects under it and would take what is typed into it).
 // Not when it took the keyboard by itself, on connecting, while an element of the page had it: it goes back
 // there. A frame that is not connecting was pressed into by the owner and keeps it.
 function giveBack() {
   const a = document.activeElement, pane = paneRef.current;
   if (!a || a.tagName !== 'IFRAME' || !pane || !pane.contains(a)) return;
-  if (store.newOpen) {
-    focusFirst([outside && outside.closest('#nd') ? outside : null, document.getElementById('nd-name')]);
+  if (store.newOpen || store.searchOpen) {
+    const box = store.newOpen ? '#nd' : '#sd', field = store.newOpen ? 'nd-name' : 'sd-q';
+    focusFirst([outside && outside.closest(box) ? outside : null, document.getElementById(field)]);
     return;
   }
   if (!connecting(a)) { outside = null; return; }
@@ -353,8 +355,8 @@ function frameOf(win) {
 }
 
 // A message of a terminal frame (ttyd_page.js), taken only from one of the frames, in the shapes they send. Its
-// terminal has connected: it is sent the look. A tab chord: taken only from the frame that shows, and not while
-// the new-topic form is open (the form is modal).
+// terminal has connected: it is sent the look. A tab chord or Ctrl+F (the search): taken only from the frame that
+// shows, and not while the new-topic form is open (the form is modal).
 function onMessage(e) {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
@@ -364,7 +366,9 @@ function onMessage(e) {
     return;
   }
   const f = wait ? null : frames.get(store.cur);
-  if (!f || e.source !== f.contentWindow || store.newOpen || d.konvolut !== 'tab') return;
+  if (!f || e.source !== f.contentWindow || store.newOpen) return;
+  if (d.konvolut === 'search') { openSearch(); return; }
+  if (d.konvolut !== 'tab') return;
   if (d.step === 1 || d.step === -1) switchTab({ step: d.step });
   else if (Number.isInteger(d.index) && d.index >= 1 && d.index <= 9) switchTab({ index: d.index });
 }

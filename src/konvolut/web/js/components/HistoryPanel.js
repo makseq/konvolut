@@ -20,7 +20,8 @@ export function onConversationKey(e) {
   }
 }
 
-function msgNumber(r, labels) {     // [label, tooltip] of a message's number; labels: names of earlier sessions
+// [label, tooltip] of a message's number; labels: names of earlier sessions (the search's rows name them so too)
+export function msgNumber(r, labels) {
   const sl = labels[r.session];
   if (sl && sl.short) return [String(sl.short).replace('{n}', r.num), String(sl.title || '').replace('{n}', r.num)];
   if (r.session === 'new') return ['new #' + r.num, 'message ' + r.num + ' of this topic\'s own session'];

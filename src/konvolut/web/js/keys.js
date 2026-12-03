@@ -1,8 +1,13 @@
 // Keyboard. Letter and digit shortcuts match the physical key (event.code), so they work in any layout.
 // installKeys() is called once by App and returns the function that removes the handlers.
 // Keys typed inside a terminal frame never reach the page: those go through tmux and the server, except the
-// tab keys (Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Alt+<digit>), which the terminal page sends to the page as a message
-// (ttyd_page.js, TerminalPane.js). Here only the new-topic form's keys come before them, wherever the keyboard is.
+// tab keys (Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Alt+<digit>) and Ctrl+F, which the terminal page sends to the page as
+// a message (ttyd_page.js, TerminalPane.js). Here only the new-topic form's keys come before them, wherever the
+// keyboard is.
+// Ctrl+F opens the search (SearchDialog.js) wherever the keyboard is on the page, in a field and while the
+// settings panel shows too; it is taken in the capture phase, before any control of the page can keep it. Not
+// while the new-topic form is open, nor before the page has the server's state: the browser keeps it then. While
+// the search is open the page's other keys do nothing; Esc closes it.
 // A control of the card that handles a key itself keeps it from the handler here: the tab strip cancels
 // the arrows it uses (Left, Right, Home, End), the Conversation tab stops the arrows that scroll it, and the
 // choosers of the link form keep every key while their list is open (Choosers.js).
@@ -14,6 +19,7 @@ import { moveTo, moveFromTerminal } from './api.js';
 import { toast } from './components/Toast.js';
 import { setSpace, spaceForMap } from './components/MapCanvas.js';
 import { openNew, closeNew, submitNew } from './components/NewTopicDialog.js';
+import { openSearch, closeSearch } from './components/SearchDialog.js';
 import { embedded, keyboardInTerminal, focusTerminal, focusMap, toggleSide, switchTab } from './components/TerminalPane.js';
 import { closeSettings } from './settings.js';
 
@@ -49,7 +55,17 @@ function settingsKey(e) {
   else if (e.code === 'KeyM' && embedded()) { e.preventDefault(); toggleSide(); }
 }
 
+// Ctrl+F without Alt, Shift or Meta, by the physical key
+function onSearchKey(e) {
+  if (e.code !== 'KeyF' || !e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+  if (openSearch()) { e.preventDefault(); e.stopPropagation(); }
+}
+
 function onKeyDown(e) {
+  if (store.searchOpen) {                  // its own keys are the dialog's (SearchDialog.js)
+    if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
+    return;
+  }
   if (store.newOpen) {
     if (e.key === 'Escape') { e.preventDefault(); closeNew(); }
     else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitNew(); }
@@ -101,11 +117,13 @@ function onKeyUp(e) {
 function hideHints() { showHints(false); }
 
 export function installKeys() {
+  document.addEventListener('keydown', onSearchKey, true);
   document.addEventListener('keydown', onKeyDown);
   document.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', hideHints);
   document.addEventListener('visibilitychange', hideHints);
   return function () {
+    document.removeEventListener('keydown', onSearchKey, true);
     document.removeEventListener('keydown', onKeyDown);
     document.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', hideHints);
