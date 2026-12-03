@@ -3,9 +3,11 @@ SearchDialog). Plain functions over messages as history.py gives them, no I/O an
 a map is a few megabytes, and its session files are parsed only when they change (sessions.read_turns), so a
 scan per request is fast enough.
 
-A query is its words, lowercased; a message is found when every word occurs in the owner's question (never in
-an automatic summary, which the program wrote), or, when asked for, in the agent's answer: anywhere, in any
-order and letter case, also inside a longer word.
+A query is its words of two or more characters, lowercased (a single letter is in nearly every message, so it is
+left out: it is not required, not marked and does not place the snippet); a message is found when every word
+occurs in the owner's question (never in an automatic summary, which the program wrote), or, when asked for, in
+the agent's answer: anywhere, in any order and letter case, also inside a longer word. A query without such a word
+is not searched.
 """
 import re
 
@@ -16,13 +18,9 @@ DATED = re.compile(r'\d{4}-\d\d-\d\d')
 
 
 def words(q):
-    """The words of a query: trimmed, at most QUERY_MAX characters, split on whitespace, lowercased."""
-    return (q or '').strip()[:QUERY_MAX].lower().split()
-
-
-def searchable(ws):
-    """A query is searched only with a word of two or more characters (a single letter is in nearly every message)."""
-    return any(len(w) >= 2 for w in ws)
+    """The words of a query: trimmed, at most QUERY_MAX characters, split on whitespace, lowercased, the words of
+    one character left out."""
+    return [w for w in (q or '').strip()[:QUERY_MAX].lower().split() if len(w) >= 2]
 
 
 def matches(text, ws):

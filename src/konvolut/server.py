@@ -22,8 +22,8 @@ GET  /api/card?id=        the card of one topic, with "new" marks; each item has
 GET  /api/history?id=     imported past messages and the topic's own session
 GET  /api/search?q=&id=   keyword search (search.py) in what the Conversation tab of topic `id` shows, or with all=1
                           in the messages of every topic (each once); with answers=1 in the agent's answers too:
-                          {q, words, short (no word of two characters: nothing searched), total, topics (with a hit),
-                          hits (the newest 100), session_labels}
+                          {q, words, short (no word of two or more characters: nothing searched), total, topics
+                          (with a hit), hits (the newest 100), session_labels}
 GET  /api/message?id=&msg= one message of the topic's Conversation tab, to read a hit in full
 POST /api/focus           {id, source}            make a topic current (start its session if needed)
 POST /api/move            {dir, source}           move to the arrow-key neighbour
@@ -340,13 +340,14 @@ class App:
         out = []
         for t, topic in topics.items():
             out += [(t, m) for m in taken[t]]
-            out += [(t, m) for m in self.history.own(topic) if (m['ts'][:16], m['user'].strip()) not in imported]
+            out += [(t, m) for m in self.history.own(topic)
+                    if (str(m.get('ts') or '')[:16], str(m.get('user') or '').strip()) not in imported]
         return out
 
     def search_view(self, query, tid, answers):
         past, labels = self.history.archive()
         ws = search.words(query)
-        short = not search.searchable(ws)
+        short = not ws
         hits, total, topics = ([], 0, 0) if short else search.find(self.search_sources(past, tid), ws, answers)
         return {'ok': True, 'q': query, 'words': ws, 'short': short, 'total': total, 'topics': topics, 'hits': hits,
                 'session_labels': labels}

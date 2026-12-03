@@ -342,8 +342,9 @@ field of the card, or in the terminal of the map window (there Ctrl+F belongs to
   Conversation tab shows, the messages it lists from neighbouring topics included. The browser remembers
   both choices; the first time, it is all topics, without the answers.
 - **How it matches**: every word you type must occur in the same message (the same message of yours, or the
-  same answer), in any order and any letter case, also inside a longer word ("bed" finds "beds"). At least
-  one word must have two or more characters. It searches as you type.
+  same answer), in any order and any letter case, also inside a longer word ("bed" finds "beds"). Words of a
+  single character ("a", "I") are left out, since nearly every message has them: they are not required and
+  not marked, so the search needs at least one word of two or more characters. It searches as you type.
 - **The results**: the newest first, at most 100; the line above them says how many messages in how many
   topics were found. Each row shows the topic, the message's number as the Conversation tab names it, its
   date, whether the words were found in your message ("You") or in the answer ("Agent"), and the text round

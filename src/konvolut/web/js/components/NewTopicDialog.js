@@ -1,6 +1,7 @@
 // The new-topic dialog (the N key, the header button, or Ctrl+Alt+N in the terminal through the server).
 // It stays drawn while closed, so what was typed before Esc is still there when it opens again.
-// Opened from the terminal side, it gives the keyboard back to the terminal when it closes.
+// Opened from the terminal side, it gives the keyboard back to the terminal when it closes. It does not open while
+// the search is open (by any path: a key, the header button, a request of the terminal), so it is never under it.
 import { html, useState, useLayoutEffect } from '../lib.js';
 import { store, setState } from '../store.js';
 import { createTopic, poll } from '../api.js';
@@ -12,7 +13,7 @@ let back = null;           // where the focus goes back to when the dialog close
 let backTerm = false;      // ... or the terminal, when the dialog was opened from there
 
 export function openNew() {
-  if (!store.live || store.oldServer) return;
+  if (!store.live || store.oldServer || store.searchOpen) return;
   backTerm = keyboardInTerminal();
   back = document.activeElement;
   const t = store.byId[store.cur];

@@ -1,14 +1,17 @@
 // The words of a search and their marks in a text (SearchDialog; plain functions, tested with node). The server
-// searches by the same rule (search.py): a query is its words, lowercased, and is searched only when one of them
-// has two or more characters.
+// searches by the same rule (search.py): a query is its words of two or more characters, lowercased (a single
+// letter is in nearly every message, so it is left out), and a query without such a word is not searched.
 export const QUERY_MAX = 200;   // characters of a query that are searched
 
-export function queryWords(q) {
-  return String(q || '').trim().slice(0, QUERY_MAX).toLowerCase().split(/\s+/).filter(Boolean);
+// the query the page sends: the trimmed text, at most QUERY_MAX characters, as the server cuts it (a long pasted
+// text would make the address longer than the server takes). Characters, not UTF-16 units, so an emoji is not cut
+// in half (a lone half cannot be put into an address); the first 2 * QUERY_MAX units hold enough of them.
+export function queryText(q) {
+  return Array.from(String(q || '').trim().slice(0, 2 * QUERY_MAX)).slice(0, QUERY_MAX).join('');
 }
 
-export function searchable(words) {
-  return words.some(function (w) { return w.length >= 2; });
+export function queryWords(q) {
+  return queryText(q).toLowerCase().split(/\s+/).filter(function (w) { return w.length >= 2; });
 }
 
 function escape(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }

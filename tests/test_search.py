@@ -24,14 +24,15 @@ def msg(key, ts, user, asst='', summary=False, own=True, other=''):
 
 # ---------- the rules ----------
 
-def test_words_and_searchable():
+def test_words():
     assert search.words('  Beds   SOIL\tclay\n') == ['beds', 'soil', 'clay']
     assert search.words(GRYADKI) == ['\u0433\u0440\u044f\u0434\u043a\u0438']
     assert search.words(None) == [] and search.words('   ') == []
     assert search.words('ab ' * 100) == ['ab'] * 67              # the first 200 characters
     assert len(''.join(search.words('x' * 500))) == search.QUERY_MAX
-    assert not search.searchable([]) and not search.searchable(['a', 'b'])
-    assert search.searchable(['a', 'bc'])
+    # a word of one character is left out (a Russian preposition, "a", "I"); without a longer one nothing is searched
+    assert search.words('a Bed I \u0432 beds') == ['bed', 'beds'] and search.words('a b \u0432') == []
+    assert search.words('\U0001f345 tomato') == ['tomato']      # an emoji is one character
 
 
 def test_matches_every_word_in_any_order_and_case():
@@ -171,8 +172,19 @@ def test_search_in_all_topics(map_server):
     assert ids(found(s, 'deep+beds', all=1)) == [('garden', 'new1')]
     assert ids(found(s, 'shade', all=1)) == [] and ids(found(s, 'shade', all=1, answers=1)) == [('attic', 'old4')]
     r = found(s, 'a', all=1)
-    assert r['short'] is True and r['hits'] == [] and r['total'] == 0 and r['words'] == ['a']
+    assert r['short'] is True and r['hits'] == [] and r['total'] == 0 and r['words'] == []
     assert found(s, '%20%20', all=1)['short'] is True
+    r = found(s, 'carrots%20z', all=1)                     # a word of one letter is not required
+    assert ids(r) == [('garden', 'old1')] and r['words'] == ['carrots'] and r['short'] is False
+
+
+def test_search_with_a_time_that_is_not_text(map_server, inst):
+    """A session line whose timestamp is a number (local_ts passes it through): all topics are still searched."""
+    with open(os.path.join(inst.session_dir(), '00000000-0000-4000-8000-000000000002.jsonl'), 'w') as f:   # attic
+        f.write(jsonl([{'type': 'user', 'timestamp': 1780000000,
+                        'message': {'role': 'user', 'content': 'Paint the beams'}}, reply('Grey.')]))
+    r = found(map_server, 'beams', all=1)
+    assert ids(r) == [('attic', 'new1')] and r['hits'][0]['ts'] == 1780000000
 
 
 def test_message_route(map_server):

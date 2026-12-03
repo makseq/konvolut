@@ -57,7 +57,7 @@ src/konvolut/
     js/edges.js         the routes of the current topic's links on the map (plain geometry, tested with node)
     js/rich.js          the file paths and `code` in the texts of card items (tested with node)
     js/order.js         the order of card items on the page, newest first (tested with node)
-    js/search.js        the words of a search and their marks in a text (tested with node)
+    js/search.js        the query a search sends, its words and their marks in a text (tested with node)
     js/fates.js         the card's words for who changed an item, when and why, and for a request's
                         state (tested with node)
     js/dates.js, constants.js, icons.js, marks.js   small shared parts (icons: the line icons of the
