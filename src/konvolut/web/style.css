@@ -62,7 +62,7 @@ kbd {
   background: var(--c-wash); color: var(--c-ink); font: 600 11px/16px var(--font); text-align: center;
 }
 
-/* header: the name, then (right) Hide, New topic, the colour scheme and the session counter, on one line exactly
+/* header: the logo and the project's name, then (right) Hide, New topic, the colour scheme and the session counter, on one line exactly
    --bar-h high. Its buttons are 28 px high. Nothing wraps: in a very narrow side (the terminal wide) the name
    gives way first, then the counter (both end in an ellipsis), and what still does not fit is cut off */
 .bar {
@@ -71,6 +71,7 @@ kbd {
   background: var(--c-panel);
   border-bottom: 1px solid var(--c-rule);
 }
+.bar .logo { flex: none; display: block; fill: var(--c-accent); }
 /* the name shrinks a hundred times faster than the counter, so it gives way first */
 .bar .app { flex: 1 100 auto; min-width: 0; margin: 0; font: 700 16px/1.2 var(--font); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--c-ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }

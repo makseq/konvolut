@@ -1,4 +1,5 @@
-// The header (the app's name; "Hide" with the terminal in the window: it hides Konvolut, the header, the
+// The header (Konvolut's logo and the name of the project the map belongs to, the folder its sessions run in, or
+// "Konvolut" when the map server does not say it: an older server, or sessions in the home folder; "Hide" with the terminal in the window: it hides Konvolut, the header, the
 // map and the card, not the map alone; "New topic"; the colour scheme; with the terminal in the window, the
 // gear of the settings panel, whose only settings so far are the terminal's look, so there is none without a
 // terminal, nor with a map server older than this page; the session counter) and the message bar under it. The
@@ -48,9 +49,17 @@ function ThemeSwitch() {
   })}</div>`;
 }
 
+// Konvolut's logo: a K drawn as a stem and an angle bracket, in the accent colour
+function Logo() {
+  return html`<svg className="logo" viewBox="0 0 20 20" width="20" height="20" role="img" aria-label="Konvolut">
+    <title>Konvolut</title><path d="M3 2h4.4v16H3zM8.6 10 13.4 2h4.8l-4.9 8 4.9 8h-4.8z" /></svg>`;
+}
+
 export function Header() {
+  const project = store.live && store.live.project;
   return html`<header className="bar">
-    <h1 className="app">Konvolut</h1>
+    <${Logo} />
+    <h1 className="app" title=${project ? 'Project folder: ' + project : undefined}>${project || 'Konvolut'}</h1>
     ${store.embedded ? html`<button type="button" className="hbtn" id="side-hide" title="Hide Konvolut, the map and the card: the terminal takes the whole window (key M; Ctrl+Alt+Space in the terminal, or the bar at the right edge, shows Konvolut again)" onClick=${toggleSide}>Hide<kbd>M</kbd></button>` : null}
     <button type="button" className="hbtn is-primary" id="new-btn" title="Create a new topic next to the current one (key N; in the terminal Ctrl+Alt+N)" onClick=${openNew}>${icon('plus', 16)}New topic<kbd>N</kbd></button>
     <${ThemeSwitch} />

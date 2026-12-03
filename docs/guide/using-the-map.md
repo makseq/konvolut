@@ -26,6 +26,9 @@ What the window shows:
 
 The header holds, from left to right:
 
+- **Konvolut's logo and the project's name**: the name of the folder the topic sessions run in (the
+  `workdir` of the map's config), so two map windows of two projects are told apart at a glance.
+  "Konvolut" stands there when the sessions run in the home folder.
 - **Hide** (key M, only with the terminal in the window): gives the terminal the whole window (see
   [The map window with the terminal](terminal.md#the-map-window-with-the-terminal)).
 - **New topic** (key N): opens the new-topic form (see [Topics](#topics)).

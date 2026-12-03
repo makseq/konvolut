@@ -21,7 +21,7 @@ from conftest import (FakeTerminal, Server, bash_launch, clean_env, jsonl, monit
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'session.jsonl')
 STATE_KEYS = {'version', 'default', 'canvas', 'families', 'modes', 'topics', 'links', 'current', 'history_count',
-              'open', 'open_in_order', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui', 'term', 'settings',
+              'open', 'open_in_order', 'project', 'terminal', 'launching', 'queue', 'sessions', 'notice', 'ui', 'term', 'settings',
               'requests'}
 TOPIC_KEYS = {'id', 'label', 'name', 'family', 'color', 'x', 'y', 'msg_count', 'neighbours', 'open', 'unread', 'card',
               'working', 'waiting', 'background', 'replied', 'replied_at'}
@@ -54,6 +54,12 @@ def test_state_shape(server):
     assert by['kitchen']['neighbours'] == {'left': 'garden', 'right': None, 'up': None, 'down': 'attic'}
     assert st['ui']['n'] == 0 and st['requests'] == {}
 
+
+def test_state_project_name(server):
+    # the header shows the project folder the sessions run in; nothing when they run in the home folder
+    assert server.get('/api/state')[1]['project'] == os.path.basename(server.app.inst.workdir)
+    server.app.inst.workdir = os.path.abspath(os.path.expanduser('~'))
+    assert server.get('/api/state')[1]['project'] == ''
 
 def test_card_view(server):
     code, c = server.get('/api/card?id=kitchen')

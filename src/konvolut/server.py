@@ -218,6 +218,12 @@ class App:
         offset = start.get('offset') if type(start.get('offset')) is int else 0
         return sessions.background_tasks(self.mark_path(t, start), start['time'], offset, self._tasks)
 
+    def project_name(self):
+        """The name of the project folder the topic sessions run in (the map's workdir), shown in the page's header;
+        '' when the sessions run in the home folder (no project was given)."""
+        wd = self.inst.workdir
+        return '' if wd == os.path.abspath(os.path.expanduser('~')) else os.path.basename(wd.rstrip(os.sep))
+
     def waiting(self, t):
         """Whether the topic's agent waits for the owner's answer to its question, a plan to approve or a permission
         (ask it of an open session: a kitty tab or a tmux session): from its ask mark until the answer, an Esc, the
@@ -277,7 +283,7 @@ class App:
             return {'version': version, 'default': st['default'], 'canvas': st['canvas'],
                     'families': st['families'], 'modes': MODES, 'topics': tlist, 'links': st['links'],
                     'current': L.current, 'history_count': self.history_count(L.current), 'open': open_ids,
-                    'open_in_order': True,
+                    'open_in_order': True, 'project': self.project_name(),
                     'terminal': tabs is not None, 'launching': L.launching, 'queue': list(L.queue),
                     'sessions': len(open_ids), 'notice': L.current_notice(tabs), 'term': self.term_view(),
                     'settings': self.settings_view(), 'requests': self.delivery.view(),
