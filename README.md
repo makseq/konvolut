@@ -76,8 +76,13 @@ claude --resume                    # reopen the old conversation
 
 Then ask Claude: *"Migrate this session into a new Konvolut map."* It reads the conversation part by
 part, proposes 5 to 20 topics with their conclusions, debts and links, and **waits for your approval**
-before writing anything. When it is done, run `konvolut start` in the same folder. Each topic opens with
-its share of the old conversation, and Claude remembers it. More in
+before writing anything. When it is done, leave Claude (`/exit`) and open the map in the same folder:
+
+```sh
+konvolut start
+```
+
+Each topic opens with its share of the old conversation, and Claude remembers it. More in
 [Migrating an old session](docs/guide/migrate.md).
 
 ### 3. Or start fresh
