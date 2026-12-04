@@ -3,8 +3,8 @@
 - **Status:** implemented. The helpers block in the card's Conversation tab and access to the
   conversation a project grew from are open (see "Open items").
 - **Date:** first plan 2026-11-28, second plan and implementation 2026-11-29.
-- **Commits on main:** `c0538c9` (Add konvolut read: a topic's own conversation and its helpers,
-  page by page), joined to the main line by the merge `3103e36`.
+- **Commits on main:** `caea61e` (Add konvolut read: a topic's own conversation and its helpers,
+  page by page), joined to the main line by the merge `126d04d`.
 - **Code:** `src/konvolut/reader.py` (command, access rule, paging), `src/konvolut/sessions.py` (all
   knowledge of the session files, including helper files), `src/konvolut/context.py` (hook texts, and
   the texts of the `--card` view),

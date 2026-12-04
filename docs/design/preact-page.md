@@ -2,10 +2,10 @@
 
 - **Status:** implemented.
 - **Date:** 2026-11-29.
-- **Commits on main:** `31ab572` (Rewrite the map page on Preact and htm). Features that were in
-  progress on other branches were ported onto the components afterwards: `3103e36` (the waiting,
-  background and wave marks), `4873111` (the embedded terminal, as `TerminalPane`), `82d8adc` (review
-  fixes for the terminal pane); `0e36a97` and `9672188` later changed what a poll may change during a
+- **Commits on main:** `f5151e0` (Rewrite the map page on Preact and htm). Features that were in
+  progress on other branches were ported onto the components afterwards: `126d04d` (the waiting,
+  background and wave marks), `23e225a` (the embedded terminal, as `TerminalPane`), `97ce51c` (review
+  fixes for the terminal pane); `11c51c1` and `9506f71` later changed what a poll may change during a
   drag.
 - **Code:** `src/konvolut/web/` (`js/lib.js`, `js/store.js`, `js/api.js`, `js/components/`,
   `vendor/`). Test: the asset test in `tests/test_server.py`.
@@ -72,8 +72,8 @@ browser storage key and format (`konvolut.view`), so a view saved by the old pag
 ## How the build differs from the plan
 
 - **Drag.** The plan kept the old rule "no poll answer is applied while a point is dragged". After a
-  press whose button release never reached the page had frozen every mark for minutes, `0e36a97` and
-  `9672188` changed it: during a drag the live numbers are applied; the drawn topics are rebuilt only
+  press whose button release never reached the page had frozen every mark for minutes, `11c51c1` and
+  `9506f71` changed it: during a drag the live numbers are applied; the drawn topics are rebuilt only
   after the drag; before the point has moved, the current topic follows the server.
 - **The terminal frames are made by hand.** The plan's goal was no hand-made DOM outside the
   libraries. The embedded terminal, ported after the rewrite, is the one deliberate exception: Preact

@@ -2,13 +2,13 @@
 
 - **Status:** implemented: the session tabs, and the settings panel with the terminal's look.
 - **Date:** 2026-11-30 to 2026-12-01.
-- **Commits on main:** `c6ca82e` (the tabs, the server's order of open sessions, this record) and `5f400da`
+- **Commits on main:** `de40ded` (the tabs, the server's order of open sessions, this record) and `8634254`
   (the panel, the settings file, the terminal page's part, the second half of this record), made on the branch
-  `canvas-round3` together with `d33ff57` (a press anywhere on the tab bar leaves the keyboard where it was,
-  and the bar is out of the Tab order), `acdf487` (a stepper at its end and Reset with nothing kept are marked
-  unavailable instead of disabled, so they keep the keyboard), `1d90542` (a map's own terminal options are read
-  as numbers, its theme becomes the default palette, a huge number is just a bad value) and `9aaaaa5` (that
-  palette is sent only in the form the terminal frames take), all merged in `6da857a`; later `5c14085` (the
+  `canvas-round3` together with `89ba7e4` (a press anywhere on the tab bar leaves the keyboard where it was,
+  and the bar is out of the Tab order), `ac9dc95` (a stepper at its end and Reset with nothing kept are marked
+  unavailable instead of disabled, so they keep the keyboard), `e0d4d26` (a map's own terminal options are read
+  as numbers, its theme becomes the default palette, a huge number is just a bad value) and `defce96` (that
+  palette is sent only in the form the terminal frames take), all merged in `4b6e73d`; later `a0a5847` (the
   tab bar takes the terminal's colours, and the Background setting).
 - **Code:** `src/konvolut/terminal.py` (`TmuxTerminal.tabs`: the order of the sessions),
   `src/konvolut/server.py` (`open` and `open_in_order` in the state answer), `src/konvolut/ttyd_page.js` (the
@@ -231,10 +231,10 @@ A review of the built code then found two defects, both fixed. A map's `terminal
 (`"17"`, `"1.2"`, which ttyd takes) reached the page as text, which broke the page's drawing (the hidden panel
 failed on it) and made the size stepper jump; such defaults are now sent and read as numbers, a theme set
 there becomes the defaults' palette instead of being overwritten by ttyd's, and a huge integer in the file or
-in a save is just a bad value instead of an overflow that failed every map's state answer (`1d90542`). That
+in a save is just a bad value instead of an overflow that failed every map's state answer (`e0d4d26`). That
 palette was then sent even when a terminal frame refuses it (colours not in #hex, or no text colour), so Reset
 left the chosen theme on screen; it is now sent only with the keys and #hex colours a frame takes, and never
-without a background and a text colour (`9aaaaa5`).
+without a background and a text colour (`defce96`).
 
 ## How it was checked
 

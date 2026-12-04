@@ -2,24 +2,24 @@
 
 - **Status:** implemented.
 - **Date:** 2026-11-30.
-- **Commits on main** (made on the branch `canvas-design`): `1b8d6fb` (card items stamped with the local time to
-  the second), `102e4a2` (the card in tabs: Debts, Conclusions, Conversation, Settings), `4d2b07b` (a calmer
-  look and an Auto, Light or Dark colour switch), `7522623` (marks outside the dots, links in straight runs
-  with rounded corners), `275d2ac` (a colour of its own for a topic). Fixes after the implementation review:
-  `4ce0ffe` (a change's answer no longer keeps a removed link on the card), `a223c4e` (links at a crowded
-  side stay within their dot), `cfe777f` (a failed colour choice gives back the confirmed colour),
-  `b5c93c5` (every item stamp shown as stored), `7753d2d` (the migration texts name the Conversation tab).
-  Later on main: `7bfcd93` (the links of close dots are drawn, unless one almost touches the current topic's
-  halo), `3671ef9` (a working agent's turning ring, a wave round the reply dot and the "?", the unread-notes
-  diamond off the map), `192ac3b` (dots snap to a grid of 20 canvas units), `ea611b8` (one line per neighbour,
-  in 45-degree runs routed by a small search), `b54b7b5` (card items with a quiet head line, paths set apart,
-  an asterisk after the title), `07d921d` (link rows on two lines, the link form's choosers), `bbaa79b` (the
-  bar between the map and the card, a grip on both bars), `0e676bc` (elbows and detours), `bbb3bda` (the mode
-  button and Link wrap together, the topic list at least 320 px wide), `165c61a` (a lighter wave on the dark
-  map), `4e93679` (the box round a path keeps 2 px at its sides), `1389c65` (a long topic list keeps its
-  scroll place), `9849893` (no corner or colour change in another topic's label, a near-45-degree link drawn
-  straight), `40a6c54` (the lists newest first), `18726a5` (the header 40 px high), `39544b7` (two dots in one
-  row or column of the grid joined by a straight line), `7691937` (a port given back no longer counts in the
+- **Commits on main** (made on the branch `canvas-design`): `a67597b` (card items stamped with the local time to
+  the second), `6421c35` (the card in tabs: Debts, Conclusions, Conversation, Settings), `d87f9ba` (a calmer
+  look and an Auto, Light or Dark colour switch), `f273897` (marks outside the dots, links in straight runs
+  with rounded corners), `03902f0` (a colour of its own for a topic). Fixes after the implementation review:
+  `870e1d1` (a change's answer no longer keeps a removed link on the card), `5446660` (links at a crowded
+  side stay within their dot), `2fea5af` (a failed colour choice gives back the confirmed colour),
+  `def8d87` (every item stamp shown as stored), `41fbbc0` (the migration texts name the Conversation tab).
+  Later on main: `5558657` (the links of close dots are drawn, unless one almost touches the current topic's
+  halo), `ea608fa` (a working agent's turning ring, a wave round the reply dot and the "?", the unread-notes
+  diamond off the map), `f20a1fb` (dots snap to a grid of 20 canvas units), `7b1749b` (one line per neighbour,
+  in 45-degree runs routed by a small search), `12329ae` (card items with a quiet head line, paths set apart,
+  an asterisk after the title), `33755d4` (link rows on two lines, the link form's choosers), `5f73d74` (the
+  bar between the map and the card, a grip on both bars), `c7e776b` (elbows and detours), `10e17c1` (the mode
+  button and Link wrap together, the topic list at least 320 px wide), `516ec0a` (a lighter wave on the dark
+  map), `a441362` (the box round a path keeps 2 px at its sides), `80180df` (a long topic list keeps its
+  scroll place), `6d0d54e` (no corner or colour change in another topic's label, a near-45-degree link drawn
+  straight), `c428baa` (the lists newest first), `04853a2` (the header 40 px high), `4b2920b` (two dots in one
+  row or column of the grid joined by a straight line), `13c8b9d` (a port given back no longer counts in the
   reach of its side's ports).
 - **Code:** `src/konvolut/web/` (`style.css`; `js/theme.js`, `js/store.js`, `js/api.js`, `js/keys.js`,
   `js/constants.js`, `js/edges.js` (the link routing), `js/rich.js` (paths and code in card texts), `js/order.js` (the order of card items),
@@ -74,7 +74,7 @@ and `konvolut read --since`. `cards.py` keeps two patterns apart for this: `DATE
 
 **Every item stamp on the card is shown as stored**: "2026-11-29 22:10:14", or "2026-03-02" for an old
 item, for debts, notes and conclusions alike. At first notes and conclusions went through a short-date
-helper ("28 Nov" for a date alone, the raw stamp for a new item), so one list mixed two forms; `b5c93c5`
+helper ("28 Nov" for a date alone, the raw stamp for a new item), so one list mixed two forms; `def8d87`
 removed it. A debt shows its stamp with the tooltip "Last status change" instead of "open since": a
 deferral whose date has passed changes nothing in the file, so "open since" could be false. The
 Conversation tab keeps its own short message times ("28 Nov 14:05").
@@ -126,12 +126,12 @@ tab"). Everywhere else the arrows switch topics as before.
 
 **The head** is the colour mark, the family and the title. The description moved to the title's tooltip (only
 once the loaded card is the current topic's) and to Settings, "About". The line under the title that explained
-the "new" marks ("'new': added or changed since your last visit here, ...") was later removed (`b54b7b5`):
+the "new" marks ("'new': added or changed since your last visit here, ...") was later removed (`12329ae`):
 when the card has new items, an asterisk in the colour of "new" follows the title instead. Its own tooltip,
 and its label for a screen reader, says that "new" marks what was added or changed since the owner last left
 this topic, and when that was (or that he has not visited it yet); the title keeps its own tooltip.
 
-**Card items** (notes, debts, conclusions) were later rebuilt for reading speed (`b54b7b5`). Each is three
+**Card items** (notes, debts, conclusions) were later rebuilt for reading speed (`12329ae`). Each is three
 parts: a quiet head line (12 px, the secondary colour), the text (14 px, the main colour) and, for notes and
 debts, the buttons, whose icons line up with the text. The head of a note is its sender's short name, a link
 to that topic and the only strong word of the line, then its stamp; of a debt, its number and its stamp or the
@@ -139,7 +139,7 @@ words of its status ("done 2026-...", "deferred until ...", which left the butto
 stamp. "new" ends the head line. Items have 12 px above and below, the head 2 px over the text, the buttons 6
 px under it. A quick-add field is the first row of its list, with the same hairline under it.
 
-**Newest first.** The lists were later turned round, as the owner asked (`40a6c54`): the inbox (unread and
+**Newest first.** The lists were later turned round, as the owner asked (`c428baa`): the inbox (unread and
 read), the open, deferred and closed debts and the conclusions show their newest item first, under the
 quick-add field. Notes and conclusions are ordered by their stamp, a date alone counting as that day's
 00:00:00; items without a stamp come after the dated ones, and equal stamps and undated items go by their
@@ -205,7 +205,7 @@ where the map would (Ctrl+Alt+Space from the terminal).
 Konvolut side (header, map and card) and gave the window to the terminal, so its old name was wrong, and
 "Hide map" now names the card's button. The bar that brings the side back says "Show Konvolut".
 
-**The header was later lowered** (`18726a5`), as the owner asked, from 48 to 40 px, so that a bar beside it
+**The header was later lowered** (`04853a2`), as the owner asked, from 48 to 40 px, so that a bar beside it
 (the session tabs above the terminal) can be exactly as high and their edges line up across the window. The
 height is one custom property, `--bar-h` on `:root` (the header's bottom border included); the buttons (Hide,
 New topic, the scheme switch and, with the terminal in the window, the settings gear) are 28 px high with a
@@ -247,7 +247,7 @@ and no second stylesheet. The choice is stored by the browser (`konvolut.theme`;
 and a small classic script, `js/theme.js`, loaded before the stylesheet, sets it before the first paint, so
 the page never shows the other scheme first. The terminal pane keeps its own colours in all three (ttyd's
 dark ones unless another theme is chosen in the settings panel); the bar of session tabs above it takes the
-terminal's background and text colour, whichever scheme the page has (`5c14085`; see
+terminal's background and text colour, whichever scheme the page has (`a0a5847`; see
 [session-tabs-and-settings.md](session-tabs-and-settings.md)).
 
 The tokens (`style.css`, `:root`):
@@ -300,7 +300,7 @@ whichever marks a topic has, so a mark never moves when another one comes or goe
   under the marks; on the current topic 10.4 beyond it, between the selection ring and the edge of the halo.
   With reduced motion asked for, nothing turns or ripples: the working dot gets a dashed rim instead.
 
-The unread-notes diamond that sat at the lower right was later taken off the map (`3671ef9`); the dot's
+The unread-notes diamond that sat at the lower right was later taken off the map (`ea608fa`); the dot's
 tooltip still counts the unread notes, and the Debts tab shows them.
 
 On the current topic the marks lie on its selection ring (radius r + 6, 3.5 wide), whose line their outline
@@ -317,13 +317,13 @@ the shapes of one topic do not overlap each other on the smallest and a large ci
 two lines.
 
 **The dots sit on a grid.** A dragged dot's centre snaps to an invisible grid of 20 canvas units (`GRID` in
-`constants.js` and in `layout.py`), and `layout.py` places new topics on the same grid (`192ac3b`).
+`constants.js` and in `layout.py`), and `layout.py` places new topics on the same grid (`f20a1fb`).
 
 ### Link routing
 
 Only the current topic's links are drawn, as before. Their three line styles (solid and thick, dashed, dotted,
 for the three link modes) and two colours (the accent for what the current topic looks at, grey for who looks
-at it) stayed. The routing was later rewritten (`ea611b8`, then `0e676bc`, `9849893`, `39544b7` and `7691937`;
+at it) stayed. The routing was later rewritten (`7b1749b`, then `c7e776b`, `6d0d54e`, `4b2920b` and `13c8b9d`;
 the owner's crowded map had up to ten lines squeezed at one side, slopes other than 45 degrees and lines
 crossing each other); this section describes the rewrite. The geometry lives in `web/js/edges.js`, a module
 without imports that node tests (`tests/js/edges_test.mjs`, run by `tests/test_edges.py`, skipped without
@@ -462,7 +462,7 @@ lists.
 The Settings tab has a "Colour" row: "As the family" and the eight swatches, one group of radio buttons (Tab
 comes in at the chosen one, the arrows choose, the chosen one is ringed). The drawn topic takes a choice at
 once; the next map state brings it everywhere else. If the save fails, the topic gets back the colour the
-server last confirmed, and only the answer of a topic's latest choice counts (`cfe777f`).
+server last confirmed, and only the answer of a topic's latest choice counts (`2fea5af`).
 
 **A new topic takes the family of the topic it is made next to, not that topic's own colour**, and the
 new-topic form says so.
@@ -470,7 +470,7 @@ new-topic form says so.
 ### Ordering of answers
 
 The plan review reproduced two response orders that showed wrong results, and both were fixed with the
-tabs (`102e4a2`):
+tabs (`6421c35`):
 
 - a failed older conversation (or card) request no longer puts its error on a newer result;
 - a card read sent before a change no longer overwrites the card that the change's answer brought: the
@@ -480,7 +480,7 @@ The second fix assumed that such a read was always older than the change. The im
 the order where it is not: a debt marked done with a slow answer, a link removed meanwhile, a poll's card
 read without that link, then the debt's answer, which voided that read and showed its own card with the
 link still on it. No poll repaired it, as nothing a poll compares had changed, and the link's buttons kept
-working. Now an answer that voids a read still on its way reads the card once more (`4ce0ffe`).
+working. Now an answer that voids a read still on its way reads the card once more (`870e1d1`).
 
 ## Where the review was overruled
 
@@ -532,8 +532,8 @@ From the plan review, taken as amendments:
 - the separate counts on the Debts tab; columns that stack by the card's width, not the window's; the mode
   pill's sample line restored by fixing its selector, not by removing padding.
 
-From the implementation review: four of its five findings were fixed (`4ce0ffe`, `a223c4e` for two of them,
-`cfe777f`); the fifth, the slanted middle part, was kept (above). For the colour it suggested allowing one save
+From the implementation review: four of its five findings were fixed (`870e1d1`, `5446660` for two of them,
+`2fea5af`); the fifth, the slanted middle part, was kept (above). For the colour it suggested allowing one save
 at a time; the fix lets the latest choice's answer decide and restores the colour the server confirmed, which
 keeps the swatches responsive.
 

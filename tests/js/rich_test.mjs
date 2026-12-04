@@ -46,7 +46,7 @@ expect('"docs/README.md"', ['docs/README.md']);
 expect('\u00abdocs/' + RESHENIE + '.md\u00bb', ['docs/' + RESHENIE + '.md']);
 expect('\u201cstate.json\u201d,', ['state.json']);
 expect('done: api.js:82, keys.js:10-14; style.css.', ['api.js:82', 'keys.js:10-14', 'style.css']);
-expect('(/p/konvolut-embedded, commits ae639c6 and 4c8e320)', ['/p/konvolut-embedded']);
+expect('(/p/konvolut-embedded, commits 2e5681a and d9694d8)', ['/p/konvolut-embedded']);
 expect('the list subagents/workflows/\u2026), later', ['subagents/workflows/']);
 expect('app/[topic]/', ['app/[topic]/']);
 expect('<docs/a.md>', ['docs/a.md']);
@@ -60,11 +60,11 @@ expect('\u043d\u043e\u0432\u044b\u0439 components/TerminalPane.js \u0438 (launch
   ['components/TerminalPane.js', 'launcher.py:62']);
 // "tests: 62, one command `python3 -m pytest -q`, ~8 s"
 expect('\u0442\u0435\u0441\u0442\u044b: 62, `python3 -m pytest -q`, ~8 \u0441', ['python3 -m pytest -q']);
-// "moved on 29.11 at 01:56: merged into main (b28964c, 143 tests)"
-expect('29.11 \u0432 01:56: main (b28964c, 143 \u0442\u0435\u0441\u0442\u0430)', []);
+// "moved on 29.11 at 01:56: merged into main (9cbce03, 143 tests)"
+expect('29.11 \u0432 01:56: main (9cbce03, 143 \u0442\u0435\u0441\u0442\u0430)', []);
 // "the link ~/.local/bin/konvolut to bin/konvolut of the working copy"
 expect('~/.local/bin/konvolut \u043d\u0430 bin/konvolut', ['~/.local/bin/konvolut']);
-expect('Merged into main (ddebfde); see docs/design/card-tabs-and-look.md, "Keys".', ['docs/design/card-tabs-and-look.md']);
+expect('Merged into main (295fb6f); see docs/design/card-tabs-and-look.md, "Keys".', ['docs/design/card-tabs-and-look.md']);
 expect('The server reads web/js/*.js on every request, so a reload shows an edit.', ['web/js/*.js']);
 expect('Rule 80/20/0, 24/7 support, HTTP/1.1 and TCP/IP: none of them is a path.', []);
 

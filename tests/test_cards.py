@@ -730,7 +730,7 @@ def test_ready_card_writes_numbers_before_they_are_shown(inst):
     assert cards.ready_card(inst, 'pond') is None and not os.path.exists(inst.card_path('pond'))
 
 
-# the three regexes of the program before items had numbers and tails (main at 5c14085), copied as they were
+# the three regexes of the program before items had numbers and tails (main at a0a5847), copied as they were
 OLD_STAMP = r'(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})(?:\s+\d{2}:\d{2}:\d{2})?'
 OLD_CONCL_RE = re.compile(r'^[-*•]\s+(?:(?P<date>' + OLD_STAMP + r')\s*·\s*)?(?P<text>\S.*?)\s*$')
 OLD_DEBT_RE = re.compile(

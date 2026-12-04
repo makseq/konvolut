@@ -2,9 +2,9 @@
 
 - **Status:** implemented. The known gaps are listed under "Open items".
 - **Date:** planned 2026-11-28, landed 2026-11-29.
-- **Commits on main:** `0ec367e` (Add session migration, seeded sessions and single-press pan);
-  `e8ae1eb` (One map per project folder) changed how the commands choose a map and which project
-  folder a new map gets; `7753d2d` (the migration texts call the conversation the card's
+- **Commits on main:** `ea23731` (Add session migration, seeded sessions and single-press pan);
+  `a4ae88b` (One map per project folder) changed how the commands choose a map and which project
+  folder a new map gets; `41fbbc0` (the migration texts call the conversation the card's
   Conversation tab).
 - **Code:** `src/konvolut/migrate.py`, `.claude/skills/konvolut-migrate/SKILL.md`; the turn rules in
   `src/konvolut/sessions.py`. User-facing description: the user guide's
@@ -105,7 +105,7 @@ each load a large chunk and have exhausted a machine's memory before. It propose
 each a distinct line of work rather than a stretch of time, shows the `check` summary and the unsure
 turns, and **waits for the owner's approval** before `apply`.
 
-**11. Which map (since `e8ae1eb`).** Every command names the map with `--project PROJECT` (the map of
+**11. Which map (since `a4ae88b`).** Every command names the map with `--project PROJECT` (the map of
 that project folder) or, only when the owner names a folder, `--home HOME`. Both may also follow the
 command. A new map found from a project folder runs its sessions in that folder. With `--home` or
 `$KONVOLUT_HOME`, the default project folder of a new map is the folder Claude Code filed the old

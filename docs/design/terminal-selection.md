@@ -2,8 +2,8 @@
 
 - **Status:** implemented.
 - **Date:** 2026-11-30.
-- **Commits on main:** `9a669ed` (Embedded terminal: a selection made scrolled up stays, "Text copied",
-  Shift+Enter, typing returns to the end); `c6ca82e` (the session tabs) extended the typing rule's exemption
+- **Commits on main:** `0c3c6ed` (Embedded terminal: a selection made scrolled up stays, "Text copied",
+  Shift+Enter, typing returns to the end); `de40ded` (the session tabs) extended the typing rule's exemption
   to the tab keys.
 - **Code:** `src/konvolut/desktop.py` (`COPY_BINDINGS`, `tmux_conf_text`, `fetch_ttyd_page`,
   `write_ttyd_page`, `tmux_takes_settings`, `ttyd_argv`, `start`), `src/konvolut/ttyd_page.js` (the
@@ -61,7 +61,7 @@ in copy mode tmux binds it to "leave copy mode", elsewhere it is bound to nothin
 program. The same rule now covers typing after a plain wheel scroll, where a line was lost before
 this change too. Consequences: Escape, q, Ctrl+C and PageUp pressed while the view is scrolled up go
 to the program (as in an ordinary terminal); the map's Ctrl+Alt shortcuts and the tab keys (Ctrl+Tab,
-Ctrl+Shift+Tab; added in `c6ca82e`) are exempt, so switching topics or tabs leaves a scrolled view where it
+Ctrl+Shift+Tab; added in `de40ded`) are exempt, so switching topics or tabs leaves a scrolled view where it
 is.
 
 **The script is added to ttyd's own page.** The map page cannot reach into the terminal frame

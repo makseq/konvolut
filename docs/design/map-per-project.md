@@ -2,8 +2,8 @@
 
 - **Status:** implemented.
 - **Date:** 2026-11-29.
-- **Commits on main:** `e8ae1eb` (One map per project folder, found from the folder; konvolut
-  install); `36108a8` (the command-line summary says that `--project` works with every map command).
+- **Commits on main:** `a4ae88b` (One map per project folder, found from the folder; konvolut
+  install); `4c587d5` (the command-line summary says that `--project` works with every map command).
 - **Code:** `src/konvolut/config.py` (`map_name`, `choose_home`, `open_map`, `new_port`),
   `src/konvolut/cli.py` (options, `install`), `src/konvolut/migrate.py` (`new_map_workdir`). Tests:
   `tests/test_config.py`, `tests/test_migrate.py`. User-facing description: the user guide,

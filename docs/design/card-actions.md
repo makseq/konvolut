@@ -5,13 +5,13 @@
   page.
 - **Date:** 2026-12-02.
 - **Commits** (made on the branch `card-actions`): "Cards: numbered conclusions and notes, and a tail that says
-  who changed an item, when and why" (34c94fa); "Commands: a session can say why, keep a debt, archive, confirm
-  and restore a conclusion, and decide a note's fate" (c3738a1); "Session texts: numbered own conclusions and
-  notes, nothing archived, and the new commands told once" (b3d9ee9); "Server: the card view shows numbers, who
-  and why; the owner archives, restores and decides notes" (a3da31c); "Terminal: tmux can type a request into a
-  topic's Claude Code session" (51db813); "Requests: the map sends a card's request to the topic's session and
-  follows it until the card answers" (aeb5772); "Card: buttons ask the topic's session to check, build and sort,
-  and each item says who changed it and why" (3bbe601); and the commit that adds this record and the README
+  who changed an item, when and why" (d087dfc); "Commands: a session can say why, keep a debt, archive, confirm
+  and restore a conclusion, and decide a note's fate" (10e0d27); "Session texts: numbered own conclusions and
+  notes, nothing archived, and the new commands told once" (c3176c5); "Server: the card view shows numbers, who
+  and why; the owner archives, restores and decides notes" (af51e51); "Terminal: tmux can type a request into a
+  topic's Claude Code session" (6b166df); "Requests: the map sends a card's request to the topic's session and
+  follows it until the card answers" (7072975); "Card: buttons ask the topic's session to check, build and sort,
+  and each item says who changed it and why" (cafb72d); and the commit that adds this record and the README
   part.
 - **Code:** `src/konvolut/cards.py` (the line grammar, numbering, the guard for texts, the card actions,
   `ready_card`), `src/konvolut/commands.py`, `cli.py` and `claude.py` (the session commands, their usage
@@ -345,9 +345,9 @@ cards, 32 items) found no difference; 22 of their item lines get their numbers o
 ## Later: a session is told what stops holding
 
 Added 2026-12-02 in two steps: "Session texts: a session is told when a conclusion or debt of a topic it sees
-stops holding" (cacfeae) and "a withdrawal counts as told exactly when its whole line is printed, also around
-the size cut" (0fb0ba6) on main; then, on the branch `told-when-stops`, "a session is told what someone else
-changed on its own card, and its commands acknowledge their own changes" (3446c0d) and the commit that adds
+stops holding" (e92f743) and "a withdrawal counts as told exactly when its whole line is printed, also around
+the size cut" (68fe3d1) on main; then, on the branch `told-when-stops`, "a session is told what someone else
+changed on its own card, and its commands acknowledge their own changes" (aeff7ad) and the commit that adds
 `konvolut read --card` and this section.
 
 **Problem.** A session was never told that something it had received stopped holding: a conclusion of a topic
