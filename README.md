@@ -139,6 +139,10 @@ A's Settings tab: choose B, a mode, and press Link. [More](docs/guide/using-the-
 A session gets all it sees when it starts and after a compaction; before each of your messages, only what
 has changed.
 
+**Refer to a topic in a message.** Type `#` in a session's input box to pick another topic from a list;
+`#garden:all`, `#garden:conclusions` or `#garden:sometimes` gives that one message what such a link would show,
+and the map stays as it is. [More](docs/guide/using-the-map.md#referring-to-a-topic-in-a-message)
+
 **Live marks on the dots.** See which agents need you without opening their topics: a turning ring while
 an agent works, a red "?" when it asks you something, a small red dot when it has answered and you have
 not looked yet, and a number for background tasks still running. [More](docs/guide/using-the-map.md#marks-on-the-dots)

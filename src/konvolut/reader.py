@@ -9,14 +9,18 @@ topic's card, as the asking session may see it.
 
 TOPIC_ID defaults to $TOPIC_ID. A session (with $TOPIC_ID) may read the conversation of its own topic and of
 the topics it sees everything in, and the card of its own topic and of every topic it has a link to (as the
-link shows it); the owner's shell (without $TOPIC_ID) every topic, a card as under "sees everything". This
+link shows it); the owner's shell (without $TOPIC_ID) every topic, a card as under "sees everything". The
+owner's latest message to the session widens that until the next one: a topic it refers to (#id, #id:all, ...)
+is read as a link of the reference's mode would show it (grant), the conversation only under #id:all. This
 keeps the link modes meaningful; it is not a security boundary. The session file format is known to
 sessions.py only; the card's texts are made by context.card_view. The other topics' items a session is shown
-with --card are added to its delivery record (context.register), so it is told when one stops holding.
+with --card are added to its delivery record (context.register), so it is told when one stops holding: only
+those its link itself shows, none for a topic only a grant lets it read.
 """
 import contextlib
 import datetime
 import itertools
+import json
 import os
 import re
 import shlex
@@ -25,7 +29,7 @@ from . import context, sessions
 from .config import resolve_home
 from .context import history_file
 from .errors import KonvolutError
-from .state import MODES, MapState, topics_by_id
+from .state import MODE_ORDER, MODES, MapState, topics_by_id
 
 # Claude Code (2.1.332) shows at most 30 000 bytes of a command's output inline; a page, its header line
 # included, stays under PAGE_BYTES of UTF-8 (Cyrillic takes 2 bytes a character)
@@ -78,17 +82,31 @@ def _who(t):
     return '"%s" (%s)' % (t['label'], t['id'])
 
 
-def _check_access(st, by_id, me, tid):
-    """A session may read its own topic and the topics it sees everything in."""
-    if not me or tid == me:
+def grant(inst, me, tid):
+    """The mode in which the owner's latest message to the session of topic me refers to topic tid (#tid,
+    #tid:all, ...: context.message_refs), or None (no reference, no grants file, or one that cannot be read)."""
+    try:
+        with open(context.grants_path(inst, me), encoding='utf-8') as f:
+            g = json.load(f)
+    except (OSError, ValueError):
+        return None
+    m = g.get(tid) if isinstance(g, dict) else None
+    return m if m in MODES else None
+
+
+def _check_access(st, by_id, me, tid, granted=None):
+    """A session may read its own topic, the topics it sees everything in, and one the owner's latest message
+    refers to with #tid:all (granted: grant())."""
+    if not me or tid == me or granted == 'full_history':
         return
     link = next((l for l in st['links'] if l['from'] == me and l['to'] == tid), None)
     if link and link['mode'] == 'full_history':
         return
     why = ('the link from %s to it is "%s"' % (_who(by_id[me]), MODES.get(link['mode'], link['mode'])) if link
            else '%s has no link to it' % _who(by_id[me]))
-    raise KonvolutError('Topic %s cannot be read from here: %s; only this topic and the topics it sees everything '
-                        'in can be read.' % (_who(by_id[tid]), why))
+    raise KonvolutError('Topic %s cannot be read from here: %s; only this topic, the topics it sees everything in, '
+                        'and a topic the owner\'s latest message refers to with #%s:all can be read.'
+                        % (_who(by_id[tid]), why, tid))
 
 
 def _when(ts):
@@ -298,48 +316,57 @@ def page(text, what, cmd, want, first=False):
 
 # ---------- the card ----------
 
-def _card_mode(st, by_id, me, tid):
-    """How a --card view shows topic tid to the asker: None for a session's own topic, else the mode of its link to
-    the topic (any mode will do); the owner's shell sees every topic as under "sees everything"."""
+def _card_mode(st, by_id, me, tid, granted=None):
+    """(how a --card view shows topic tid to the asker, the mode of its link to the topic or None): None for a
+    session's own topic, else the more seeing of its link (any mode will do) and the grant of the owner's latest
+    message (granted: grant()); the owner's shell sees every topic as under "sees everything"."""
     if not me:
-        return 'full_history'
+        return 'full_history', None
     if tid == me:
-        return None
-    link = next((l for l in context.out_links(st, me, by_id) if l['to'] == tid), None)
-    if link is None:
-        raise KonvolutError('Topic %s cannot be read from here: %s has no link to it; only this topic and the topics '
-                            'it has a link to can be read with --card.' % (_who(by_id[tid]), _who(by_id[me])))
-    return link['mode']
+        return None, None
+    link = next((l['mode'] for l in context.out_links(st, me, by_id) if l['to'] == tid), None)
+    if link is None and granted is None:
+        raise KonvolutError('Topic %s cannot be read from here: %s has no link to it; only this topic, the topics it '
+                            'has a link to, and a topic the owner\'s latest message refers to (#%s) can be read with '
+                            '--card.' % (_who(by_id[tid]), _who(by_id[me]), tid))
+    return min((m for m in (link, granted) if m), key=MODE_ORDER.get), link
 
 
-def card(inst, st, me, tid, cmd, want):
-    """The page of the --card view; a session's record gets the other topics' items whose lines are whole on it.
-    Its lock is held from before the cards are read until then, so a hook cannot tell the session meanwhile that
-    one of them stopped holding and see it put back. When the lock cannot be taken or the record cannot be
-    written, the page comes all the same, with a line that says so."""
+def card(inst, st, me, tid, cmd, want, granted=None):
+    """The page of the --card view; a session's record gets the other topics' items whose lines are whole on it,
+    of the kinds its link itself shows (a wider view that the grant of the owner's latest message gives (granted)
+    shows more, which the link would not send and so must not mark as sent). Its lock is held from before the
+    cards are read until then, so a hook cannot tell the session meanwhile that one of them stopped holding and see
+    it put back. When the lock cannot be taken or the record cannot be written, the page comes all the same, with
+    a line that says so. A topic only a grant lets the session read is not noted at all, and has no such line."""
     by_id = topics_by_id(st)
-    mode = _card_mode(st, by_id, me, tid)
-    noted = bool(me)
+    mode, link = _card_mode(st, by_id, me, tid, granted)
+    note = bool(me) and (mode is None or link is not None)
+    kinds = None if mode is None else {'full_history': 'cd', 'conclusions_only': 'c'}.get(link, '')
+    noted = note
     with contextlib.ExitStack() as held:
-        if me:
+        if note:
             try:
                 held.enter_context(context.record_lock(inst))
             except Exception:   # noqa: BLE001 - busy: the page is made without it and nothing is noted
                 noted = False
-        what, lines, refs = context.card_view(inst, st, tid, me, mode)
+        # shown as the grant, not the link, has it: the view says so
+        wider = bool(me) and mode is not None and (link is None or MODE_ORDER[mode] < MODE_ORDER[link])
+        what, lines, refs = context.card_view(inst, st, tid, me, mode, wider)
         pieces = [line + '\n' for line in lines]
         text, start, end = page(pieces, what, cmd + ['--card'], want, first=True)
         if noted:
             # a line is shown when its text is whole on the page: one that fills the page leaves its line break
             # to the next
             ends = list(itertools.accumulate(len(p) for p in pieces))
-            shown = [ref for i, ref in refs if start <= ends[i] - len(pieces[i]) and ends[i] - 1 <= end]
+            shown = [ref for i, ref in refs if start <= ends[i] - len(pieces[i]) and ends[i] - 1 <= end
+                     and (kinds is None or ref[0] in kinds)]
             try:
                 # the own topic's view (mode None) shows the linked topics' items cut, as a start text does
                 context.register(inst, me, shown, whole=mode is not None)
             except Exception:   # noqa: BLE001 - the page is made: the session gets it
                 noted = False
-    return text + ('' if noted or not me else NOT_NOTED + '\n')
+    return text + ('' if noted or not note else NOT_NOTED + '\n')
 
 
 # ---------- the command ----------
@@ -360,9 +387,10 @@ def run(inst, args, env=None):
         raise KonvolutError('There is no topic with id "%s". There are: %s.' % (tid, ', '.join(sorted(by_id))))
     # the page commands name this map when the command would not find it by itself (the owner's --home)
     cmd = [inst.executable] + ([] if resolve_home(None, env) == inst.home else ['--home', inst.home]) + ['read', tid]
+    granted = grant(inst, me, tid) if me and tid != me else None
     if opts['card']:
-        return card(inst, st, me, tid, cmd, opts.get('page'))
-    _check_access(st, by_id, me, tid)
+        return card(inst, st, me, tid, cmd, opts.get('page'), granted)
+    _check_access(st, by_id, me, tid, granted)
     t = by_id[tid]
     sdir = inst.session_dir()
     path = sessions.session_path(sdir, t['session']) if t.get('session') else None

@@ -1,0 +1,5 @@
+{
+  "name": "konvolut",
+  "version": "0.1.0",
+  "description": "In a Konvolut topic session, typing # in the prompt lists the map's other topics, to refer to one in the message."
+}

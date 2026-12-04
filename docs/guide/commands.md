@@ -102,7 +102,10 @@ konvolut read [TOPIC_ID] --agent AGENT_ID [--grep TEXT] [--page N]
   command's output. Page 1 is the oldest; without `--page` the last (newest) page is shown, and each page
   names the exact commands for the previous and the next one.
 - **Who may read what.** A session reads only its own topic and the topics it sees everything in; in your
-  own shell (no `$TOPIC_ID`) every topic can be read.
+  own shell (no `$TOPIC_ID`) every topic can be read. Your latest message to a session widens this until
+  your next one (one sent while the agent still works keeps it): a topic it refers to with `#id:all` can be
+  read too (see
+  [Referring to a topic in a message](using-the-map.md#referring-to-a-topic-in-a-message)).
 
 The start text of each session lists the exact `read` commands for its topic and for the topics it sees
 everything in. More on how the reader came to be in [design/session-reader.md](../design/session-reader.md).
@@ -126,11 +129,16 @@ are pointed to this command instead.
   conversation; under "only conclusions" its conclusions, with a line saying that its debts are not shown;
   under "occasionally looks in" what it is about and where its card is.
 - **Who may ask.** A session asks for its own topic and for any topic it has a link to, in any mode; in your
-  own shell (no `$TOPIC_ID`) every topic is shown as under "sees everything".
+  own shell (no `$TOPIC_ID`) every topic is shown as under "sees everything". A topic your latest message
+  to the session refers to (`#id`, `#id:all`, `#id:conclusions`, `#id:sometimes`) can be asked for until
+  your next message, even without a link: it is shown as a link of the reference's kind would show it, or as
+  the session's own link does when that shows more.
 - **Pages** as for a conversation, but the first page is the default.
 - **The session is told later.** The other topics' conclusions and debts a session was shown this way count
   as received: they are not sent again as new before your next message, and the session is told when one of
-  them stops holding. Your shell's views count for no session.
+  them stops holding. Only what the session's link itself shows counts: the debts shown under an `#id:all`
+  reference to a topic it sees only conclusions in do not, and nothing shown of a topic it has no link to
+  does. Your shell's views count for no session.
 
 The texts a session gets before your messages point to this command when a list is longer than they show.
 

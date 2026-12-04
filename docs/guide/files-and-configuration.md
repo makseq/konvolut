@@ -204,7 +204,11 @@ A map folder (see [Where a map lives](install.md#where-a-map-lives)) holds:
   - `write.lock`, the lock every change of a card or of `state.json` takes;
   - `startup/` and `settings/`: the start-up text and the settings file of each topic session (see
     [What Konvolut adds to each Claude Code session](install.md#what-konvolut-adds-to-each-claude-code-session));
+  - `claude-mod/`: the Claude Code mod every topic session is started with (the list of topics under `#`
+    in its input box); running sessions also write its type declarations there;
   - `delivered/`: what each session has already been told, so that it gets only what changed;
+  - `refs/`: the topics your latest message to each session refers to (`#id`), which `konvolut read` lets
+    that session read until your next message;
   - `activity/`: when each session last got a message from you, when its agent last finished answering,
     when it last asked you something, and when its Claude Code process started.
 

@@ -13,6 +13,11 @@ from .storage import atomic_write
 SESSION_COMMANDS = ('conclude', 'debt', 'done', 'drop', 'defer', 'reopen', 'keep', 'archive', 'confirm', 'restore',
                     'inbox', 'note', 'new', 'read')
 
+# The Claude Code mod that lists the map's topics when "#" is typed in the prompt box (claude_mod/hooks/register.ts);
+# the files a session loads, its test stays in the repository.
+MOD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'claude_mod')
+MOD_FILES = ('.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/register.ts')
+
 # Keeps a failed claude start visible instead of closing the session at once.
 PAUSE_ON_ERROR = ('"$@"; s=$?; if [ "$s" -ne 0 ]; then '
                   'printf "\\nThe command exited with code %s. Press Enter to close this session.\\n" "$s"; '
@@ -46,9 +51,11 @@ def claude_command(inst, t, startup, settings, with_prompt=True):
     else:
         cmd = [inst.claude, '-n', t['label'], '--session-id', t['session']]
         new = True
-    # --add-dir: the session may read the history files without permission prompts;
-    # --settings adds this topic's hooks and permission rules to the owner's own settings
-    cmd += ['--add-dir', inst.history_dir, '--append-system-prompt-file', startup, '--settings', settings]
+    # --add-dir: the session may read the history files without permission prompts; --plugin-dir: the mod of the
+    # topic list (install_mod), for this process only; --settings adds this topic's hooks and permission rules to
+    # the owner's own settings
+    cmd += ['--add-dir', inst.history_dir, '--append-system-prompt-file', startup, '--plugin-dir', inst.claude_mod_dir,
+            '--settings', settings]
     if new and with_prompt and (t.get('first_prompt') or '').strip():
         cmd.append(first_prompt_arg(t['first_prompt']))
     return cmd
@@ -98,10 +105,28 @@ def settings_obj(inst, tid):
     }
 
 
+def install_mod(inst):
+    """run/claude-mod/ holds the mod's files as this checkout has them. A file is written only when its content
+    differs: every session started with --plugin-dir watches the folder and reloads the mod at a change, and they
+    all share it. What a session writes there itself (.claude-plugin/types/) is left alone."""
+    for rel in MOD_FILES:
+        with open(os.path.join(MOD_DIR, *rel.split('/')), encoding='utf-8') as f:
+            text = f.read()
+        dst = os.path.join(inst.claude_mod_dir, *rel.split('/'))
+        try:
+            with open(dst, encoding='utf-8') as f:
+                if f.read() == text:
+                    continue
+        except (OSError, ValueError):
+            pass
+        atomic_write(dst, text)
+
+
 def write_session_files(inst, t):
-    """run/startup/<id>.md and run/settings/<id>.json for a topic tab; returns both paths."""
+    """run/startup/<id>.md and run/settings/<id>.json for a topic tab, and the mod; returns both paths."""
     sp = os.path.join(inst.startup_dir, t['id'] + '.md')
     gp = os.path.join(inst.settings_dir, t['id'] + '.json')
     atomic_write(sp, context.startup_text(inst, t))
     atomic_write(gp, json.dumps(settings_obj(inst, t['id']), ensure_ascii=False, indent=1) + '\n')
+    install_mod(inst)
     return sp, gp

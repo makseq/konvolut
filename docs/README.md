@@ -14,8 +14,8 @@ User guide:
   uninstalling, where a map lives, what Konvolut relies on and adds to Claude Code, and what to do when
   something goes wrong.
 - [guide/using-the-map.md](guide/using-the-map.md): the window, your first session, topics and families,
-  the card, links between topics, moving around the map, searching the conversations (Ctrl+F), the marks on
-  the dots, and when sessions start.
+  the card, links between topics, referring to a topic in a message (`#id`), moving around the map,
+  searching the conversations (Ctrl+F), the marks on the dots, and when sessions start.
 - [guide/terminal.md](guide/terminal.md): choosing the terminal, the terminal in the map window with its
   tabs, keys and settings, selecting and copying, Shift+Enter, and access protection.
 - [guide/commands.md](guide/commands.md): the map commands, the card commands of topic sessions,
@@ -49,6 +49,9 @@ Design records:
   an item, when and why, the fate of a note, archived conclusions, the new session commands, the card's
   buttons that type a request (check, build, check all, process) into the topic's own session, and how a
   session is told what stops holding.
+- [design/topic-references.md](design/topic-references.md): referring to a topic in a message (`#id`,
+  `#id:all`, `#id:conclusions`, `#id:sometimes`): the list under Claude Code's input box (a Claude Code mod),
+  what the message carries, and the grant that lets `konvolut read` show the topic until the next message.
 
 ## For contributors
 

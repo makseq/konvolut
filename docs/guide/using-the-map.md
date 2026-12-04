@@ -2,8 +2,9 @@
 
 # Using the map
 
-This page explains the Konvolut window and everyday work in it: topics, cards, links, moving around the
-map, searching the conversations, the marks on the dots and when sessions start.
+This page explains the Konvolut window and everyday work in it: topics, cards, links, referring to a topic
+in a message, moving around the map, searching the conversations, the marks on the dots and when sessions
+start.
 
 ## The window
 
@@ -297,6 +298,42 @@ this topic" lists the links in the other direction.
 Links between existing topics are made only on the page; no command makes them. A new topic gets a link
 to the topic it was created from, in the mode chosen in the form or with `--mode`, and an import can add
 links too.
+
+## Referring to a topic in a message
+
+In a topic session, typing `#` in Claude Code's input box lists the map's other topics, the way `@` lists
+files. Each row shows `#id`, the topic's short name and what your topic sees in it ("sees everything",
+"sees only conclusions", "occasionally looks into it" or "no link"). Typing more narrows the list: first the
+topics whose id starts with what you typed, then those whose short or full name contains it. Taking a row
+writes `#id` into your message, and the list then offers the three kinds of reference for that topic:
+
+| you write | what the session gets with this message |
+|---|---|
+| `#garden` | what your topic's link to Garden shows; with no link, Garden's conclusions |
+| `#garden:all` | what a "sees everything" link shows: Garden's conclusions, its open debts, and its conversation through `konvolut read garden` |
+| `#garden:conclusions` | Garden's conclusions |
+| `#garden:sometimes` | what Garden is about and where its card is |
+
+A space or any other typing ignores the offered kinds, so `#garden` stays a plain reference.
+
+- **For this message only.** A reference changes no link on the map. Until your next message, the session
+  may also read the topic with `konvolut read` as the reference allows (its card; with `all` also its
+  conversation), even without a link; your next message ends that. A message you send while the agent is
+  still working (Claude Code queues it) does not: the answer in progress keeps that access, and the queued
+  message's own references are added to it. An answer you stopped with Esc counts as finished.
+- **No news later.** The session is not told what changes later in a topic it only referred to: that is
+  what a link is for. What it already gets through a link stays as it was.
+- **What is ignored:** your own topic, ids that are not on the map, `#` inside a word or a web address, and
+  an escaped `\#`. Ids are lower case, as the list writes them: a hand-typed `#Garden` is not a reference.
+  The kind may be written in any case (`#garden:All`); any other word after the colon leaves a plain
+  reference. Several references to one topic in one message: the one that shows the most counts.
+- **Size.** The text added for references takes at most half of the room Claude Code gives a hook's text.
+  With many references, long lists are shortened and then left out, and every topic keeps its heading,
+  what it is about and the command that shows the rest. With very many (about 15 or more), the topics that
+  do not fit are listed by id with that command.
+- **Without the list.** References typed by hand work in every session. The list itself needs Claude Code
+  2.1.292 or newer (it is a Claude Code mod that Konvolut gives each session), in a session Konvolut started
+  after the update: an open session gets it when it is started again.
 
 ## Moving around the map
 

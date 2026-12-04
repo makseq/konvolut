@@ -22,10 +22,15 @@ src/konvolut/
   history.py            what the Conversation tab of the card shows
   search.py             the keyword search over the messages of the Conversation tabs (Ctrl+F; plain functions)
   context.py            texts for sessions: start-up, session start, per-prompt changes (also what stopped
-                        holding and the owner's changes to the own card), the read --card view; the
-                        delivery records of what each session was told
+                        holding and the owner's changes to the own card), the topics a message refers to
+                        (#id) and their grants for `read`, the read --card view; the delivery records of
+                        what each session was told
   migrate.py            konvolut migrate: extract, check, apply, install-skill
-  claude.py             claude command line, hooks and permissions of a topic session
+  claude.py             claude command line, hooks and permissions of a topic session, and the copy of the
+                        Claude Code mod each session is started with
+  claude_mod/           that mod (TypeScript run by Claude Code itself, no build step): typing "#" in a
+                        session's input box lists the map's other topics (hooks/register.ts); its tests
+                        (hooks/register.test.ts) run with `claude plugin test`
   commands.py           the session commands
   delivery.py           requests of the card's buttons to a topic's session: the queue, the thread that
                         types them in, when they are finished
@@ -92,6 +97,8 @@ python3 -m pytest
 - Without node, these tests skip themselves too: the tests of the link routing, of the card texts' paths,
   of the card items' order, of the card's who-and-why words, of the search's words and marks, of the
   settings panel's logic and of the terminal page's script (their scripts are in `tests/js/`).
-- No test reads or writes your real maps or Claude Code's projects folder, or runs the real `claude`
-  program: the tests use temporary folders.
+- No test reads or writes your real maps or Claude Code's projects folder: the tests use temporary
+  folders. The real `claude` program runs in two tests only, `claude plugin validate` and `claude plugin
+  test` on the mod in `src/konvolut/claude_mod/` (Claude Code's engine on the mod's own files: no session,
+  no model); without `claude` on the PATH they skip themselves.
 - `tests/test_repo_hygiene.py` checks the repository itself (see the rules in [docs/README.md](README.md)).

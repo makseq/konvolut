@@ -383,6 +383,20 @@ def interrupted_at(path, tail_bytes=262144):
     return None
 
 
+def last_interrupt_at(path, tail_bytes=262144):
+    """Epoch seconds of the owner's last interrupt (Esc) of the agent in the session file, whatever came after it;
+    None for none and for a file that cannot be read. Only the end of the file is read."""
+    try:
+        lines = _tail_lines(path, tail_bytes)
+    except (OSError, TypeError, ValueError):
+        return None
+    for line in reversed(lines):
+        e = _entry(line) if INTERRUPT_PREFIX in line else None
+        if e and _is_interrupt(e):
+            return _epoch(e.get('timestamp'))
+    return None
+
+
 def _epoch(ts):
     try:
         return datetime.datetime.fromisoformat(ts.replace('Z', '+00:00')).timestamp()

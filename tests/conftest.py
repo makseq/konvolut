@@ -211,7 +211,8 @@ def write_home(home, workdir=None):
 
 @pytest.fixture(autouse=True)
 def no_real_claude(tmp_path, monkeypatch):
-    """No test writes into the real Claude Code projects folder or runs the real claude program."""
+    """No test writes into the real Claude Code projects folder or starts the real claude program as a session (only
+    tests/test_claude_mod.py runs it, to check the mod)."""
     from konvolut import config
     monkeypatch.setitem(config.DEFAULTS, 'claude_projects_dir', str(tmp_path / 'claude-projects'))
     monkeypatch.setitem(config.DEFAULTS, 'claude', '/bin/true')

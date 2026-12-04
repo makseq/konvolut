@@ -129,7 +129,8 @@ def main(argv=None):
     if cmd in ('hook-start', 'hook-prompt', 'hook-stop', 'hook-ask'):
         from .context import MARK_ARG, run_hook
         tid = args[0] if args else os.environ.get('TOPIC_ID', '')
-        run_hook(open_this, cmd, tid, MARK_ARG in args[1:])    # never returns
+        # the folder of --home too: hook-prompt removes the last message's grants before the map is opened
+        run_hook(open_this, cmd, tid, MARK_ARG in args[1:], opts['home'])    # never returns
 
     try:
         if cmd == 'install' and not args:

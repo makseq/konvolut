@@ -387,7 +387,8 @@ def test_access_rule(garden):
     assert read(garden, 'garden').startswith('# Conversation of topic "Garden"')          # sees everything
     with pytest.raises(KonvolutError, match='^Topic "Attic" \\(attic\\) cannot be read from here: the link from '
                                             '"Kitchen" \\(kitchen\\) to it is "sees only conclusions"; only this '
-                                            'topic and the topics it sees everything in can be read.$'):
+                                            'topic, the topics it sees everything in, and a topic the owner\'s latest '
+                                            'message refers to with #attic:all can be read.$'):
         read(garden, 'attic')
     with pytest.raises(KonvolutError, match='is "occasionally looks into the data"'):
         read(garden, 'shed', '--agents')
@@ -541,8 +542,9 @@ def test_read_card_shows_a_linked_topic_as_its_link_shows_it(inst):
     assert read(inst, 'kitchen', '--card', topic='garden').split('\n')[1:3] == [
         'Conclusions:', '- 2026-03-02 · The oven stays by the window.']
     with pytest.raises(KonvolutError, match='^Topic "Attic" \\(attic\\) cannot be read from here: "Garden" \\(garden\\) '
-                                            'has no link to it; only this topic and the topics it has a link to can be '
-                                            'read with --card.$'):
+                                            'has no link to it; only this topic, the topics it has a link to, and a '
+                                            'topic the owner\'s latest message refers to \\(#attic\\) can be read '
+                                            'with --card.$'):
         read(inst, 'attic', '--card', topic='garden')
     # the owner's shell: any topic, as under "sees everything"
     lines = read(inst, 'attic', '--card', topic=None).split('\n')

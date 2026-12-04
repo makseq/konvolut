@@ -6,6 +6,8 @@
                       card and what it sees in other topics
   prompt_delta_text   UserPromptSubmit hook: only what changed since the last delivery,
                       nothing at all when nothing changed
+  refs_text           UserPromptSubmit hook, before the delta: the topics the owner's message refers to
+                      (#id, #id:all, #id:conclusions, #id:sometimes), for that message only
   card_view           konvolut read [TOPIC_ID] --card (reader.py pages it): all that holds now on
                       a topic's card, as the asking session may see it
 
@@ -23,6 +25,10 @@ SessionStart text that has a previous record (see _gone); so is a change of the 
 someone else than the session's commands (see _own), and a link that was removed (see _unlinked). A key
 leaves the record, or one that entered the own card goes into it, only when the whole line that names it is
 in the printed text (_untold).
+
+A reference changes no link and nothing in the delivery records. It leaves a grant in run/refs/<topic id>.json
+(grants_path), which `read` honours until the session's next message (the hook removes it before anything else),
+unless that message comes while the agent still works on the previous one (agent_busy): then they are joined.
 
 The hooks also leave time marks for the map in run/activity/: <topic id>.prompt and .stop (epoch
 seconds): when the owner last sent the session a message (UserPromptSubmit) and when the agent last
@@ -46,7 +52,7 @@ import re
 import sys
 import time
 
-from . import cards
+from . import cards, sessions
 from .cards import DOT, ELLIPSIS, active_conclusions, load_card, open_debts, ready_card, undecided_notes
 from .state import MODE_HOW, MODE_ORDER, MODES, MapState, topics_by_id
 from .storage import WriteLock, atomic_write
@@ -123,15 +129,16 @@ def _note(by_id):
     return fmt
 
 
-def _fit(build, T):
-    """build(caps) -> list of lines; tightens the caps until the text fits under LIMIT (T: the executable, for
-    the note of a cut). (text, how many of the lines of the last build are in the text whole)."""
+def _fit(build, T, limit=None):
+    """build(caps) -> list of lines; tightens the caps until the text fits under limit, LIMIT when None (T: the
+    executable, for the note of a cut). (text, how many of the lines of the last build are in the text whole)."""
+    limit = LIMIT if limit is None else limit
     for scale in (1, 0.75, 0.55, 0.4, 0.3):
         lines = build(_caps(scale))
         text = '\n'.join(lines) + '\n'
-        if len(text) <= LIMIT:
+        if len(text) <= limit:
             return text, len(lines)
-    head = text[:LIMIT - 120].rstrip()
+    head = text[:max(0, limit - 120)].rstrip()
     # line i is whole when its end (without its newline) is in head: the last one may end exactly at the cut
     kept, end = 0, -1
     for line in lines:
@@ -518,11 +525,12 @@ def _who(t):
     return '"%s" (%s)' % (t['label'], t['id'])
 
 
-def card_view(inst, st, tid, asker, mode):
+def card_view(inst, st, tid, asker, mode, granted=False):
     """konvolut read [TOPIC_ID] --card: (title, lines, refs) of the card of topic tid as it is now. mode None: the
     asking session's own topic, all that holds numbered and whole, what is not listed counted, and what it sees in
     other topics as its session start text shows it. Else the topic as a link of that mode from topic asker shows
-    it, in full ('full_history' and no asker: the owner's shell). refs: of the other topics' item lines (_items),
+    it, in full ('full_history' and no asker: the owner's shell); granted: that mode is the one the owner's latest
+    message refers to it in, wider than any link (reader.grant). refs: of the other topics' item lines (_items),
     for register; the own topic's items have none."""
     by_id = topics_by_id(st)
     t, T = by_id[tid], inst.executable
@@ -545,16 +553,19 @@ def card_view(inst, st, tid, asker, mode):
         links = out_links(st, tid, by_id)
         seen_block(inst, L, links, by_id, {l['to']: load_card(inst, l['to']) for l in links}, _caps(1), [], refs)
         return title, L, refs
-    if mode == 'occasional_reference':
+    if granted:
+        how = 'which the owner\'s latest message refers to: shown as a link that %s would show it' % MODES[mode]
+    elif mode == 'occasional_reference':
         how = 'which occasionally looks into its data'
     else:
         how = 'which sees %s in it' % MODE_HOW[mode]
     title += ', for topic %s, %s' % (_who(by_id[asker]), how) if asker else ', as a topic that sees everything in it'
+    under = 'this reference' if granted else 'this link'
     if mode == 'occasional_reference':
-        return title, [_about(t, inst.card_path(tid)), 'Only what it is about is shown under this link.'], refs
+        return title, [_about(t, inst.card_path(tid)), 'Only what it is about is shown under %s.' % under], refs
     _sees(inst, L, refs, mode, tid, load_card(inst, tid), None)
     if mode == 'conclusions_only':
-        L.append('Its debts are not shown: this link shows only conclusions.')
+        L.append('Its debts are not shown: %s shows only conclusions.' % under)
     return title, L, refs
 
 
@@ -777,8 +788,9 @@ def update_lines(inst, tid, prev, start=False):
     return L
 
 
-def prompt_delta_text(inst, tid):
-    """Only what is new for the session since the last delivery: (text or '', what is delivered now)."""
+def prompt_delta_text(inst, tid, limit=None):
+    """Only what is new for the session since the last delivery: (text or '', what is delivered now); the text
+    under limit (see _fit; less than LIMIT when the references of the message come before it)."""
     st = MapState(inst).load()
     by_id = topics_by_id(st)
     if tid not in by_id:
@@ -869,9 +881,182 @@ def prompt_delta_text(inst, tid):
             sections.append((len(L), None))
         told.extend((i + 1, [ref]) for i, ref in listed)
         return L
-    text, kept = _fit(build, T)
+    text, kept = _fit(build, T, limit)
     now = _pending(now, prev, sections, kept, told, new_n)
     return text, _untold(now, told, kept, [t for p in plan for t in _refs(p[5])] + own[2], own[3])
+
+
+# ---------- the topics the owner's message refers to ----------
+
+# A reference: "#" and a whole topic id, not right after a letter, a digit or one of _ / # = ? & \ (a word, a
+# URL's fragment or query, a heading's "##", an escaped "\#"), with a type word after ":" that may follow; an id
+# that runs on into more letters or digits is none (#gardens), a type word that does leaves a plain one
+# (#garden:all2). The type word is read in any case; another word leaves a plain one too. The prompt box's list
+# (claude_mod) writes the same forms.
+REF = re.compile(r'(?<![\w/#=?&\\])#([a-z0-9_]+)(?![A-Za-z0-9_])(?::([A-Za-z]+)(?![A-Za-z0-9_]))?')
+REF_TYPES = {'all': 'full_history', 'conclusions': 'conclusions_only', 'sometimes': 'occasional_reference'}
+# What the references of one message take of the hook's text at most; the delta gets the rest of LIMIT.
+REFS_LIMIT = 4500
+
+
+def parse_refs(prompt, st, me):
+    """The topics the owner's message refers to: [(topic id, mode, how)] in the order of the first reference to
+    each, the map's topics other than me only. how: 'type' (the type word gave the mode), 'link' (a plain #id of a
+    topic this one has a link to: the link's mode) or 'mention' (a plain #id of one it has none to: its
+    conclusions). Several references to one topic: the most seeing mode (MODE_ORDER)."""
+    by_id = topics_by_id(st)
+    links = {l['to']: l['mode'] for l in out_links(st, me, by_id)}
+    found = {}
+    for m in REF.finditer(prompt or ''):
+        to, word = m.group(1), (m.group(2) or '').lower()
+        if to == me or to not in by_id:
+            continue
+        ref = ((REF_TYPES[word], 'type') if word in REF_TYPES else (links[to], 'link') if to in links
+               else ('conclusions_only', 'mention'))
+        if to not in found or MODE_ORDER[ref[0]] < MODE_ORDER[found[to][0]]:
+            found[to] = ref
+    return [(to, mode, how) for to, (mode, how) in found.items()]
+
+
+def _ref_head(o, mode, how):
+    head = '### "%s" (%s): ' % (o['label'], o['id'])
+    if how == 'link':
+        return head + 'as this topic\'s link to it shows it (%s)' % MODES[mode]
+    if how == 'mention':
+        return head + 'its conclusions (this topic has no link to it)'
+    return head + 'as a link that %s shows it' % MODES[mode]
+
+
+def refs_text(inst, st, me, refs):
+    """The text of the topics the owner's message refers to (refs: parse_refs), for this message only: each as a
+    link of its mode shows it, under REFS_LIMIT. Every topic keeps its heading, what it is about and the commands
+    that show the rest (its grant lets the session run them until the owner's next message, see reader.grant); the
+    lists (conclusions, open debts) share what is left, the caps tightened as _fit does, and are left out when even
+    the smallest do not fit. Nothing goes into the delivery record: a reference is no link, and the items of a
+    topic this one sees keep arriving as its link has them."""
+    by_id, T = topics_by_id(st), inst.executable
+    rcards = {to: load_card(inst, to) for to, mode, _ in refs if mode != 'occasional_reference'}
+
+    def build(cap, name):
+        L = ['# Konvolut: topics this message refers to',
+             'The owner\'s message names these topics with #id. Each is shown for this message only, as the link '
+             'named below would show it: the map\'s links are not changed, later changes in a topic this one has no '
+             'link to are not reported, and the commands below work from this session at least until the owner\'s '
+             'next message.']
+        for to, mode, how in refs:
+            o = by_id[to]
+            L += ['', _ref_head(o, mode, how)]
+            if mode == 'occasional_reference':      # its card path is all its view has: kept, the name cut
+                L.append(_about(dict(o, name=_cut(o['name'], name)), inst.card_path(to)))
+            elif cap:
+                L.append(_about(o, inst.card_path(to)))
+                _sees(inst, L, [], mode, to, rcards[to], cap)
+                L.append('All that holds there: `%s`.' % _read_card(T, to))
+            else:
+                L.append('What it is about: %s.' % _cut(o['name'], name))
+                more = '; its conversation: `%s read %s`' % (T, to) if mode == 'full_history' else ''
+                L.append('Its lists are left out to fit. All that holds there: `%s`%s.' % (_read_card(T, to), more))
+        return L
+    for cap, name in [(_caps(scale), None) for scale in (1, 0.75, 0.55, 0.4, 0.3)] + [(None, 160), (None, 40)]:
+        lines = build(cap, name)
+        text = '\n'.join(lines) + '\n'
+        if len(text) <= REFS_LIMIT:
+            return text
+    # more topics than even their short blocks fit for: whole blocks while they fit (each starts with a blank line,
+    # after the two lines of the head), then the ids of the rest and the command that shows each
+    def note(ids):
+        return ('\n' + ELLIPSIS + ' (cut to fit: %d more topic%s this message names, each shown by `%s read ID --card`: '
+                '%s)\n' % (len(ids), '' if len(ids) == 1 else 's', T, _cut(', '.join(ids), 1000))) if ids else ''
+    blocks = []
+    for line in lines[2:]:
+        if line == '':
+            blocks.append([])
+        else:
+            blocks[-1].append(line)
+    text, left = '\n'.join(lines[:2]) + '\n', [to for to, _, _ in refs]
+    for block in blocks:
+        piece = '\n' + '\n'.join(block) + '\n'
+        if len(text) + len(piece) + len(note(left[1:])) > REFS_LIMIT:
+            break
+        text, left = text + piece, left[1:]
+    return text + note(left)
+
+
+def grants_path(inst, tid):
+    """run/refs/<topic id>.json: {topic id: mode} of the topics the owner's latest message to that topic's session
+    refers to; `read` shows each as a link of that mode would (reader.grant), until the next message replaces it."""
+    return os.path.join(inst.refs_dir, tid + '.json')
+
+
+def drop_grants(home, tid):
+    """Removes the grants of topic tid in the map folder home (the path grants_path gives, Instance.refs_dir): it
+    takes the folder, not the Instance, so that it runs before the map's configuration is read."""
+    if _topic_id(tid):
+        try:
+            os.remove(os.path.join(os.path.abspath(os.path.expanduser(home)), 'run', 'refs', tid + '.json'))
+        except FileNotFoundError:
+            pass
+
+
+def agent_busy(home, tid, transcript=None):
+    """The session's agent is still on the owner's previous message: that message's time mark (run/activity/<id>
+    .prompt, activity_path; home: the map folder, read before its configuration) is newer than the end of the last
+    answer (.stop), and the session file (transcript: its path from the hook's input) has no interrupt (Esc) after
+    it, the same rule as the map's "working" (server.agent): Esc ends a turn with no hook. A message the owner sends
+    meanwhile is queued by Claude Code and its prompt hook runs at once, while the turn of the previous message
+    still runs and may still need that message's grants. A mark that is there but cannot be read counts as not
+    busy: then the grants go, as they should when in doubt; a missing end mark is the first message's turn."""
+    if not _topic_id(tid):
+        return False
+    times = []
+    for kind in ('prompt', 'stop'):
+        try:
+            with open(os.path.join(os.path.abspath(os.path.expanduser(home)), 'run', 'activity',
+                                   '%s.%s' % (tid, kind)), encoding='utf-8') as f:
+                times.append(float(f.read().strip()))
+        except FileNotFoundError:
+            times.append(None)
+        except (OSError, ValueError):
+            return False
+    p, s = times
+    if p is None or s is not None and s >= p:
+        return False
+    esc = sessions.last_interrupt_at(transcript) if isinstance(transcript, str) else None
+    return esc is None or esc <= p
+
+
+def _grants(inst, tid):
+    """The grants file of topic tid as {topic id: mode}, {} when there is none or it cannot be read."""
+    try:
+        with open(grants_path(inst, tid), encoding='utf-8') as f:
+            g = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in g.items() if isinstance(k, str) and v in MODE_ORDER} if isinstance(g, dict) else {}
+
+
+def message_refs(inst, tid, data, keep=False):
+    """hook-prompt: the text of the topics the owner's message refers to (data: the hook's input, whose "prompt" is
+    the message), or ''; their grants are written before it is printed, so `read` lets the session take what the
+    text cut. keep:
+    the agent is still on the previous message (agent_busy), whose grants are kept and joined, the most seeing
+    mode of each topic."""
+    prompt = (data or {}).get('prompt')
+    if not isinstance(prompt, str) or '#' not in prompt or not _topic_id(tid):
+        return ''
+    st = MapState(inst).load()
+    if tid not in topics_by_id(st):
+        return ''
+    refs = parse_refs(prompt, st, tid)
+    if not refs:
+        return ''
+    text = refs_text(inst, st, tid, refs)     # first: one that fails adds no grant to those a running turn keeps
+    g = _grants(inst, tid) if keep else {}
+    for to, mode, _ in refs:
+        if to not in g or MODE_ORDER[mode] < MODE_ORDER[g[to]]:
+            g[to] = mode
+    atomic_write(grants_path(inst, tid), json.dumps(g))
+    return text
 
 
 # ---------- the static start-up text ----------
@@ -1081,23 +1266,75 @@ def _marks(inst, kind, tid, mark):
         record_activity(inst, tid, 'prompt' if kind == 'hook-prompt' else 'stop')
 
 
-def run_hook(make_instance, kind, tid, mark=False):
+def _busy(home, tid, transcript):
+    """agent_busy; one that fails counts as not busy (the grants go)."""
+    try:
+        return agent_busy(home, tid, transcript)
+    except Exception:   # noqa: BLE001
+        return False
+
+
+def _drop_grants(home, inst, kind, tid):
+    """drop_grants; a failure is logged (when inst is known) and stops nothing else."""
+    try:
+        drop_grants(home, tid)
+    except Exception as e:   # noqa: BLE001
+        _log_hook_error(inst, kind, tid, e)
+
+
+def run_hook(make_instance, kind, tid, mark=False, home=None):
     """Never fails the session: any problem means no output and exit code 0. hook-stop and hook-ask print
     nothing at all: output or exit code 2 of a Stop hook would keep the agent working, of a PreToolUse hook
     could refuse or change the tool call, of a PermissionRequest hook could answer the dialog. mark:
-    hook-prompt leaves the message mark (MARK_ARG was given)."""
+    hook-prompt leaves the message mark (MARK_ARG was given). hook-prompt prints the text of the topics the
+    message refers to (message_refs) before the delta, and the delta fits in what is left of LIMIT. home: the map
+    folder (--home), so that hook-prompt removes the previous message's grants before anything that can fail,
+    reading the map's configuration included; unless the agent is still on that message (agent_busy: the owner
+    sent this one while it worked, and Claude Code queued it), whose grants then stay for its turn."""
     inst = None
     try:
+        keep = data = None
+        if kind == 'hook-prompt':
+            data = hook_input()
+            transcript = (data or {}).get('transcript_path')
+            if home:
+                keep = _busy(home, tid, transcript)
+                if not keep:
+                    _drop_grants(home, None, kind, tid)
         inst = make_instance()
+        refs = ''
+        if kind == 'hook-prompt':
+            # the grants of the previous message never outlive it (again with the folder the map has, as home may
+            # be missing or name the same folder another way); read before this message leaves its own time mark
+            if keep is None:
+                keep = _busy(inst.home, tid, transcript)
+            if not keep:
+                _drop_grants(inst.home, inst, kind, tid)
         # first and on its own: the map's marks and the session's text must not take each other down
         try:
             _marks(inst, kind, tid, mark)
         except Exception as e:   # noqa: BLE001
             _log_hook_error(inst, kind, tid, e)
+        if kind == 'hook-prompt':
+            # on its own too, and printed at once: neither a failure here nor a busy record lock takes the other down
+            try:
+                refs = message_refs(inst, tid, data, keep)
+            except Exception as e:   # noqa: BLE001
+                _log_hook_error(inst, kind, tid, e)
+                if not keep:
+                    _drop_grants(inst.home, inst, kind, tid)
+                refs = ''
+            if refs:
+                sys.stdout.buffer.write(refs.encode('utf-8'))
+                sys.stdout.flush()
         if kind in ('hook-start', 'hook-prompt'):
             # one that cannot get the lock says nothing this time and changes nothing
             with record_lock(inst):
-                text, now = (session_start_text if kind == 'hook-start' else prompt_delta_text)(inst, tid)
+                if kind == 'hook-start':
+                    text, now = session_start_text(inst, tid)
+                else:       # a blank line between the two texts
+                    text, now = prompt_delta_text(inst, tid, LIMIT - len(refs) - 1 if refs else None)
+                    text = '\n' + text if refs and text else text
                 if text:
                     sys.stdout.buffer.write(text.encode('utf-8'))
                     sys.stdout.flush()
