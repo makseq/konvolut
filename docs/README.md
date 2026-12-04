@@ -50,11 +50,6 @@ Design records:
   buttons that type a request (check, build, check all, process) into the topic's own session, and how a
   session is told what stops holding.
 
-Research notes:
-
-- [research/deepseek-as-model.md](research/deepseek-as-model.md): DeepSeek as the model behind topic
-  sessions; evaluated 2026-11-29, recommendation: do not switch.
-
 ## For contributors
 
 ### Rules
