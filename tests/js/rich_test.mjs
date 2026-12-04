@@ -46,24 +46,24 @@ expect('"docs/README.md"', ['docs/README.md']);
 expect('\u00abdocs/' + RESHENIE + '.md\u00bb', ['docs/' + RESHENIE + '.md']);
 expect('\u201cstate.json\u201d,', ['state.json']);
 expect('done: api.js:82, keys.js:10-14; style.css.', ['api.js:82', 'keys.js:10-14', 'style.css']);
-expect('(/p/konvolut-embedded, commits 2e5681a and d9694d8)', ['/p/konvolut-embedded']);
+expect('(/work/garden-shed, commits 1a2b3c4 and 5d6e7f8)', ['/work/garden-shed']);
 expect('the list subagents/workflows/\u2026), later', ['subagents/workflows/']);
 expect('app/[topic]/', ['app/[topic]/']);
 expect('<docs/a.md>', ['docs/a.md']);
 
-// realistic card lines
-// "Result: /p/konvolut-data/notes/findings.json; four serious ones"
-expect('\u0420\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442: /p/konvolut-data/notes/findings.json; ' +
-  '\u0447\u0435\u0442\u044b\u0440\u0435', ['/p/konvolut-data/notes/findings.json']);
-// "new component components/TerminalPane.js and a divider (launcher.py:62)."
-expect('\u043d\u043e\u0432\u044b\u0439 components/TerminalPane.js \u0438 (launcher.py:62).',
-  ['components/TerminalPane.js', 'launcher.py:62']);
-// "tests: 62, one command `python3 -m pytest -q`, ~8 s"
-expect('\u0442\u0435\u0441\u0442\u044b: 62, `python3 -m pytest -q`, ~8 \u0441', ['python3 -m pytest -q']);
-// "moved on 29.11 at 01:56: merged into main (9cbce03, 143 tests)"
-expect('29.11 \u0432 01:56: main (9cbce03, 143 \u0442\u0435\u0441\u0442\u0430)', []);
-// "the link ~/.local/bin/konvolut to bin/konvolut of the working copy"
-expect('~/.local/bin/konvolut \u043d\u0430 bin/konvolut', ['~/.local/bin/konvolut']);
+// card lines in another alphabet (invented)
+// "Result: /work/garden/notes/beds.json; four"
+expect('\u0420\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442: /work/garden/notes/beds.json; ' +
+  '\u0447\u0435\u0442\u044b\u0440\u0435', ['/work/garden/notes/beds.json']);
+// "new components/Greenhouse.js and (beds.py:62)."
+expect('\u043d\u043e\u0432\u044b\u0439 components/Greenhouse.js \u0438 (beds.py:62).',
+  ['components/Greenhouse.js', 'beds.py:62']);
+// "rows: 12, `python3 -m pytest -q`, ~8 s"
+expect('\u0440\u044f\u0434\u044b: 12, `python3 -m pytest -q`, ~8 \u0441', ['python3 -m pytest -q']);
+// "05.03 at 14:20: main (1a2b3c4, 12 rows)"
+expect('05.03 \u0432 14:20: main (1a2b3c4, 12 \u0440\u044f\u0434\u043e\u0432)', []);
+// "~/.local/bin/garden to bin/garden"
+expect('~/.local/bin/garden \u043d\u0430 bin/garden', ['~/.local/bin/garden']);
 expect('Merged into main (295fb6f); see docs/design/card-tabs-and-look.md, "Keys".', ['docs/design/card-tabs-and-look.md']);
 expect('The server reads web/js/*.js on every request, so a reload shows an edit.', ['web/js/*.js']);
 expect('Rule 80/20/0, 24/7 support, HTTP/1.1 and TCP/IP: none of them is a path.', []);
