@@ -129,7 +129,7 @@ The gear is not shown with the kitty terminal, nor while the map server is older
 
 ## The time of each message
 
-In a topic session, a green line with the date and time, such as `2026-10-12 23:10:20`, stands above each of
+In a topic session, a green line with the date and time, such as `> 2026-10-12 23:10:20`, stands above each of
 your messages and above the start of each of the agent's replies, in the computer's own time zone. It is the
 time Claude Code recorded for the message in the session's file, so a session that is opened again shows
 when each message was written, not when it was opened; a message that has just arrived shows the moment it

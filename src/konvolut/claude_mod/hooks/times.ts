@@ -1,4 +1,4 @@
-// The date and time of each message in a topic session's terminal: a green line, "2026-10-12 23:10:20" in the
+// The date and time of each message in a topic session's terminal: a green line, "> 2026-10-12 23:10:20" in the
 // computer's own time zone, above each of the owner's messages and above the start of each of the agent's replies.
 // Claude Code keeps the time of every row in the session's transcript file (one JSON line a row, its "uuid" and
 // "timestamp"), and a message row is drawn with that row's id (the render's requestId), so a resumed session shows
@@ -74,7 +74,22 @@ async function timeOf($: EngineInterface, id: string): Promise<number | undefine
 
 type Site = Parameters<EngineInterface['ui']['resolve']>[0] & { requestId: string; surface: string }
 
-async function withTime($: EngineInterface, e: Site, node: RenderElement): Promise<RenderElement> {
+// How the line goes with the row Claude Code draws (looked at in Claude Code 2.1.337):
+// - 'on': the row starts with its own blank line (the person's message in both views; the opening block of a
+//   reply in the normal view): the time is painted on that line, and a blank line of the mod's own goes above, so
+//   the time sits on its message and not under the row before. Painted after the row, so nothing of the row covers
+//   it.
+// - 'above': the row starts with its text (the opening block of a reply in the detailed view, ctrl+o, where Claude
+//   Code's own short time and model stand on a line of their own above it): the time goes on a line just above.
+// - 'apart': rows whose shape was not looked at (a background task's notification, a message from another agent):
+//   a blank line, the time, then the row, which can cover nothing.
+type Place = 'on' | 'above' | 'apart'
+
+// whether the transcript is drawn in full (the detailed view, ctrl+o, or --verbose): the person's message rows say
+// so (isExpanded), a reply's rows do not, and the rows are drawn from the top, a message before its reply
+let expanded = false
+
+async function withTime($: EngineInterface, e: Site, node: RenderElement, place: Place): Promise<RenderElement> {
   if (e.surface !== 'terminal') return node
   let ms: number | undefined
   try {
@@ -83,13 +98,20 @@ async function withTime($: EngineInterface, e: Site, node: RenderElement): Promi
     return node
   }
   const { Box, Text } = $.ui.resolve(e)
-  return (h(Box, { flexDirection: 'column' }, h(Text, { color: 'green' }, stamp(ms)), node) as RenderElement | null) ?? node
+  const text = h(Text, { color: 'green' }, '> ' + stamp(ms))
+  const tree = place === 'on'
+    ? h(Box, { flexDirection: 'column', marginTop: 1 }, node, h(Box, { position: 'absolute', top: 0, left: 0 }, text))
+    : h(Box, { flexDirection: 'column', marginTop: place === 'apart' ? 1 : 0 }, text, node)
+  return (tree as RenderElement | null) ?? node
 }
 
 export function registerTimes(on: On): void {
-  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => withTime($, e, await next(e)))
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
+    if (e.surface === 'terminal') expanded = e.props.isExpanded    // another surface has views of its own
+    return withTime($, e, await next(e), e.props.origin.kind === 'composer' ? 'on' : 'apart')
+  })
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     const node = await next(e)
-    return e.props.isFirstOfReply ? withTime($, e, node) : node
+    return e.props.isFirstOfReply ? withTime($, e, node, expanded ? 'above' : 'on') : node
   })
 }

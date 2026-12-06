@@ -1,6 +1,6 @@
 // claude plugin test on this folder (tests/test_claude_mod.py runs it): the date and time line above the messages,
 // from an invented transcript served through $.fs.stat and $.fs.read, and the session's path from $.session.info.
-import type { On } from 'claude-code'
+import type { On, PromptOrigin } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
 import { addLines, stamp } from './times'
 
@@ -31,9 +31,10 @@ function transcript(on: On, path: string, file: { text: string }) {
   })
 }
 
-async function user($: Engine, requestId: string, surface: 'terminal' | 'desktop' = 'terminal') {
+async function user($: Engine, requestId: string, surface: 'terminal' | 'desktop' = 'terminal', isExpanded = false,
+  origin: PromptOrigin = { kind: 'composer' }) {
   return $.ui.mount({ plugin: 'konvolut', surface, component: 'UserMessage', requestId,
-    props: { text: 'Plant the beans', origin: { kind: 'composer' }, isExpanded: false } })
+    props: { text: 'Plant the beans', origin, isExpanded } })
 }
 
 async function reply($: Engine, requestId: string, isFirstOfReply: boolean) {
@@ -53,30 +54,72 @@ test('a date and time is the local "YYYY-MM-DD HH:MM:SS"', () => {
 test('the rows of a transcript text give their times; the unfinished last line is handed back', () => {
   const times = new Map<string, number>()
   const rest = addLines(times, [row('u1', SOW), 'not json "timestamp"', '{"type":"mode","mode":"x"}',
-    JSON.stringify({ uuid: 'u2', timestamp: 'no time' }), row('a1', REPLY, 'assistant'), '{"uuid":"u3","times'].join('\n'))
+    JSON.stringify({ uuid: 'u2', timestamp: 'no time' }), row('a1', REPLY, 'assistant'),
+    '{"uuid":"u3","times'].join('\n'))
   expect([...times.entries()]).toEqual([['u1', SOW], ['a1', REPLY]])
   expect(rest).toBe('{"uuid":"u3","times')
 })
 
 test('a message and the start of a reply show the time of their transcript row in green', async ($, on) => {
-  transcript(on, '/s/one.jsonl', { text: [row('u1', SOW), row('a1', REPLY, 'assistant'), row('a2', REPLY, 'assistant'), '']
-    .join('\n') })
+  transcript(on, '/s/one.jsonl', { text: [row('u1', SOW), row('a1', REPLY, 'assistant'),
+    row('a2', REPLY, 'assistant'), ''].join('\n') })
   const ask = await user($, 'u1')
-  expect(await shown($, ask)).toEqual(['2026-10-12 23:10:20'])
+  expect(await shown($, ask)).toEqual(['> 2026-10-12 23:10:20'])
   expect((await ask.drawn()).type).toBe('Box')
-  expect(await shown($, await reply($, 'a1', true))).toEqual(['2026-10-12 23:10:31'])
+  expect(await shown($, await reply($, 'a1', true))).toEqual(['> 2026-10-12 23:10:31'])
   // the rest of a reply (a block that does not open it) gets no line of its own
   expect(await shown($, await reply($, 'a2', false))).toEqual([])
+})
+
+type Tree = { type: string; props?: Record<string, unknown>; children?: Tree[] }
+
+/** Where the line is drawn: painted on the row's own first line, on a line just above the row, or apart. */
+async function place(ui: { drawn: () => Promise<unknown> }): Promise<string> {
+  const t = await ui.drawn() as Tree
+  const kids = t.children ?? []
+  if (t.type !== 'Box') return 'none'
+  const over = kids[1]?.props ?? {}
+  if (kids[1]?.type === 'Box' && over.position === 'absolute') {
+    // on the row's first line: at its top left corner, painted after the row
+    return (over.top === 0 && over.left === 0 && kids[0]?.type !== 'Text' ? 'on ' : 'on? ') + String(t.props?.marginTop)
+  }
+  return (kids[0]?.type === 'Text' ? 'above ' : '? ') + String(t.props?.marginTop ?? 0)
+}
+
+test('the line takes the blank first line of a message and of a reply in the normal view', async ($, on) => {
+  transcript(on, '/s/places.jsonl', { text: [row('u1', SOW), row('a1', REPLY, 'assistant'), ''].join('\n') })
+  expect(await place(await user($, 'u1'))).toBe('on 1')
+  expect(await place(await reply($, 'a1', true))).toBe('on 1')
+})
+
+test('in the detailed view a reply starts with its text: the line goes just above it', async ($, on) => {
+  transcript(on, '/s/detailed.jsonl', { text: [row('u1', SOW), row('a1', REPLY, 'assistant'),
+    row('a1b', REPLY, 'assistant'), row('u2', SOW), row('a2', REPLY, 'assistant'), ''].join('\n') })
+  expect(await place(await user($, 'u1', 'terminal', true))).toBe('on 1')
+  expect(await place(await reply($, 'a1', true))).toBe('above 0')
+  // a message drawn on another surface (a remote app) says nothing of the terminal's view
+  await user($, 'd1', 'desktop')
+  expect(await place(await reply($, 'a1b', true))).toBe('above 0')
+  // back in the normal view, the next message says so
+  expect(await place(await user($, 'u2'))).toBe('on 1')
+  expect(await place(await reply($, 'a2', true))).toBe('on 1')
+})
+
+test('a row of another kind (a background task\'s notification) gets the line apart from it', async ($, on) => {
+  transcript(on, '/s/apart.jsonl', { text: row('n1', SOW) + '\n' })
+  const ui = await user($, 'n1', 'terminal', false, { kind: 'task-notification' })
+  expect(await place(ui)).toBe('above 1')
+  expect(await shown($, ui)).toEqual(['> 2026-10-12 23:10:20'])
 })
 
 test('a row the file does not hold yet shows the time it is drawn; a row added later is read on', async ($, on) => {
   const file = { text: row('u1', SOW) + '\n' }
   transcript(on, '/s/two.jsonl', file)
   mock.clock(on, { now: local(2026, 12, 6, 1, 32, 55) })
-  expect(await shown($, await user($, 'u1'))).toEqual(['2026-10-12 23:10:20'])
-  expect(await shown($, await user($, 'new'))).toEqual(['2026-12-06 01:32:55'])
+  expect(await shown($, await user($, 'u1'))).toEqual(['> 2026-10-12 23:10:20'])
+  expect(await shown($, await user($, 'new'))).toEqual(['> 2026-12-06 01:32:55'])
   file.text += row('u2', REPLY) + '\n'
-  expect(await shown($, await user($, 'u2'))).toEqual(['2026-10-12 23:10:31'])
+  expect(await shown($, await user($, 'u2'))).toEqual(['> 2026-10-12 23:10:31'])
 })
 
 test('a transcript larger than one read is read in ranges, a row across their edge included', async ($, on) => {
@@ -89,16 +132,16 @@ test('a transcript larger than one read is read in ranges, a row across their ed
   const edge = row('edge', SOW)
   expect([before.length, before.length + edge.length > 4000000]).toEqual([4000000 - 50, true])
   transcript(on, '/s/big.jsonl', { text: before + edge + '\n' + filler.repeat(20) + row('last', REPLY) + '\n' })
-  expect(await shown($, await user($, 'edge'))).toEqual(['2026-10-12 23:10:20'])
-  expect(await shown($, await user($, 'last'))).toEqual(['2026-10-12 23:10:31'])
+  expect(await shown($, await user($, 'edge'))).toEqual(['> 2026-10-12 23:10:20'])
+  expect(await shown($, await user($, 'last'))).toEqual(['> 2026-10-12 23:10:31'])
 })
 
 test('a transcript replaced by a shorter one is read again from its start', async ($, on) => {
   const file = { text: row('u1', SOW) + '\n' + row('u2', SOW) + '\n' }
   transcript(on, '/s/three.jsonl', file)
-  expect(await shown($, await user($, 'u1'))).toEqual(['2026-10-12 23:10:20'])
+  expect(await shown($, await user($, 'u1'))).toEqual(['> 2026-10-12 23:10:20'])
   file.text = row('n1', REPLY) + '\n'
-  expect(await shown($, await user($, 'n1'))).toEqual(['2026-10-12 23:10:31'])
+  expect(await shown($, await user($, 'n1'))).toEqual(['> 2026-10-12 23:10:31'])
 })
 
 test('no line where the transcript cannot be read: no time is known, the clock\'s would make the row look new',
@@ -132,7 +175,7 @@ test('a reading that failed is tried again by the next row', async ($, on) => {
   on('fs.read', (_, e) => ({ value: file.text.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.text.length)) }))
   expect(await shown($, await user($, 'u1'))).toEqual([])
   fail = false
-  expect(await shown($, await reply($, 'u1', true))).toEqual(['2026-10-12 23:10:20'])
+  expect(await shown($, await reply($, 'u1', true))).toEqual(['> 2026-10-12 23:10:20'])
 })
 
 test('no line on a surface other than the terminal', async ($, on) => {

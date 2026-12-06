@@ -27,10 +27,25 @@ cannot give what was asked, and `timeFormat` would also change every other time 
 [topic-references.md](topic-references.md)) hooks the drawing of two kinds of rows (`ui.render`): every
 user-role row (`UserMessage`: the owner's message, a background task's notification, a message from another
 agent) and the block that opens an agent's reply (`AssistantMessage` with `isFirstOfReply`; the rest of a
-reply gets no line of its own). Around what Claude Code draws, it puts one green line above, on the terminal
-only (other surfaces, such as the desktop or phone apps of a remote session, draw rows their own way). The
-colour is the plain name `green`, which Claude Code turns into a soft green that reads on light and dark
-themes.
+reply gets no line of its own). Around what Claude Code draws, it puts one green line, `> ` and the date and
+time, on the terminal only (other surfaces, such as the desktop or phone apps of a remote session, draw rows
+their own way). The colour is the plain name `green`, which Claude Code turns into a soft green that reads on
+light and dark themes.
+
+**2a. Where the line goes.** Claude Code starts a message row with a blank line. A first version put the time
+above the whole row, so it stood right under the row before and a blank line apart from its own message (the
+owner saw it stick to the previous message). Now the time is painted on that blank line, as a box placed over
+it (`position: "absolute"`), and the mod adds a blank line of its own above, so the time sits right on its
+message. It is painted after the row: in the detailed view (ctrl+o) Claude Code draws its own short time and
+model at the right end of a line, with the spaces before them, which covered a time painted first. The row's
+shape differs by kind and view, as seen in Claude Code 2.1.337: the owner's message has the blank line in both
+views; the opening block of a reply has it in the normal view only, while in the detailed view it starts with
+its text under Claude Code's own time line, so there the time goes on a line of its own just above it. A
+render of a reply does not say which view it is in; the owner's message rows do (`isExpanded`), and rows are
+drawn from the top, so the mod keeps the last answer of a row drawn on the terminal (another surface, such as a
+remote app, has views of its own). Rows whose shape was not looked at (a background task's
+notification, a message from another agent) get a blank line, the time, then the row, which can cover
+nothing. The `>` sets the line apart from the text of the messages.
 
 **3. The time comes from the session file.** A row is drawn with its id, which is the `uuid` of its line in the
 session's transcript, and that line has the row's `timestamp`; the transcript's path comes from
@@ -56,7 +71,10 @@ time zone and needs no setting.
 
 The mod's tests (`claude plugin test`) cover the format, the rows of a transcript text (lines that are not
 JSON, rows without an id or a valid time, an unfinished last line), the green line above a message and above
-the opening block of a reply and none above the rest of a reply, a row not yet in the file (the time of the
+the opening block of a reply and none above the rest of a reply, where the line goes (on the blank first line
+of a message and of a reply in the normal view, painted after the row with a blank line above; just above a
+reply in the detailed view and back after it; apart from a background task's notification), a row not yet in
+the file (the time of the
 mocked clock) and one added to the file later, a file larger than one read with a row across the edge of
 two ranges, a file replaced by a shorter one, no line (with a working clock) when the file cannot be read or
 the session keeps none, a failed reading tried again by the next row, no line when the clock fails, and none
@@ -67,20 +85,28 @@ A live check ran a real Claude Code 2.1.337 in a scratch folder with the mod giv
 a stand-in for the model API on 127.0.0.1 that answers every message with a fixed reply: an invented
 resumed conversation showed `2026-10-12 23:10:20` and `2026-10-12 23:10:31` (its October times in local
 summer time) above the message and the reply; a new message and its reply showed the time they arrived;
-after a restart they showed the file's times; the colour was a green. A resumed invented transcript of
-72 MB opened as fast with the mod as without it (about half a second until the last reply showed), and the
-times filled in within three seconds.
+after a restart they showed the file's times; the colour was a green. The stand-in also answered with a tool
+call (a harmless `echo` in the scratch folder): the text before the call and the text after it each got their
+own line, the tool's row none. In the normal view each line stood on its message with a blank line above, also
+after a restart; in the detailed view the line of a reply stood just under Claude Code's own time line, above
+the reply's text. The owner saw the first version in a topic session of the live map. A resumed invented
+transcript of 72 MB opened as fast with the mod as without it (about half a second until the last reply
+showed), and the times filled in within three seconds.
 
+The code review (Codex) of the placement found that a message drawn on another surface could change the view the
+mod keeps for the terminal, and that the tests did not check where on the row the line is painted; both fixed.
 The code review (Codex) found that a transcript that could not be read gave every row the clock's time;
 fixed as decision 4 says. Its other finding, a file replaced by a shorter one that keeps a row's id with
 another time, was not taken: Claude Code gives every row a new id and never changes a row's time.
 
 ## Open items and risks
 
-- **Not tried live:** kitty and the terminal of the map window, replies with tool calls (whether every text
-  block after a tool call counts as opening a reply), notifications of background tasks and messages from
-  other agents (their rows' ids are expected in the main transcript; a row whose id is not there shows the
-  time it is drawn).
+- **Not tried live:** notifications of background tasks and messages from other agents (their rows' ids are
+  expected in the main transcript; a row whose id is not there shows the time it is drawn), and the second
+  version's placement in kitty and in the terminal of the map window (the check ran Claude Code in a plain
+  tmux session).
+- **Placement follows what Claude Code 2.1.337 draws.** If a later version stops starting message rows with a
+  blank line, the time would cover a message's first line; the tests cannot see that, only a look can.
 - **A very long transcript** is read whole once when a session opens; 72 MB took under three seconds in the
   check, during which the rows show without times.
 - **Early access.** Mods are marked as early access in Claude Code; if an update changes the render hooks or
