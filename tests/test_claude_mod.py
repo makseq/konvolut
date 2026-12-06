@@ -27,7 +27,8 @@ def test_every_session_is_started_with_the_mod(inst):
     for rel in claude.MOD_FILES:
         with open(os.path.join(inst.claude_mod_dir, rel), encoding='utf-8') as f:
             assert f.read() == source(rel), rel
-    assert sorted(os.listdir(os.path.join(inst.claude_mod_dir, 'hooks'))) == ['hooks.json', 'register.ts']  # no test
+    assert sorted(os.listdir(os.path.join(inst.claude_mod_dir, 'hooks'))) == ['hooks.json', 'register.ts',
+                                                                           'times.ts']   # no test files
     # a resumed session too
     os.makedirs(inst.session_dir(), exist_ok=True)
     open(os.path.join(inst.session_dir(), t['session'] + '.jsonl'), 'w').close()
@@ -69,6 +70,7 @@ def test_the_mod_passes_claude_plugin_validate():
     assert p.returncode == 0 and 'Validation passed' in out, out
     assert 'error TS' not in out, out                           # a type error is only a warning there
     assert 'prompt.autocomplete' in out and 'KONVOLUT_HOME, TOPIC_ID' in out, out
+    assert 'ui.render' in out and '$.session.info' in out, out    # the time above each message (times.ts)
 
 
 @pytest.mark.skipif(shutil.which('claude') is None, reason='claude is not installed, so the mod\'s tests do not run')

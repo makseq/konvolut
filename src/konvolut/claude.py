@@ -16,7 +16,7 @@ SESSION_COMMANDS = ('conclude', 'debt', 'done', 'drop', 'defer', 'reopen', 'keep
 # The Claude Code mod that lists the map's topics when "#" is typed in the prompt box (claude_mod/hooks/register.ts);
 # the files a session loads, its test stays in the repository.
 MOD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'claude_mod')
-MOD_FILES = ('.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/register.ts')
+MOD_FILES = ('.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/register.ts', 'hooks/times.ts')
 
 # Keeps a failed claude start visible instead of closing the session at once.
 PAUSE_ON_ERROR = ('"$@"; s=$?; if [ "$s" -ne 0 ]; then '

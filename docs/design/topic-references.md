@@ -1,8 +1,8 @@
 # Referring to a topic in a message: `#id`
 
-- **Status:** implemented and tested; not yet tried in a live Claude Code session (see "Open items and risks").
+- **Status:** implemented, tested, and tried in a live Claude Code session (2.1.337) on a test map.
 - **Date:** 2026-12-04.
-- **Commits:** none yet (branch `topic-refs`).
+- **Commits:** `d58274b`.
 - **Code:** `src/konvolut/claude_mod/` (the Claude Code mod: `.claude-plugin/plugin.json`, `hooks/hooks.json`,
   `hooks/register.ts`, and its tests `hooks/register.test.ts`), `src/konvolut/claude.py` (the copy in the map's
   run folder and `--plugin-dir`), `src/konvolut/context.py` (`parse_refs`, `refs_text`, the grants, the prompt
@@ -146,13 +146,16 @@ nothing changed, and runs `claude plugin validate` (no errors, the hook and the 
 listed) and `claude plugin test` on the mod. The mod's own tests check the rows for `#`, the filter by id and by
 name, the own topic left out, the kinds after a whole id and their filter, and no rows without a map or with
 an unreadable `state.json`. The mod was also type-checked with TypeScript against the declarations of Claude
-Code 2.1.333.
+Code 2.1.333. A live check ran a real Claude Code 2.1.337 session of a test map with no model reachable: Tab
+with no row highlighted takes the first row, Down then Tab or Enter takes the highlighted one, Esc closes the
+list, Enter with no row highlighted sends the message, the list shows five rows and scrolls, a taken topic
+offers the three kinds next (Tab twice gives `#x:all`), and the prompt hook ran before the failed model
+request; it found the queued-message defect and the two minor ones listed above.
 
 ## Open items and risks
 
-- **Not yet tried live.** Which key takes a row (Tab, or Down and Enter), whether Enter submits the message
-  while rows are shown but none is highlighted, and whether the two-step pick behaves as the declarations
-  describe have to be seen in a real interactive session.
+- **Not tried live:** kitty and the terminal of the map window (the check ran Claude Code in a plain tmux
+  session), and reading a real conversation through a grant.
 - **Older Claude Code.** Before 2.1.292 there are no mods; whether such a version still starts with a
   `--plugin-dir` whose hooks file names a module is not checked. Konvolut documents no minimum version of
   Claude Code.

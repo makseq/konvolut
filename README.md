@@ -143,6 +143,9 @@ has changed.
 `#garden:all`, `#garden:conclusions` or `#garden:sometimes` gives that one message what such a link would show,
 and the map stays as it is. [More](docs/guide/using-the-map.md#referring-to-a-topic-in-a-message)
 
+**The time of every message.** A green `2026-10-12 23:10:20` above each of your messages and each reply in
+a topic session, kept when the session is opened again. [More](docs/guide/terminal.md#the-time-of-each-message)
+
 **Live marks on the dots.** See which agents need you without opening their topics: a turning ring while
 an agent works, a red "?" when it asks you something, a small red dot when it has answered and you have
 not looked yet, and a number for background tasks still running. [More](docs/guide/using-the-map.md#marks-on-the-dots)

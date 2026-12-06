@@ -1,11 +1,12 @@
-// The list of the map's topics under Claude Code's prompt box: typing "#" in a topic session offers the other
-// topics of the map, and after a whole topic id the three types of a reference (#id:all, #id:conclusions,
-// #id:sometimes). Taking a row only writes text into the box: what a reference attaches to the message is the
+// Konvolut's mod for its topic sessions: the date and time of each message (times.ts), and the list of the map's
+// topics under Claude Code's prompt box: typing "#" in a topic session offers the other topics of the map, and
+// after a whole topic id the three types of a reference (#id:all, #id:conclusions, #id:sometimes). Taking a row only writes text into the box: what a reference attaches to the message is the
 // UserPromptSubmit hook's work (context.py), so a reference typed by hand works the same without this mod.
 // Konvolut copies this folder into the map's run folder and starts every topic session with --plugin-dir; the
 // session's environment names the map (KONVOLUT_HOME) and the topic (TOPIC_ID). Any failure (no map, state.json
 // unreadable) gives no rows: the box must never break.
 import type { PromptAutocompleteSuggestion, Register } from 'claude-code'
+import { registerTimes } from './times'
 
 type Topic = { id: string; label: string; name: string }
 
@@ -79,6 +80,7 @@ function rows(token: string, state: unknown, me: string): PromptAutocompleteSugg
 }
 
 export const register: Register = on => {
+  registerTimes(on)
   on('prompt.autocomplete', { token: /^#/ }, async ($, e, next) => {
     let mine: PromptAutocompleteSuggestion[] = []
     try {

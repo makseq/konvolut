@@ -17,7 +17,8 @@ User guide:
   the card, links between topics, referring to a topic in a message (`#id`), moving around the map,
   searching the conversations (Ctrl+F), the marks on the dots, and when sessions start.
 - [guide/terminal.md](guide/terminal.md): choosing the terminal, the terminal in the map window with its
-  tabs, keys and settings, selecting and copying, Shift+Enter, and access protection.
+  tabs, keys and settings, the time above each message, selecting and copying, Shift+Enter, and access
+  protection.
 - [guide/commands.md](guide/commands.md): the map commands, the card commands of topic sessions,
   `konvolut read`, and topic ids.
 - [guide/migrate.md](guide/migrate.md): bringing an old Claude Code session into a map, running it again
@@ -52,6 +53,8 @@ Design records:
 - [design/topic-references.md](design/topic-references.md): referring to a topic in a message (`#id`,
   `#id:all`, `#id:conclusions`, `#id:sometimes`): the list under Claude Code's input box (a Claude Code mod),
   what the message carries, and the grant that lets `konvolut read` show the topic until the next message.
+- [design/message-times.md](design/message-times.md): the green date and time above each message of a topic
+  session (the same mod), where the time comes from, and why Claude Code's own setting was not used.
 
 ## For contributors
 

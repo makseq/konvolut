@@ -1,0 +1,141 @@
+// claude plugin test on this folder (tests/test_claude_mod.py runs it): the date and time line above the messages,
+// from an invented transcript served through $.fs.stat and $.fs.read, and the session's path from $.session.info.
+import type { On } from 'claude-code'
+import { type Engine, expect, mock, test } from 'claude-code/testing'
+import { addLines, stamp } from './times'
+
+// epoch milliseconds of a local date and time, so the expected text holds in any time zone
+function local(y: number, mo: number, d: number, h: number, mi: number, s: number): number {
+  return new Date(y, mo - 1, d, h, mi, s).getTime()
+}
+
+function row(uuid: string, ms: number, type = 'user'): string {
+  return JSON.stringify({ parentUuid: null, type, message: { role: type, content: 'x' }, uuid,
+    timestamp: new Date(ms).toISOString() })
+}
+
+const SOW = local(2026, 10, 12, 23, 10, 20)
+const REPLY = local(2026, 10, 12, 23, 10, 31)
+
+/** A transcript file at path whose text the test may change; its size is its length (ASCII text). */
+function transcript(on: On, path: string, file: { text: string }) {
+  on('session.info', () => ({ value: { transcriptPath: path } }))
+  on('fs.stat', (_, e) => e.path === path
+    ? { value: { kind: 'file' as const, size: file.text.length, mtimeMs: 0, isLink: false } }
+    : { deny: 'no such file' })
+  on('fs.read', (_, e) => {
+    if (e.path !== path) return { deny: 'no such file' }
+    const offset = e.offset ?? 0
+    const length = Math.min(e.length ?? file.text.length, 4 * 1024 * 1024)
+    return { value: file.text.slice(offset, offset + length) }
+  })
+}
+
+async function user($: Engine, requestId: string, surface: 'terminal' | 'desktop' = 'terminal') {
+  return $.ui.mount({ plugin: 'konvolut', surface, component: 'UserMessage', requestId,
+    props: { text: 'Plant the beans', origin: { kind: 'composer' }, isExpanded: false } })
+}
+
+async function reply($: Engine, requestId: string, isFirstOfReply: boolean) {
+  return $.ui.mount({ plugin: 'konvolut', surface: 'terminal', component: 'AssistantMessage', requestId,
+    props: { text: 'Planted.', isFirstOfReply } })
+}
+
+async function shown($: Engine, ui: { findAll: Awaited<ReturnType<typeof user>>['findAll'] }): Promise<string[]> {
+  return (await ui.findAll({ type: 'Text' })).filter(t => t.props.color === 'green').map(t => t.text)
+}
+
+test('a date and time is the local "YYYY-MM-DD HH:MM:SS"', () => {
+  expect(stamp(SOW)).toBe('2026-10-12 23:10:20')
+  expect(stamp(local(2027, 1, 2, 3, 4, 5))).toBe('2027-01-02 03:04:05')
+})
+
+test('the rows of a transcript text give their times; the unfinished last line is handed back', () => {
+  const times = new Map<string, number>()
+  const rest = addLines(times, [row('u1', SOW), 'not json "timestamp"', '{"type":"mode","mode":"x"}',
+    JSON.stringify({ uuid: 'u2', timestamp: 'no time' }), row('a1', REPLY, 'assistant'), '{"uuid":"u3","times'].join('\n'))
+  expect([...times.entries()]).toEqual([['u1', SOW], ['a1', REPLY]])
+  expect(rest).toBe('{"uuid":"u3","times')
+})
+
+test('a message and the start of a reply show the time of their transcript row in green', async ($, on) => {
+  transcript(on, '/s/one.jsonl', { text: [row('u1', SOW), row('a1', REPLY, 'assistant'), row('a2', REPLY, 'assistant'), '']
+    .join('\n') })
+  const ask = await user($, 'u1')
+  expect(await shown($, ask)).toEqual(['2026-10-12 23:10:20'])
+  expect((await ask.drawn()).type).toBe('Box')
+  expect(await shown($, await reply($, 'a1', true))).toEqual(['2026-10-12 23:10:31'])
+  // the rest of a reply (a block that does not open it) gets no line of its own
+  expect(await shown($, await reply($, 'a2', false))).toEqual([])
+})
+
+test('a row the file does not hold yet shows the time it is drawn; a row added later is read on', async ($, on) => {
+  const file = { text: row('u1', SOW) + '\n' }
+  transcript(on, '/s/two.jsonl', file)
+  mock.clock(on, { now: local(2026, 12, 6, 1, 32, 55) })
+  expect(await shown($, await user($, 'u1'))).toEqual(['2026-10-12 23:10:20'])
+  expect(await shown($, await user($, 'new'))).toEqual(['2026-12-06 01:32:55'])
+  file.text += row('u2', REPLY) + '\n'
+  expect(await shown($, await user($, 'u2'))).toEqual(['2026-10-12 23:10:31'])
+})
+
+test('a transcript larger than one read is read in ranges, a row across their edge included', async ($, on) => {
+  const filler = JSON.stringify({ type: 'attachment', note: 'seed '.repeat(2000) }) + '\n'
+  let before = ''
+  while (before.length + filler.length < 3990000) before += filler
+  // a last line that ends 50 bytes before the edge of the first range (4,000,000 bytes): the next row crosses it
+  const pad = JSON.stringify({ type: 'attachment', note: '' })
+  before += pad.slice(0, -2) + 'p'.repeat(4000000 - 50 - before.length - pad.length - 1) + '"}\n'
+  const edge = row('edge', SOW)
+  expect([before.length, before.length + edge.length > 4000000]).toEqual([4000000 - 50, true])
+  transcript(on, '/s/big.jsonl', { text: before + edge + '\n' + filler.repeat(20) + row('last', REPLY) + '\n' })
+  expect(await shown($, await user($, 'edge'))).toEqual(['2026-10-12 23:10:20'])
+  expect(await shown($, await user($, 'last'))).toEqual(['2026-10-12 23:10:31'])
+})
+
+test('a transcript replaced by a shorter one is read again from its start', async ($, on) => {
+  const file = { text: row('u1', SOW) + '\n' + row('u2', SOW) + '\n' }
+  transcript(on, '/s/three.jsonl', file)
+  expect(await shown($, await user($, 'u1'))).toEqual(['2026-10-12 23:10:20'])
+  file.text = row('n1', REPLY) + '\n'
+  expect(await shown($, await user($, 'n1'))).toEqual(['2026-10-12 23:10:31'])
+})
+
+test('no line where the transcript cannot be read: no time is known, the clock\'s would make the row look new',
+  async ($, on) => {
+    on('session.info', () => ({ value: { transcriptPath: '/s/four.jsonl' } }))
+    on('fs.stat', () => ({ deny: 'no such file' }))
+    mock.clock(on, { now: local(2026, 12, 6, 1, 32, 55) })
+    const ui = await user($, 'u1')
+    expect(await shown($, ui)).toEqual([])
+    expect((await ui.drawn()).type).not.toBe('Box')
+  })
+
+test('no line in a session that keeps no transcript', async ($, on) => {
+  on('session.info', () => ({ value: { transcriptPath: '' } }))
+  mock.clock(on, { now: local(2026, 12, 6, 1, 32, 55) })
+  expect(await shown($, await user($, 'u1'))).toEqual([])
+})
+
+test('no line when the clock fails for a row not yet in the file', async ($, on) => {
+  transcript(on, '/s/six.jsonl', { text: row('u1', SOW) + '\n' })
+  on('clock.now', () => { throw new Error('no clock') })
+  expect(await shown($, await user($, 'new'))).toEqual([])
+})
+
+test('a reading that failed is tried again by the next row', async ($, on) => {
+  const file = { text: row('u1', SOW) + '\n' }
+  let fail = true
+  on('session.info', () => ({ value: { transcriptPath: '/s/seven.jsonl' } }))
+  on('fs.stat', () => fail ? { deny: 'busy' } : { value: { kind: 'file' as const, size: file.text.length, mtimeMs: 0,
+    isLink: false } })
+  on('fs.read', (_, e) => ({ value: file.text.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.text.length)) }))
+  expect(await shown($, await user($, 'u1'))).toEqual([])
+  fail = false
+  expect(await shown($, await reply($, 'u1', true))).toEqual(['2026-10-12 23:10:20'])
+})
+
+test('no line on a surface other than the terminal', async ($, on) => {
+  transcript(on, '/s/five.jsonl', { text: row('u1', SOW) + '\n' })
+  expect(await shown($, await user($, 'u1', 'desktop'))).toEqual([])
+})

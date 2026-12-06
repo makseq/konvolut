@@ -1,0 +1,95 @@
+// The date and time of each message in a topic session's terminal: a green line, "2026-10-12 23:10:20" in the
+// computer's own time zone, above each of the owner's messages and above the start of each of the agent's replies.
+// Claude Code keeps the time of every row in the session's transcript file (one JSON line a row, its "uuid" and
+// "timestamp"), and a message row is drawn with that row's id (the render's requestId), so a resumed session shows
+// the times the messages were written, not the time it was opened. The file is read once from the start and then
+// only what was added to it. A row the file does not hold yet (one that has just arrived) shows the time it is
+// drawn; when anything fails (no transcript, a read, the clock), the row is drawn as Claude Code draws it, with no
+// time.
+import type { EngineInterface, On, RenderElement } from 'claude-code'
+
+// $.fs.read gives at most 4 MiB at a time
+const CHUNK = 4000000
+
+type Index = { path: string; size: number; rest: string; times: Map<string, number> }
+
+let index: Index | undefined
+// one reading at a time: the first drawing of a resumed session asks for every row at once
+let reading: Promise<void> = Promise.resolve()
+
+function two(n: number): string {
+  return n < 10 ? '0' + n : String(n)
+}
+
+/** "YYYY-MM-DD HH:MM:SS" of epoch milliseconds, in the local time zone. */
+export function stamp(ms: number): string {
+  const d = new Date(ms)
+  return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' +
+    two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds())
+}
+
+/** Adds the uuid and time of each whole line of text to times; returns the unfinished last line. */
+export function addLines(times: Map<string, number>, text: string): string {
+  const lines = text.split('\n')
+  const rest = lines.pop() ?? ''
+  for (const line of lines) {
+    if (!line.includes('"timestamp"')) continue
+    try {
+      const row = JSON.parse(line) as { uuid?: unknown; timestamp?: unknown }
+      const ms = typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : NaN
+      if (typeof row.uuid === 'string' && !Number.isNaN(ms)) times.set(row.uuid, ms)
+    } catch {
+      // a line that is not JSON (a cut one at a range's edge holds no uuid anyway)
+    }
+  }
+  return rest
+}
+
+async function catchUp($: EngineInterface, path: string): Promise<void> {
+  if (!index || index.path !== path) index = { path, size: 0, rest: '', times: new Map() }
+  const { size } = await $.fs.stat(path)
+  if (size < index.size) index = { path, size: 0, rest: '', times: new Map() }     // a new file in its place
+  while (index.size < size) {
+    const length = Math.min(CHUNK, size - index.size)
+    const text = await $.fs.read(path, { offset: index.size, length })
+    index.rest = addLines(index.times, index.rest + text)
+    index.size += length
+  }
+}
+
+/** The time of the transcript row with this id, or undefined when the file was read and does not hold it (a row
+ * that has just arrived). Rejects when the session keeps no transcript or reading it failed: then no time is
+ * known, and the clock's would make an old row look new. A row's id and time never change, so a known one is
+ * not read again. */
+async function timeOf($: EngineInterface, id: string): Promise<number | undefined> {
+  const known = index?.times.get(id)
+  if (known !== undefined) return known
+  const path = (await $.session.info()).transcriptPath
+  if (!path) throw new Error('no transcript')
+  const run = reading.then(() => catchUp($, path))
+  reading = run.catch(() => undefined)        // the next reading goes on from where this one stopped
+  await run
+  return index?.path === path ? index.times.get(id) : undefined
+}
+
+type Site = Parameters<EngineInterface['ui']['resolve']>[0] & { requestId: string; surface: string }
+
+async function withTime($: EngineInterface, e: Site, node: RenderElement): Promise<RenderElement> {
+  if (e.surface !== 'terminal') return node
+  let ms: number | undefined
+  try {
+    ms = (await timeOf($, e.requestId)) ?? await $.clock.now()
+  } catch {
+    return node
+  }
+  const { Box, Text } = $.ui.resolve(e)
+  return (h(Box, { flexDirection: 'column' }, h(Text, { color: 'green' }, stamp(ms)), node) as RenderElement | null) ?? node
+}
+
+export function registerTimes(on: On): void {
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => withTime($, e, await next(e)))
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    const node = await next(e)
+    return e.props.isFirstOfReply ? withTime($, e, node) : node
+  })
+}

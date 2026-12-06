@@ -3,7 +3,8 @@
 # The terminal
 
 This page covers the terminal where the topic sessions run: choosing its kind, the terminal in the map
-window with its tabs, keys and settings, copying text, and how it is protected.
+window with its tabs, keys and settings, the time shown above each message, copying text, and how it is
+protected.
 
 ## Choosing the terminal
 
@@ -125,6 +126,19 @@ The gear is not shown with the kitty terminal, nor while the map server is older
 - **A new session waits for its terminal.** A new session waits up to five seconds for its terminal to
   appear in the window before Claude Code starts, so that it starts at the right size and draws its first
   screen once.
+
+## The time of each message
+
+In a topic session, a green line with the date and time, such as `2026-10-12 23:10:20`, stands above each of
+your messages and above the start of each of the agent's replies, in the computer's own time zone. It is the
+time Claude Code recorded for the message in the session's file, so a session that is opened again shows
+when each message was written, not when it was opened; a message that has just arrived shows the moment it
+appeared. In a long session the times may fill in a second or two after the messages show.
+
+It works the same in the map window and in kitty. It needs Claude Code 2.1.292 or newer: it is drawn by the
+Claude Code mod that Konvolut gives each session, in a session Konvolut started after the update (an open
+session gets it when it is started again). Claude Code's own detailed view (Ctrl+O) adds its own short time
+and model name next to a reply; the green line stays above it.
 
 ## Selecting and copying
 

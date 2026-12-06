@@ -211,9 +211,11 @@ All knowledge of that format is in one file, `src/konvolut/sessions.py`, which i
 The rest uses documented features of Claude Code only: command line options, hooks (SessionStart,
 UserPromptSubmit, Stop, StopFailure, PreToolUse for the AskUserQuestion and ExitPlanMode tools, and
 PermissionRequest) and settings, and one Claude Code mod: the list of topics that `#` opens in the input
-box (see [Referring to a topic in a message](using-the-map.md#referring-to-a-topic-in-a-message)). Mods
-are new in Claude Code (2.1.292) and marked as early access, so an update may change what the list needs;
-references typed by hand do not depend on it.
+box (see [Referring to a topic in a message](using-the-map.md#referring-to-a-topic-in-a-message)) and the
+time above each message (see [The time of each message](terminal.md#the-time-of-each-message)), for which
+the mod reads two fields of each row of the session file (its id and time). Mods are new in Claude Code
+(2.1.292) and marked as early access, so an update may change what the list and the times need; references
+typed by hand do not depend on it.
 
 The one exception is the card's requests to a session (see
 [Working the card](using-the-map.md#working-the-card)): the map types them into the session's terminal only
@@ -239,8 +241,9 @@ a few additions of its own, for that session only:
   create one without your consent). It also asks the session to answer in the language you write in.
 - **The map's history folder** as an extra folder the session may read (`--add-dir`).
 - **A Claude Code mod** (`run/claude-mod/`, given with `--plugin-dir`, for that session only): the list of
-  the map's topics that `#` opens in the input box. Nothing is installed in Claude Code; the folder is a
-  copy of `src/konvolut/claude_mod/` of the checkout, refreshed when a session starts.
+  the map's topics that `#` opens in the input box, and the green date and time above each message. Nothing
+  is installed in Claude Code; the folder is a copy of `src/konvolut/claude_mod/` of the checkout, refreshed
+  when a session starts.
 - **Three environment variables**: `TOPIC_ID` (the topic's id), `TOPIC_TITLE` (its short name) and
   `KONVOLUT_HOME` (the map folder).
 

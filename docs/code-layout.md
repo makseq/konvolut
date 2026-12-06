@@ -29,8 +29,9 @@ src/konvolut/
   claude.py             claude command line, hooks and permissions of a topic session, and the copy of the
                         Claude Code mod each session is started with
   claude_mod/           that mod (TypeScript run by Claude Code itself, no build step): typing "#" in a
-                        session's input box lists the map's other topics (hooks/register.ts); its tests
-                        (hooks/register.test.ts) run with `claude plugin test`
+                        session's input box lists the map's other topics (hooks/register.ts), and a green
+                        date and time stands above each message (hooks/times.ts, from the session file);
+                        its tests (hooks/*.test.ts) run with `claude plugin test`
   commands.py           the session commands
   delivery.py           requests of the card's buttons to a topic's session: the queue, the thread that
                         types them in, when they are finished
