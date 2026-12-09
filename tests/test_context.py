@@ -389,6 +389,61 @@ def test_the_start_hook_records_the_process_start(home, inst, tmp_path):
     assert start['session'] is None
 
 
+def test_a_fork_moves_the_start_mark_and_a_spare_changes_nothing(home, inst, tmp_path):
+    # /bg sends the conversation to a background session: a process of the background service goes on with it in a
+    # new file under a new id (SessionStart "fork"), and the service starts a spare process, with the same hooks,
+    # for the next one: a new, empty session under an id of its own ("startup"), which holds no conversation of the
+    # topic. (The map starts a topic's new session under the topic's own id.)
+    own = '00000000-0000-4000-8000-000000000000'          # garden's session in the test map
+    old, new = tmp_path / 'old.jsonl', tmp_path / 'new.jsonl'
+    old.write_text('{"type":"user"}\n' * 5)
+    new.write_text('{"type":"user"}\n' * 9)
+    delivered = context.delivered_path(inst, 'garden')
+
+    def start_with(source, path, sid):
+        stdin = json.dumps({'hook_event_name': 'SessionStart', 'source': source, 'transcript_path': str(path),
+                            'session_id': sid})
+        return hook(home, 'hook-start', 'garden', stdin=stdin)
+
+    def marks():    # a mark or the delivery record written again, even the same, has a new time or a new file
+        return [context.activity_mark(inst, 'garden', k) for k in ('start', 'ask')] + \
+            [context.activity_time(inst, 'garden', 'prompt'), open(delivered).read(), os.stat(delivered).st_ino]
+
+    assert start_with('resume', old, own)[0] == 0
+    assert hook(home, 'hook-prompt', 'garden', context.MARK_ARG)[0] == 0
+    assert hook(home, 'hook-ask', 'garden', stdin=ask_input())[0] == 0
+    before = marks()
+    # the spare: no output, no mark, nothing counted as delivered to the topic's session
+    assert start_with('startup', tmp_path / 'spare.jsonl', '00000000-0000-4000-8000-000000000002') == (0, '', '')
+    assert marks() == before
+    # the fork: the start mark names the new file, read from its size then; the turn's message and question stay
+    t0 = time.time()
+    code, out, _ = start_with('fork', new, '00000000-0000-4000-8000-000000000003')
+    assert code == 0 and out.startswith('# Konvolut: fresh card of topic')
+    start = context.activity_mark(inst, 'garden', 'start')
+    assert start['session'] == '00000000-0000-4000-8000-000000000003' and start['offset'] == new.stat().st_size
+    assert t0 <= start['time'] <= time.time()
+    assert context.activity_mark(inst, 'garden', 'ask') == before[1]
+    assert context.activity_time(inst, 'garden', 'prompt') == before[2]
+    # a session cleared or resumed under another id is the topic's: it goes on in a new file
+    start_with('clear', new, '00000000-0000-4000-8000-000000000004')
+    assert context.activity_mark(inst, 'garden', 'start')['session'] == '00000000-0000-4000-8000-000000000004'
+    assert context.activity_time(inst, 'garden', 'prompt') is None
+    # a new session under the topic's own id is the topic's (the map started it)
+    code, out, _ = start_with('startup', tmp_path / 'fresh.jsonl', own)
+    assert out.startswith('# Konvolut: fresh card of topic')
+    assert context.activity_mark(inst, 'garden', 'start')['session'] == own
+    # and so is one whose map cannot be read: the start is taken as the topic's, as before
+    with open(inst.state_path) as f:
+        kept = f.read()
+    with open(inst.state_path, 'w') as f:
+        f.write('{"topics": [')
+    start_with('startup', tmp_path / 'other.jsonl', '00000000-0000-4000-8000-000000000005')
+    assert context.activity_mark(inst, 'garden', 'start')['session'] == '00000000-0000-4000-8000-000000000005'
+    with open(inst.state_path, 'w') as f:
+        f.write(kept)
+
+
 def test_hooks_never_fail(home, inst):
     # unknown topic, broken delivered file, broken card
     assert hook(home, 'hook-prompt', 'pond') == (0, '', '')

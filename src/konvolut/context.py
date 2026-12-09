@@ -40,10 +40,11 @@ of an answer, or resumed after Esc, does not show as working.
 <topic id>.ask (JSON {time, tool_use_id, tool_name, subagent, offset, session}): the agent asks the owner
 something (PreToolUse of AskUserQuestion and ExitPlanMode, PermissionRequest of any tool); the session file, read
 on from its size then (offset), tells when he has answered. <topic id>.start (JSON {time, offset, session}): when
-the session's Claude Code process started or was resumed or cleared, and the size of its session file then;
-background work of an earlier process is gone. session: the id of the session file Claude Code was writing (after
-/clear it goes on in a new file under a new id, not the topic's), or null. Both are made or dropped by the hooks
-only.
+the session's Claude Code process started or was resumed or cleared, or its conversation was forked (/bg: sent to a
+background session), and the size of its session file then; background work of an earlier process is gone.
+session: the id of the session file Claude Code was writing (after /clear or a fork it goes on in a new file under a
+new id, not the topic's), or null. A spare process of the background service leaves no mark (foreign_start). Both
+are made or dropped by the hooks only.
 """
 import datetime
 import json
@@ -1149,6 +1150,7 @@ def startup_text(inst, t):
 
 MARK_ARG = 'mark'                       # hook-prompt TOPIC_ID mark: leave the message mark
 FRESH_SOURCES = ('startup', 'resume', 'clear')   # not 'compact': an automatic one comes in the middle of a turn
+FORK_SOURCE = 'fork'        # the conversation goes on in a new file under a new id (/bg, or after /login)
 ASK_TOOLS = ('AskUserQuestion', 'ExitPlanMode')  # their PreToolUse hook already left the mark, with the call's id
 
 
@@ -1204,13 +1206,35 @@ def _session_size(data):
         return None
 
 
+def foreign_start(inst, tid, data):
+    """Whether this SessionStart starts no conversation of the topic: a new session (source 'startup') under another
+    id than the topic's own, which the map gives every new session of a topic (--session-id). It comes from a process
+    that only has the topic's hooks: a spare of Claude Code's background service, started ahead of the next
+    background session with the settings of the session that last sent one there (/bg), and kept idle; when a
+    conversation is sent there, the same process starts again with source 'fork'. (The service's variable
+    CLAUDE_CODE_SESSION_KIND=bg does not reach the processes it starts, so it cannot tell.)"""
+    sid = _session_id(data or {})
+    if (data or {}).get('source') != 'startup' or sid is None:
+        return False
+    try:
+        t = topics_by_id(MapState(inst).load()).get(tid)
+    except Exception:   # noqa: BLE001 - a map that cannot be read: the start is taken as the topic's, as before
+        return False
+    return t is not None and sid != t.get('session')
+
+
 def record_start(inst, tid, data):
     """SessionStart: a session that starts, is resumed or cleared answers nothing and asks nothing yet; its
-    process starts now (data: the hook's input; source 'compact' or unknown changes nothing)."""
-    if (data or {}).get('source') not in FRESH_SOURCES:
+    process starts now. One forked goes on in a new file under a new id (/bg sends it to a background session,
+    a new process; a fork in the same process was seen after /login): the start mark names it, the marks of its
+    message and question stay, as its turn may go on there. Tasks started before a fork in the same process are
+    no longer counted. (data: the hook's input; source 'compact' or unknown changes nothing.)"""
+    source = (data or {}).get('source')
+    if source not in FRESH_SOURCES + (FORK_SOURCE,):
         return
-    clear_activity(inst, tid, 'prompt')
-    clear_activity(inst, tid, 'ask')
+    if source != FORK_SOURCE:
+        clear_activity(inst, tid, 'prompt')
+        clear_activity(inst, tid, 'ask')
     record_activity(inst, tid, 'start', {'offset': _session_size(data) or 0, 'session': _session_id(data)})
 
 
@@ -1256,10 +1280,10 @@ def _log_hook_error(inst, kind, tid, e):
         pass
 
 
-def _marks(inst, kind, tid, mark):
-    """The map's time marks of this hook call."""
+def _marks(inst, kind, tid, mark, data=None):
+    """The map's time marks of this hook call (data: the input of hook-start, read before)."""
     if kind == 'hook-start':
-        record_start(inst, tid, hook_input())
+        record_start(inst, tid, data)
     elif kind == 'hook-ask':
         record_ask(inst, tid, hook_input())
     elif kind == 'hook-stop' or mark:
@@ -1301,7 +1325,11 @@ def run_hook(make_instance, kind, tid, mark=False, home=None):
                 keep = _busy(home, tid, transcript)
                 if not keep:
                     _drop_grants(home, None, kind, tid)
+        elif kind == 'hook-start':
+            data = hook_input()
         inst = make_instance()
+        if kind == 'hook-start' and foreign_start(inst, tid, data):
+            os._exit(0)         # no conversation of the topic: nothing to mark, to tell or to count as delivered
         refs = ''
         if kind == 'hook-prompt':
             # the grants of the previous message never outlive it (again with the folder the map has, as home may
@@ -1312,7 +1340,7 @@ def run_hook(make_instance, kind, tid, mark=False, home=None):
                 _drop_grants(inst.home, inst, kind, tid)
         # first and on its own: the map's marks and the session's text must not take each other down
         try:
-            _marks(inst, kind, tid, mark)
+            _marks(inst, kind, tid, mark, data)
         except Exception as e:   # noqa: BLE001
             _log_hook_error(inst, kind, tid, e)
         if kind == 'hook-prompt':

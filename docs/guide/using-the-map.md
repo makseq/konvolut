@@ -429,7 +429,9 @@ explains the lines and marks, and hovering a dot lists them in words.
 - **A number on the dot** while background tasks of the session run (commands, monitors, agents, workflows
   or tool calls it moved to the background): their count, "9+" above nine. The ring turns too, also when
   the agent itself has finished its answer. Only tasks started since the session was last started count:
-  none survives its Claude Code process.
+  none survives its Claude Code process. A session that Claude Code moves to a new file (you send it to the
+  background with `/bg`, or it forks it, as seen after a new `/login`) counts the tasks it starts from then
+  on.
 - **The number of open debts** at the upper right of the dot (a quiet 0 when there are none).
 - **The word "starting" or "queued"** under the topic's name while its session is starting or waits its
   turn (see [When sessions start](#when-sessions-start)).
