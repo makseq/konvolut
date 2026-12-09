@@ -64,6 +64,20 @@ line is drawn rather than the clock's time, which would make an old row look new
 reading again. When the clock fails, the row is drawn as Claude Code draws it, without a line. A row's id and
 time never change, so a time once read is not checked against the file again.
 
+**4a. A row keeps the time it was first shown with, and a forked session is read in its new file.** On
+2026-12-09 the owner saw times jump in a session of a live map: replies written after midnight showed 07:05,
+the moment the owner came back and the rows were drawn again. That session had moved, while running, to a new
+transcript file under a new session id (a fork, which the file records as inherited after a login to the
+account); the rows that followed were not found in the file the mod read, so every drawing gave them the time of
+that drawing. The mod now keeps the clock's time a row the file does not hold was first shown with and gives it
+again when the row is drawn again (a resize, a scroll in the fullscreen layout, another view), until the file
+holds the row, whose own time then wins; two drawings of a row at once share one time. It reads the file named
+by the session's
+current id (`$.session.id()`) when that file is there, before the one `transcriptPath` names. After `/branch`,
+tried live, both name the new file; after the owner's fork, which could not be repeated here, the rows not being
+found point to `transcriptPath` still naming the old file. The kept times live in the mod's memory, so a reload
+of the mod (when its files change) starts them over.
+
 **5. Local time, fixed format.** The text is built from the date's local fields, so it follows the computer's
 time zone and needs no setting.
 
@@ -92,6 +106,12 @@ after a restart; in the detailed view the line of a reply stood just under Claud
 the reply's text. The owner saw the first version in a topic session of the live map. A resumed invented
 transcript of 72 MB opened as fast with the mod as without it (about half a second until the last reply
 showed), and the times filled in within three seconds.
+
+A further live check forked a session with `/branch` and drew it again by resizing the terminal: the rows kept
+their times, and the resumed rows showed the times from the new file. Its tests: a row not in the file keeps
+its first time when drawn again seven hours later and shows its own once the file holds it, two drawings of a
+row at once show one time, a session whose id names another file than `transcriptPath` is read in that file,
+and an id with no file of its own leaves the file `transcriptPath` names.
 
 The code review (Codex) of the placement found that a message drawn on another surface could change the view the
 mod keeps for the terminal, and that the tests did not check where on the row the line is painted; both fixed.

@@ -122,6 +122,68 @@ test('a row the file does not hold yet shows the time it is drawn; a row added l
   expect(await shown($, await user($, 'u2'))).toEqual(['> 2026-10-12 23:10:31'])
 })
 
+test('a row drawn again keeps the time it was first shown with, also one the file does not hold', async ($, on) => {
+  const file = { text: row('k1', SOW) + '\n' }
+  transcript(on, '/s/again.jsonl', file)
+  const clock = mock.clock(on, { now: local(2026, 12, 9, 0, 12, 6) })
+  const fresh = await reply($, 'k2', true)
+  expect(await shown($, fresh)).toEqual(['> 2026-12-09 00:12:06'])
+  await clock.advance(7 * 3600 * 1000)                    // the owner comes back in the morning; the row is drawn again
+  await fresh.redraw()
+  expect(await shown($, fresh)).toEqual(['> 2026-12-09 00:12:06'])
+  const old = await user($, 'k1')
+  await old.redraw()
+  expect(await shown($, old)).toEqual(['> 2026-10-12 23:10:20'])
+  // once the file holds the row, its own time is shown
+  file.text += row('k2', local(2026, 12, 9, 0, 12, 5), 'assistant') + '\n'
+  await fresh.redraw()
+  expect(await shown($, fresh)).toEqual(['> 2026-12-09 00:12:05'])
+})
+
+test('two drawings of a row at once show the same time, the one kept first', async ($, on) => {
+  transcript(on, '/s/overlap.jsonl', { text: row('m1', SOW) + '\n' })
+  let calls = 0
+  let release = () => {}
+  const held = new Promise<void>(r => { release = r })
+  on('clock.now', async () => {
+    calls += 1
+    if (calls === 1) {
+      await held                                          // the first drawing's clock answers last
+      return { value: local(2026, 12, 9, 0, 12, 7) }
+    }
+    release()
+    return { value: local(2026, 12, 9, 0, 12, 6) }
+  })
+  // a message and a reply block drawn with the same id at once: both ask for its time before either has it
+  const [a, b] = await Promise.all([user($, 'm2'), reply($, 'm2', true)])
+  expect([...await shown($, a), ...await shown($, b)]).toEqual(Array(2).fill('> 2026-12-09 00:12:06'))
+  await a.redraw()
+  expect(await shown($, a)).toEqual(['> 2026-12-09 00:12:06'])
+})
+
+test('after a fork the session goes on in the file of its new id, though transcriptPath names the old one',
+  async ($, on) => {
+    const files: Record<string, string> = { '/s/p/old.jsonl': row('o1', SOW) + '\n',
+      '/s/p/new.jsonl': row('o1', SOW) + '\n' + row('f1', REPLY, 'assistant') + '\n' }
+    on('session.info', () => ({ value: { transcriptPath: '/s/p/old.jsonl' } }))
+    on('session.id', () => ({ value: 'new' }))
+    on('fs.stat', (_, e) => e.path in files
+      ? { value: { kind: 'file' as const, size: (files[e.path] ?? '').length, mtimeMs: 0, isLink: false } }
+      : { deny: 'no such file' })
+    on('fs.read', (_, e) => {
+      const text = files[e.path]
+      return text === undefined ? { deny: 'no such file' }
+        : { value: text.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? text.length)) }
+    })
+    expect(await shown($, await reply($, 'f1', true))).toEqual(['> 2026-10-12 23:10:31'])
+  })
+
+test('a session id with no file of its own leaves the file transcriptPath names', async ($, on) => {
+  transcript(on, '/s/q/kept.jsonl', { text: row('q1', SOW) + '\n' })
+  on('session.id', () => ({ value: 'elsewhere' }))
+  expect(await shown($, await user($, 'q1'))).toEqual(['> 2026-10-12 23:10:20'])
+})
+
 test('a transcript larger than one read is read in ranges, a row across their edge included', async ($, on) => {
   const filler = JSON.stringify({ type: 'attachment', note: 'seed '.repeat(2000) }) + '\n'
   let before = ''

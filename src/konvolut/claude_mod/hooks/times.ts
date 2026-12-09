@@ -57,6 +57,22 @@ async function catchUp($: EngineInterface, path: string): Promise<void> {
   }
 }
 
+/** The session's transcript file. Claude Code can move a running session to a new file named by a new session id
+ * (a fork: in one live session, after a login to the account again, the rows that followed were not found in the
+ * file transcriptPath named, and showed the time they were drawn): the file of the session's current id, when it
+ * is there, is taken over transcriptPath (after /branch both name the new one). Rejects when there is none. */
+async function transcript($: EngineInterface): Promise<string> {
+  const path = (await $.session.info()).transcriptPath
+  if (!path) throw new Error('no transcript')
+  try {
+    const current = path.slice(0, path.lastIndexOf('/') + 1) + (await $.session.id()) + '.jsonl'
+    if (current !== path && (await $.fs.stat(current)).kind === 'file') return current
+  } catch {
+    // no id, or no file of it: the path Claude Code gives
+  }
+  return path
+}
+
 /** The time of the transcript row with this id, or undefined when the file was read and does not hold it (a row
  * that has just arrived). Rejects when the session keeps no transcript or reading it failed: then no time is
  * known, and the clock's would make an old row look new. A row's id and time never change, so a known one is
@@ -64,8 +80,7 @@ async function catchUp($: EngineInterface, path: string): Promise<void> {
 async function timeOf($: EngineInterface, id: string): Promise<number | undefined> {
   const known = index?.times.get(id)
   if (known !== undefined) return known
-  const path = (await $.session.info()).transcriptPath
-  if (!path) throw new Error('no transcript')
+  const path = await transcript($)
   const run = reading.then(() => catchUp($, path))
   reading = run.catch(() => undefined)        // the next reading goes on from where this one stopped
   await run
@@ -85,6 +100,22 @@ type Site = Parameters<EngineInterface['ui']['resolve']>[0] & { requestId: strin
 //   a blank line, the time, then the row, which can cover nothing.
 type Place = 'on' | 'above' | 'apart'
 
+// the clock's time each row the file does not hold was first shown with (one drawn as it arrived): a row drawn again
+// (a resize, a scroll in the fullscreen layout, another view) keeps it rather than taking the time of that drawing,
+// until the file holds the row and its own time
+const shown = new Map<string, number>()
+
+/** The time to show for a row: its own from the file, else the one it was first shown with, else now. Rejects as
+ * timeOf does, or when the clock fails. */
+async function timeFor($: EngineInterface, id: string): Promise<number> {
+  const known = (await timeOf($, id)) ?? shown.get(id)
+  if (known !== undefined) return known
+  const now = await $.clock.now()
+  const ms = shown.get(id) ?? now      // a drawing of the row that overlapped this one may have kept its time already
+  shown.set(id, ms)
+  return ms
+}
+
 // whether the transcript is drawn in full (the detailed view, ctrl+o, or --verbose): the person's message rows say
 // so (isExpanded), a reply's rows do not, and the rows are drawn from the top, a message before its reply
 let expanded = false
@@ -93,7 +124,7 @@ async function withTime($: EngineInterface, e: Site, node: RenderElement, place:
   if (e.surface !== 'terminal') return node
   let ms: number | undefined
   try {
-    ms = (await timeOf($, e.requestId)) ?? await $.clock.now()
+    ms = await timeFor($, e.requestId)
   } catch {
     return node
   }
