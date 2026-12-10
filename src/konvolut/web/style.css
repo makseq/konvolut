@@ -332,30 +332,31 @@ kbd {
 .node .bg { display: none; }
 .node.has-bg .bg { display: inline; }
 .node.is-dim .bg { opacity: 0.75; }
-/* The moving marks (js/marks.js), drawn only while they mean something. The agent is working, or background tasks
-   run: a ring in the topic's colour turns round the dot, one turn in 1.3 s, its head bright, its tail fading out.
-   It turns about the dot's centre: its box (an invisible whole circle included) is centred there. Weaker on a
-   dimmed topic, but still there */
-.spin { pointer-events: none; transform-box: fill-box; transform-origin: center; animation: spin 1.3s linear infinite; }
-.spin .spin-box { fill: none; stroke: none; }
+/* The moving marks (js/marks.js), drawn only while they mean something. Each is a box in the SVG (a foreignObject)
+   holding a div that moves and, in it, the drawing, which holds still: Chrome moves the div on its compositor
+   thread (marks.js says why). The agent is working, or background tasks run: a ring in the topic's colour turns
+   round the dot, one turn in 1.3 s, its head bright, its tail fading out. The div turns about its middle, which is
+   the dot's centre. Weaker on a dimmed topic, but still there */
+.spin, .wave { pointer-events: none; }
+.spin-turn, .wave-ring { width: 100%; height: 100%; }
+.spin svg, .wave svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.spin-turn { animation: spin 1.3s linear infinite; }
 .spin path { fill: none; stroke: var(--c-topic); stroke-width: 2.4; }
 .node.is-dim .spin { opacity: 0.45; }
 @keyframes spin { to { transform: rotate(360deg); } }
 /* The "?" or the reply dot needs the owner: two rings in the reply colour, half a period apart, come out from under
-   the mark and grow (to --wave-scale, set per mark); each fades in at the mark's edge and is gone again when it has
-   grown, so no ring is seen to start or stop. The line keeps its width as the ring grows. Its colour (--c-wave)
-   holds its strength in each scheme; weaker on a dimmed topic */
-.wave {
-  fill: none; stroke: var(--c-wave); stroke-width: 2; opacity: 0; pointer-events: none; vector-effect: non-scaling-stroke;
-  transform-box: fill-box; transform-origin: center; --wave-peak: 1;
-  animation: wave 2.4s cubic-bezier(0.25, 0.1, 0.35, 1) infinite;
-}
-.wave-2 { animation-delay: -1.2s; }
-.node.is-dim .wave { --wave-peak: 0.53; }
+   the mark and grow. Each is drawn at its full size and starts shrunk to the mark's edge (--wave-from, set per
+   mark); it fades in there and is gone again when it has grown, so no ring is seen to start or stop. Its line
+   (--wave-line, set per mark) grows with it: the compositor scales the drawing, line and all. Its colour
+   (--c-wave) holds its strength in each scheme; weaker on a dimmed topic */
+.wave circle { fill: none; stroke: var(--c-wave); stroke-width: var(--wave-line); }
+.wave-ring { opacity: 0; animation: wave 2.4s cubic-bezier(0.25, 0.1, 0.35, 1) infinite; }
+.wave-2 .wave-ring { animation-delay: -1.2s; }
+.node.is-dim .wave { opacity: 0.53; }
 @keyframes wave {
-  0% { transform: scale(1); opacity: 0; }
-  22% { opacity: var(--wave-peak); }
-  100% { transform: scale(var(--wave-scale)); opacity: 0; }
+  0% { transform: scale(var(--wave-from)); opacity: 0; }
+  22% { opacity: 1; }
+  100% { transform: scale(1); opacity: 0; }
 }
 .node .label {
   font: 500 13px var(--font); fill: var(--c-ink); text-anchor: middle;
@@ -750,6 +751,6 @@ details.sub > summary:hover { color: var(--c-ink); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
   /* nothing turns or ripples: a dashed rim marks the working agent instead, the red marks stand still */
-  .spin, .wave { animation: none; display: none; }
+  .spin, .wave { display: none; }
   .node.is-working .dot, .lg .workdot { stroke: var(--c-ink); stroke-width: 2; stroke-dasharray: 3 2; }
 }
