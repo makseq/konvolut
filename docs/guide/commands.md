@@ -144,8 +144,8 @@ The texts a session gets before your messages point to this command when a list 
 
 ## Topic ids
 
-Every topic has an id, a short form of its name: `first` for the topic a fresh map starts with,
-`garden_beds` for a topic called "Garden beds". The commands `focus`, `note`, `read` and `print-command` take it.
+Every topic has an id, a short form of the name it was made with (renaming a topic keeps its id): `first`
+for the topic a fresh map starts with, `garden_beds` for a topic called "Garden beds". The commands `focus`, `note`, `read` and `print-command` take it.
 
 How an id is made from the name:
 

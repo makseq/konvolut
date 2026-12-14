@@ -16,6 +16,7 @@ const PATHS = {
   search: ['M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4.2-4.2'],  // a lens: ask the session to check
   build: ['M14 6l4 4M4 20l9-9M12 4l8 8-3 3-8-8z'],               // a hammer: ask the session to implement a debt
   archive: ['M3 5h18v4H3zM5 9v10h14V9M10 13h4'],                   // a box: archive a conclusion
+  trash: ['M4 7h16M10 3h4M6 7l1 13h10l1-13M10 11v6M14 11v6'],       // a bin: delete the topic
   inbox: ['M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z'],             // a tray: ask the session to sort out the inbox
   link: ['M10 13.5a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2M14 10.5a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2'],
   list: ['M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01'],    // the legend

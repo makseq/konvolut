@@ -123,8 +123,10 @@ class MapState:
 
 # ---------- creating a topic ----------
 
-def make_id(name, taken, cards_dir):
-    """A short id from the name: ASCII letters, digits and '_'. Names without Latin letters get 'topic'."""
+def make_id(name, taken, cards_dir, deleted_dir=None):
+    """A short id from the name: ASCII letters, digits and '_'. Names without Latin letters get 'topic'. Never the id
+    of a card file there is, nor of a deleted topic (its folder in deleted_dir): the map's marks of a session and its
+    imported messages are kept by id."""
     s = unicodedata.normalize('NFKD', name.lower()).encode('ascii', 'ignore').decode('ascii')
     s = re.sub(r'[^a-z0-9]+', '_', s).strip('_')
     if len(s) > 24:
@@ -134,7 +136,8 @@ def make_id(name, taken, cards_dir):
     if not s or s[0].isdigit():
         s = 'topic' + ('_' + s if s else '')
     base, n = s, 2
-    while s in taken or os.path.exists(os.path.join(cards_dir, s + '.md')):
+    while (s in taken or os.path.exists(os.path.join(cards_dir, s + '.md'))
+           or deleted_dir and os.path.exists(os.path.join(deleted_dir, s))):
         s = '%s_%d' % (base, n)
         n += 1
     return s
@@ -180,7 +183,8 @@ def create_topic(inst, name, thought='', mode='conclusions_only', near_id=None):
         near = by_id.get(near_id) if near_id else None
         if near_id and not near:
             raise KonvolutError('No such topic: %s' % near_id)
-        t = new_topic(make_id(name, set(by_id), inst.cards_dir), name, near['family'] if near else 'other', thought)
+        t = new_topic(make_id(name, set(by_id), inst.cards_dir, inst.deleted_dir), name,
+                      near['family'] if near else 'other', thought)
         place_topic(st, t, near)
         if near and mode:
             st['links'].append({'from': t['id'], 'to': near['id'], 'mode': mode})
@@ -212,6 +216,63 @@ def add_named_topic(inst, st, tid, label, name, family, about=''):
     if not os.path.exists(inst.card_path(tid)):
         atomic_write(inst.card_path(tid), cards.new_card_text(name, about))
     return t
+
+
+# ---------- renaming and deleting a topic ----------
+
+def rename_topic(inst, tid, name):
+    """Gives topic tid the full name `name`. Its short name, the one the map shows, follows when it was the old name's
+    own shortening (a topic made on the map) and stays when it was chosen apart from the name (an imported topic's).
+    The title line of its card follows too. Returns the topic as stored."""
+    name = cards.one_line(name)
+    if not name:
+        raise KonvolutError('A topic needs a name.')
+    if len(name) > 200:
+        raise KonvolutError('The name is too long: at most 200 characters.')
+
+    def fn(st):
+        t = topics_by_id(st).get(tid)
+        if t is None:
+            raise KonvolutError('No such topic: %s' % tid)
+        if t['label'] == short_label(t['name']):
+            t['label'] = short_label(name)
+        t['name'] = name
+        return dict(t)
+    t = MapState(inst).update(fn)
+    cards.set_title(inst, tid, name)
+    return t
+
+
+def delete_topic(inst, tid):
+    """Takes topic tid off the map with its links (another topic becomes the default one if it was) and, under the same
+    lock, moves its card and its imported conversation into deleted/<id>/, with topic.json: the topic and its links as
+    state.json had them, so it can be put back by hand. The last topic of a map stays.
+    Returns (the topic as it was stored, the folder)."""
+    def fn(st):
+        t = topics_by_id(st).get(tid)
+        if t is None:
+            raise KonvolutError('No such topic: %s' % tid)
+        if len(st['topics']) < 2:
+            raise KonvolutError('The last topic of the map cannot be deleted.')
+        links = [l for l in st['links'] if tid in (l['from'], l['to'])]
+        st['topics'] = [o for o in st['topics'] if o['id'] != tid]
+        st['links'] = [l for l in st['links'] if tid not in (l['from'], l['to'])]
+        if st['default'] == tid:
+            st['default'] = st['topics'][0]['id']
+        base = d = os.path.join(inst.deleted_dir, tid)
+        n = 2
+        while os.path.exists(d):
+            d = '%s_%d' % (base, n)
+            n += 1
+        os.makedirs(d)
+        for src, name in ((inst.card_path(tid), 'card.md'), (os.path.join(inst.history_dir, tid + '.md'), 'history.md')):
+            if os.path.exists(src):
+                os.replace(src, os.path.join(d, name))
+        atomic_write(os.path.join(d, 'topic.json'), json.dumps(
+            {'deleted': datetime.datetime.now().isoformat(timespec='seconds'), 'topic': t, 'links': links},
+            ensure_ascii=False, indent=1) + '\n')
+        return t, d
+    return MapState(inst).update(fn)
 
 
 # ---------- a new home ----------

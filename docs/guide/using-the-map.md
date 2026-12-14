@@ -103,12 +103,31 @@ the family's name next to the topic's name.
 - Families take the first five colours of the page's palette. In the card's Settings tab a topic can
   instead get a colour of its own, one of eight; "As the family" goes back to the family's colour.
 
-Each topic also has an **id**, a short form of its name used by the commands (see
+Each topic also has an **id**, a short form of the name it was made with, used by the commands (see
 [Topic ids](commands.md#topic-ids)).
 
-**What cannot be done yet:** Konvolut has no way to rename a topic (the first one keeps the name "First
-topic"), to delete one, or to move one to another family: neither the page nor a command does it. A
-topic's description is the About section of its card file, which you can edit by hand (see
+**To rename a topic**, click its name at the top of its card: the name becomes a field. Enter saves the
+new name, Esc leaves it as it was, and a click elsewhere saves it too. The full name changes everywhere, and
+so does the title line of the card file; the topic keeps its id (the commands still take the old one). The short name on the map follows when it was the old name's
+shortening, as for a topic made on the map; a short name chosen apart from the name (an imported topic's)
+stays.
+
+**To delete a topic**, open its card's Settings tab and press "Delete topic..." in the danger zone at the
+bottom. The dialog asks whether the topic's Claude Code session goes too:
+
+- The topic leaves the map with its links, and its session in the terminal ends. If it was the current
+  topic, a neighbour on the map becomes current.
+- Its card file and its imported conversation are not lost: they move to the folder `deleted/<id>/` of the
+  map, with `topic.json`, the topic and its links as the map had them. A topic made on the map never gets a
+  deleted topic's id; importing a conversation again (`konvolut migrate`) can bring a topic back under its id.
+- With "Delete its Claude Code session too?" ticked, the files of the topic's own conversation go for good,
+  so `claude --resume` no longer finds it. Left unticked, the conversation stays in Claude Code. A
+  conversation the topic went on in under another id is kept either way, and the message names it: after
+  `/clear` or `/resume` it may be another topic's, and after `/bg` it still runs outside the terminal.
+- The last topic of a map cannot be deleted. With kitty as the terminal, close the topic's tab first.
+
+**What cannot be done yet:** a topic cannot be moved to another family: neither the page nor a command
+does it. A topic's description is the About section of its card file, which you can edit by hand (see
 [The card file](files-and-configuration.md#the-card-file)).
 
 ## The card
@@ -133,7 +152,8 @@ The card has four tabs; the browser remembers the one you chose:
 - **Conversation**: the topic's messages, imported earlier messages first, then its own session's (Ctrl+F
   searches them, see [Search](#search)). It
   reads as a conversation, oldest first.
-- **Settings**: the topic's links in both directions, its colour and its description.
+- **Settings**: the topic's links in both directions, its colour, its description and the danger zone, which
+  deletes the topic.
 
 The lists of notes, debts and conclusions show the newest item first. File paths and text written in
 backticks in an item are shown as code.

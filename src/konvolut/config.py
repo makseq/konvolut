@@ -176,6 +176,7 @@ class Instance:
         self.settings_dir = os.path.join(self.run_dir, 'settings')
         self.activity_dir = os.path.join(self.run_dir, 'activity')
         self.refs_dir = os.path.join(self.run_dir, 'refs')
+        self.deleted_dir = os.path.join(self.home, 'deleted')   # what deleted topics leave behind (state.delete_topic)
         self.claude_mod_dir = os.path.join(self.run_dir, 'claude-mod')
         self.hook_log = os.path.join(self.run_dir, 'hook-errors.log')
         self.sock = env.get('KONVOLUT_SOCK') or os.path.join(self.run_dir, 'kitty.sock')

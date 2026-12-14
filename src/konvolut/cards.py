@@ -388,6 +388,18 @@ def new_card_text(title, about):
                       '## Conclusions', '', '## Debts', '', '## Inbox', ''])
 
 
+def set_title(inst, tid, title):
+    """The card's title line ("# ..." before its first section) becomes `title` (a renamed topic)."""
+    def fn(card):
+        line = '# ' + one_line(title)
+        i = next((i for i, x in enumerate(card.head) if x.startswith('# ')), None)
+        if i is None:
+            card.head.insert(0, line)
+        else:
+            card.head[i] = line
+    update_card(inst, tid, fn, title)
+
+
 def debt_state(it, day=None):
     """open | deferred | done | dropped; a deferral whose date has come counts as open again."""
     if it['status'] != 'deferred':

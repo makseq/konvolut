@@ -112,6 +112,42 @@ def test_sessions_are_listed_in_the_order_they_were_opened(tmux, tmp_path):
 
 
 @needs_tmux
+def test_close_tab_ends_the_session_and_waits_for_its_programs(tmux, tmp_path):
+    """A deleted topic's session: tmux closes it, and close_tab returns once the pane's shell and the program under it
+    have exited (as claude.topic_command runs Claude Code under a shell), even one that takes a moment on SIGHUP."""
+    pidfile = tmp_path / 'pid'
+    child = "trap 'sleep 0.4; exit 0' HUP; echo $$ > %s; while :; do sleep 0.05; done" % pidfile
+    assert tmux.open_tab('garden', 'Garden', 'Garden', str(tmp_path), {}, ['bash', '-c', 'bash -c "$0"; true', child],
+                         False)[0]
+    assert tmux.open_tab('shed', 'Shed', 'Shed', str(tmp_path), {}, ['sleep', '30'], True)[0]
+    assert wait_for(lambda: pidfile.exists() and pidfile.read_text().strip())
+    pid = int(pidfile.read_text())
+    started = time.monotonic()
+    assert tmux.close_tab('garden') is True
+    assert time.monotonic() - started >= 0.3                         # it waited for the program's own exit
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    assert names(tmux) == ['shed'] and tmux.active is None
+    assert tmux.close_tab('garden') is True                          # no session: nothing to end
+    assert tmux.close_tab('Garden;x') is True and names(tmux) == ['shed']
+
+
+@needs_tmux
+def test_close_tab_gives_up_on_a_program_that_does_not_exit(tmux, tmp_path):
+    """A program that ignores SIGHUP outlives the wait: close_tab says so, and the map keeps the session's files."""
+    pidfile = tmp_path / 'pid'
+    child = "trap '' HUP TERM; echo $$ > %s; while :; do sleep 0.05; done" % pidfile
+    assert tmux.open_tab('garden', 'Garden', 'Garden', str(tmp_path), {}, ['bash', '-c', 'bash -c "$0"; true', child],
+                         False)[0]
+    assert wait_for(lambda: pidfile.exists() and pidfile.read_text().strip())
+    pid = int(pidfile.read_text())
+    try:
+        assert tmux.close_tab('garden', wait=0.3) is False
+    finally:
+        os.kill(pid, 9)
+
+
+@needs_tmux
 def test_a_new_session_waits_for_the_page(tmp_path):
     """The command starts once a client is attached or after attach_wait, so it can start at its frame's size."""
     conf = tmp_path / 'tmux.conf'

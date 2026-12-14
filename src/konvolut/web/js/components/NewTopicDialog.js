@@ -13,7 +13,7 @@ let back = null;           // where the focus goes back to when the dialog close
 let backTerm = false;      // ... or the terminal, when the dialog was opened from there
 
 export function openNew() {
-  if (!store.live || store.oldServer || store.searchOpen) return;
+  if (!store.live || store.oldServer || store.searchOpen || store.delOpen) return;
   backTerm = keyboardInTerminal();
   back = document.activeElement;
   const t = store.byId[store.cur];

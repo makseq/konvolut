@@ -438,6 +438,18 @@ kbd {
 .c-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .c-head .fam { flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-ink-2); }
 .c-name { flex: 1 1 auto; min-width: 0; margin: 0; font: 700 20px/1.25 var(--font); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+/* the title renames the topic: a button that looks like the title, a quiet wash under it on hover; pressed, a field of
+   the same type and place */
+.c-name-btn {
+  margin: 0 -4px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: inherit;
+  font: inherit; letter-spacing: inherit; text-align: left; overflow-wrap: anywhere; cursor: text;
+}
+.c-name-btn:hover { background: var(--c-wash); }
+.c-name-in {
+  display: block; width: calc(100% + 8px); margin: -3px -4px; padding: 2px 3px; border: 1px solid var(--c-accent);
+  border-radius: 6px; background: var(--c-panel); color: inherit; font: inherit; letter-spacing: inherit;
+}
+.c-name-in:focus { outline: none; box-shadow: 0 0 0 3px var(--c-accent-wash); }
 /* the card has new items: its tooltip says what "new" means and since when */
 .new-star { margin-left: 3px; color: var(--c-new); cursor: help; }
 /* the tab strip, and the panel of the selected tab under it; [hidden] is spelled out, so a display set on
@@ -467,7 +479,18 @@ kbd {
   .c-cols > .sec:first-child { padding-right: 0; }
   .c-cols > .sec + .sec { margin-top: 16px; padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--c-rule); }
 }
-.c-color-sec, .c-about-sec { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--c-rule); }
+.c-color-sec, .c-about-sec, .c-danger-sec { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--c-rule); }
+/* the danger zone: one row in a frame of the red, its button in the red */
+.danger {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--c-reply) 45%, var(--c-rule)); border-radius: 8px;
+}
+.danger-text { min-width: 0; flex: 1 1 260px; }
+.danger-text strong { display: block; margin-bottom: 2px; font-size: 14px; }
+.act.is-danger { border-color: var(--c-reply); color: var(--c-reply); font-weight: 600; }
+.act.is-danger .ico { color: inherit; }
+.act.is-danger:hover { background: var(--c-reply-wash); }
+.act.is-danger:hover .ico { color: inherit; }
 /* the topic's colour: "As the family" and the palette, radio buttons drawn as swatches (the button itself is an
    invisible layer over its swatch, so it takes the clicks and the keys); the chosen colour is ringed, "As the family"
    chosen is a pill in the accent, as a pressed switch is */
@@ -710,6 +733,16 @@ details.sub > summary:hover { color: var(--c-ink); }
 .dlg-btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .dlg-btns .act { min-height: 34px; padding: 0 16px; font-size: 14px; }
 .dlg-btns .act:not(.is-primary) { border-color: var(--c-rule); }
+.dlg-btns .act.is-danger { border-color: var(--c-reply); background: var(--c-reply); color: var(--c-on-accent); }
+.dlg-btns .act.is-danger:hover { background: color-mix(in srgb, var(--c-reply) 86%, var(--c-ink)); }
+.dlg code { font-family: var(--mono, monospace); font-size: 0.92em; }
+/* the dialog that deletes a topic: its one question, a checkbox in a frame */
+.dd-check {
+  display: flex; gap: 10px; align-items: flex-start; margin: 0 0 16px; padding: 10px 12px;
+  border: 1px solid var(--c-rule); border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.dd-check input { flex: none; margin: 3px 0 0; accent-color: var(--c-reply); }
+.dd-sub { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 400; line-height: 1.5; color: var(--c-ink-2); }
 .dlg-err { margin: 10px 0 0; color: var(--c-reply); font-size: 13px; font-weight: 600; }
 .dlg-err:empty { display: none; }
 

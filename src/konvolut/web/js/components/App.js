@@ -1,5 +1,6 @@
 // The page: header, message bar, map, the bar that shares the height between the map and the card, the
-// card (its tabs hold the conversation too), the new-topic dialog, the search dialog and the toast. App is the
+// card (its tabs hold the conversation too), the new-topic dialog, the dialog that deletes a topic, the search dialog
+// and the toast. App is the
 // only component that follows the store; the rest re-render with it.
 // With the terminal in the window, the terminal pane and its divider come first and the rest is the
 // side on the right. The pane is always the first child, so its element (and the frames in it) is never
@@ -14,6 +15,7 @@ import { MapCanvas } from './MapCanvas.js';
 import { MapSplit } from './MapSplit.js';
 import { Card } from './Card.js';
 import { NewTopicDialog } from './NewTopicDialog.js';
+import { DeleteDialog } from './DeleteDialog.js';
 import { SearchDialog } from './SearchDialog.js';
 import { Toast } from './Toast.js';
 import { TerminalPane } from './TerminalPane.js';
@@ -40,6 +42,7 @@ export function App() {
       <${SettingsPanel} />
     </div>
     <${NewTopicDialog} />
+    <${DeleteDialog} />
     <${SearchDialog} />
     <${Toast} />`;
 }

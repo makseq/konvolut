@@ -1,6 +1,6 @@
-// The card of the current topic: its head, and under it four tabs: Debts (the inbox on the left, the
-// debts on the right), Conclusions, Conversation (HistoryPanel.js) and Settings (the links both ways, the
-// topic's colour and its description). The panels of all tabs stay drawn; the ones not selected are only hidden.
+// The card of the current topic: its head (its title renames the topic), and under it four tabs: Debts (the inbox on
+// the left, the debts on the right), Conclusions, Conversation (HistoryPanel.js) and Settings (the links both ways,
+// the topic's colour, its description and the danger zone, which deletes the topic). The panels of all tabs stay drawn; the ones not selected are only hidden.
 //
 // What the owner is typing or choosing lives in the components (useState), not in the card data, so a
 // redraw of the card (a poll, an answer) never touches it: the quick-add fields and the link form keep
@@ -24,7 +24,7 @@ import { html, useState, useRef, useEffect, useLayoutEffect, useMemo } from '../
 import { store, setState, TABS, TAB_KEY } from '../store.js';
 import { MODES, MODE_SHORT, MODE_LONG, COLOR_NAMES } from '../constants.js';
 import { visitTime, addDays } from '../dates.js';
-import { call, request, focusTopic, loadCard } from '../api.js';
+import { call, request, focusTopic, loadCard, renameTopic } from '../api.js';
 import { askView } from '../view.js';
 import { icon } from '../icons.js';
 import { splitRich } from '../rich.js';
@@ -34,6 +34,7 @@ import { colorClass } from './MapCanvas.js';
 import { toast } from './Toast.js';
 import { HistoryPanel, onConversationKey } from './HistoryPanel.js';
 import { TopicChooser, ModeChooser, ModeLine, place } from './Choosers.js';
+import { openDelete } from './DeleteDialog.js';
 
 // A focused control whose row moves to another list (a debt marked done, a note marked read) is a new
 // element after the redraw. rememberFocus() notes, before a new card is applied, the control's key
@@ -592,14 +593,59 @@ function About({ c }) {
   </section>`;
 }
 
+// The danger zone, last in the tab: deleting the topic. DeleteDialog.js asks first, and whether the topic's Claude
+// Code session goes too. The last topic of a map cannot be deleted.
+function Danger() {
+  const t = store.byId[store.cur], last = store.topics.length < 2;
+  return html`<section className="sec c-danger-sec" aria-labelledby="h-danger">
+    <h3 id="h-danger">Danger zone</h3>
+    <div className="danger">
+      <div className="danger-text">
+        <strong>Delete this topic</strong>
+        <p className="set-note">${last ? 'The last topic of the map cannot be deleted.'
+          : html`It leaves the map with its links. Its card is kept in the map's folder <code className="path">deleted</code>.`}</p>
+      </div>
+      <button type="button" className="act is-danger" id="del-open" aria-disabled=${last || !t ? 'true' : null}
+        onClick=${function () { if (!last && t) openDelete(); }}>${icon('trash')}Delete topic…</button>
+    </div>
+  </section>`;
+}
+
 /* ---------- the card ---------- */
 
 // The head: the colour, the family and the title. The description is the title's tooltip once the card on screen
 // is the current topic's. When that card has new items, an asterisk in the colour of "new" follows the title; its
 // own tooltip (and, for a screen reader, its label) says what "new" means: added or changed since the owner last
 // left this topic, which it dates.
+// The title is a button that renames the topic: a press makes it a field with the name chosen. Enter saves a changed
+// name (api.js renameTopic), Esc leaves the name as it was; both give the keyboard back to the title. Leaving the
+// field any other way saves too: a click elsewhere, or another topic chosen (a dot, Ctrl+Tab), which takes the field
+// away. The name goes to the topic it was typed for. The editing ends once: the field's own blur, which the browser
+// also sends when the field goes away, finds it ended already (`editing` is shared by every render).
 function CardHead({ c }) {
   const t = store.byId[store.cur], own = !!c && c.id === store.cur;
+  const [edit, setEdit] = useState(null);        // {id, text} while the title is a field
+  const editing = useRef(null), field = useRef(null), btn = useRef(null), back = useRef(false);
+  const on = !!edit && !!t && edit.id === t.id;
+  useEffect(function () { if (edit && !on) { editing.current = null; setEdit(null); } });
+  useLayoutEffect(function () {
+    if (on) { field.current.focus(); field.current.select(); }
+    else if (back.current) { back.current = false; if (btn.current) btn.current.focus(); }
+  }, [on]);
+  function start() {
+    if (!t || store.oldServer) return;
+    editing.current = t.id;
+    setEdit({ id: t.id, text: t.name });
+  }
+  function finish(save, refocus) {
+    const id = editing.current;
+    if (!id || !edit) return;
+    editing.current = null;
+    back.current = refocus;
+    const name = edit.text.replace(/\s+/g, ' ').trim(), was = store.byId[id];
+    setEdit(null);
+    if (save && name && was && name !== was.name) renameTopic(id, name);
+  }
   const about = own && c.about ? c.about : undefined;
   const anyNew = own && c.conclusions.concat(c.debts, c.notes, c.sees, c.seen_by).some(function (x) { return x.new; });
   const lv = anyNew ? visitTime(c.last_visit) : null;
@@ -608,7 +654,18 @@ function CardHead({ c }) {
   return html`<div className="c-head">
     <span className=${t ? 'swatch ' + colorClass(t) : 'swatch'} id="c-swatch"></span>
     <span className="fam" id="c-fam">${t ? (store.live.families || {})[t.family] || '' : ''}</span>
-    <h2 className="c-name" id="c-name" title=${about}>${t ? t.name : '…'}${anyNew
+    <h2 className="c-name" id="c-name">${on
+      ? html`<input type="text" className="c-name-in" id="c-name-in" ref=${field} value=${edit.text} maxLength="200"
+          aria-label="Topic name" autoComplete="off" spellCheck="false"
+          onInput=${function (e) { const v = e.currentTarget.value; setEdit(function (x) { return x && { id: x.id, text: v }; }); }}
+          onKeyDown=${function (e) {
+            if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); finish(true, true); }
+            else if (e.key === 'Escape') { e.preventDefault(); finish(false, true); }
+          }}
+          onBlur=${function () { finish(true, false); }} />`
+      : html`<button type="button" className="c-name-btn" id="c-name-btn" ref=${btn} disabled=${!t}
+          title=${(about ? about + '\n\n' : '') + 'Click to rename the topic'}
+          onClick=${start}>${t ? t.name : '…'}</button>`}${anyNew && !on
       ? html`<span className="new-star" id="c-new" role="img" aria-label=${what} title=${what}>*</span>` : null}</h2>
   </div>`;
 }
@@ -717,6 +774,7 @@ export function Card() {
         </div>
         <${ColorRow} />
         <${About} c=${c} />
+        <${Danger} />
       <//>
     </div>
   </section>`;

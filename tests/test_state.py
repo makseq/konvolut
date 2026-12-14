@@ -66,6 +66,9 @@ def test_ids_and_labels(tmp_path):
     assert state.make_id('A very long name for a topic that goes on', set(), str(tmp_path)) == 'a_very_long_name_for_a'
     (tmp_path / 'pond.md').write_text('# Pond\n')
     assert state.make_id('Pond', set(), str(tmp_path)) == 'pond_2'
+    (tmp_path / 'deleted' / 'shed').mkdir(parents=True)                # a deleted topic's id is not given again
+    assert state.make_id('Shed', set(), str(tmp_path), str(tmp_path / 'deleted')) == 'shed_2'
+    assert state.make_id('Shed', set(), str(tmp_path)) == 'shed'
     assert state.short_label('Short name') == 'Short name'
     assert state.short_label('A rather long name for the label here') == 'A rather long name for\u2026'
 

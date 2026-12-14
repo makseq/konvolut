@@ -126,9 +126,9 @@ class Launcher:
         if tabs is None:
             self.notice = 'The map terminal is not running: did not open the session of %s.' % self.label(tid)
             return False
-        if any(x['topic'] == tid for x in tabs):
+        t = self.map.topics().get(tid)
+        if t is None or any(x['topic'] == tid for x in tabs):    # a topic deleted meanwhile has no session to start
             return False
-        t = self.map.topics()[tid]
         argv, env = self.command_for(t)
         # if the owner has moved on to another topic meanwhile, open the tab without switching to it
         background = tid != self.current

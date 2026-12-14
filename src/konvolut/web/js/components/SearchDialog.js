@@ -39,7 +39,7 @@ function focusField() {
 // Ctrl+F: the search opens, or, open already, gives the keyboard to its field. Not while the new-topic form is open,
 // nor before the page has the server's state (as openNew). Returns whether it took the key.
 export function openSearch() {
-  if (!store.live || store.oldServer || store.newOpen) return false;
+  if (!store.live || store.oldServer || store.newOpen || store.delOpen) return false;
   if (store.searchOpen) { focusField(); return true; }
   backTerm = keyboardInTerminal();
   back = document.activeElement;
@@ -58,12 +58,13 @@ export function closeSearch(stay) {
 
 // Tab and Shift+Tab while the dialog is open (keys.js): from its last control to its first, from the first to the
 // last, and from outside it (after a click on its text) into it, so the keyboard never reaches the page behind
-export function tabInside(e) {
-  const all = dialog.current ? Array.from(dialog.current.querySelectorAll('input, button, [tabindex="0"]')) : [];
+export function tabInside(e, box) {
+  const d = box || dialog.current;         // another modal dialog (DeleteDialog.js) keeps Tab inside itself too
+  const all = d ? Array.from(d.querySelectorAll('input, button, [tabindex="0"]')) : [];
   if (!all.length) return;
   const first = all[0], last = all[all.length - 1], at = document.activeElement;
   let to = null;
-  if (!dialog.current.contains(at)) to = e.shiftKey ? last : first;
+  if (!d.contains(at)) to = e.shiftKey ? last : first;
   else if (at === (e.shiftKey ? first : last)) to = e.shiftKey ? last : first;
   if (!to) return;
   e.preventDefault();

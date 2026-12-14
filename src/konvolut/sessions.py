@@ -109,6 +109,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import uuid
 
 from .storage import file_sig
@@ -151,6 +152,25 @@ def session_path(session_dir, session_id):
 def session_exists(session_dir, session_id):
     """True when Claude Code has a conversation with this id (then it is resumed, not started)."""
     return os.path.exists(session_path(session_dir, session_id))
+
+
+SESSION_ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+
+
+def delete_session(session_dir, session_id):
+    """Removes Claude Code's files of a session from the project's folder: its conversation (<id>.jsonl) and the folder
+    of its helpers and tool results (<id>/), so `claude --resume` no longer offers it. Anything that is not a session
+    id touches no file. True when there was a conversation file."""
+    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
+        return False
+    path = session_path(session_dir, session_id)
+    had = os.path.isfile(path)
+    if had:
+        os.remove(path)
+    folder = os.path.join(session_dir, session_id)
+    if os.path.isdir(folder) and not os.path.islink(folder):
+        shutil.rmtree(folder)
+    return had
 
 
 def local_ts(ts):

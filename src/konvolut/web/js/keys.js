@@ -7,7 +7,9 @@
 // Ctrl+F opens the search (SearchDialog.js) wherever the keyboard is on the page, in a field and while the
 // settings panel shows too; it is taken in the capture phase, before any control of the page can keep it. Not
 // while the new-topic form is open, nor before the page has the server's state: the browser keeps it then. While
-// the search is open the page's other keys do nothing; Esc closes it, and Tab and Shift+Tab stay inside it.
+// the search is open the page's other keys do nothing; Esc closes it, and Tab and Shift+Tab stay inside it. While the
+// dialog that deletes a topic is open, Esc closes it (not while it deletes), Tab and Shift+Tab stay inside it and the
+// page's own keys do nothing.
 // A control of the card that handles a key itself keeps it from the handler here: the tab strip cancels
 // the arrows it uses (Left, Right, Home, End), the Conversation tab stops the arrows that scroll it, and the
 // choosers of the link form keep every key while their list is open (Choosers.js).
@@ -20,6 +22,7 @@ import { toast } from './components/Toast.js';
 import { setSpace, spaceForMap } from './components/MapCanvas.js';
 import { openNew, closeNew, submitNew } from './components/NewTopicDialog.js';
 import { openSearch, closeSearch, tabInside } from './components/SearchDialog.js';
+import { closeDelete } from './components/DeleteDialog.js';
 import { embedded, keyboardInTerminal, focusTerminal, focusMap, toggleSide, switchTab } from './components/TerminalPane.js';
 import { closeSettings } from './settings.js';
 
@@ -65,6 +68,11 @@ function onKeyDown(e) {
   if (store.searchOpen) {                  // its own keys are the dialog's (SearchDialog.js)
     if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
     else if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) tabInside(e);
+    return;
+  }
+  if (store.delOpen) {                     // the dialog that deletes a topic: Esc closes it, Tab stays inside it
+    if (e.key === 'Escape') { e.preventDefault(); closeDelete(); }
+    else if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) tabInside(e, document.getElementById('dd-form'));
     return;
   }
   if (store.newOpen) {

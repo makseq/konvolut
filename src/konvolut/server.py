@@ -31,6 +31,9 @@ POST /api/topic/create    {name, thought, mode, from}
 POST /api/topic/place     {id, x, y}
 POST /api/topic/color     {id, color}             the topic's own colour, an index into the page's palette;
                                                   null: its family's colour again
+POST /api/topic/rename    {id, name}              the topic's full name (state.rename_topic)
+POST /api/topic/delete    {id, session}           delete the topic; session: true deletes Claude Code's files of its
+                                                  own conversation too (App.api_delete)
 POST /api/link/set        {from, to, mode}
 POST /api/link/remove     {from, to}
 POST /api/debt/add        {id, text}
@@ -66,7 +69,7 @@ from .delivery import Delivery
 from .errors import KonvolutError
 from .history import TopicHistory
 from .launcher import Launcher
-from .state import COLORS, MODE_ORDER, MODES, MapState, create_topic, own_color
+from .state import COLORS, MODE_ORDER, MODES, MapState, create_topic, delete_topic, own_color, rename_topic
 from .storage import file_sig
 from .terminal import KittyTerminal, TmuxTerminal, read_token
 from .visits import Visits, link_fp
@@ -414,6 +417,78 @@ class App:
         log('colour of %s: %s' % (tid, 'the family\'s' if color is None else color))
         return {'ok': True, 'id': tid, 'color': color}
 
+    def api_rename(self, data):
+        tid = self.need_topic(data)
+        t = rename_topic(self.inst, tid, str(data.get('name') or ''))
+        self.map.invalidate()
+        log('renamed %s: %s' % (tid, t['name']))
+        return {'ok': True, 'id': tid, 'name': t['name'], 'label': t['label']}
+
+    def api_delete(self, data):
+        """Deletes a topic (the danger zone of the card's Settings tab). Under the launcher's lock, which every start of a
+        session holds too, so no tab of it can open unseen: the topic leaves the map with its links, no session of it
+        starts any more, and another topic becomes current if it was; its card and imported conversation go to
+        deleted/<id>/ (state.delete_topic). Then its session in the terminal ends, and the marks the map kept of that
+        session go. session: true also deletes Claude Code's files of the topic's own conversation (its session id),
+        once the session has ended; a session that did not end in time keeps them. A conversation it went on in under
+        another id (after /clear, /resume, or /bg, which runs it outside the terminal) is kept: it may still run, or be
+        another topic's; the answer names it. So is its own conversation when another topic's session goes on in it (a
+        /resume of it there). A session the map cannot end (a tab in kitty), or a terminal that does
+        not answer, keeps the topic."""
+        tid = self.need_topic(data)
+        also_session = data.get('session') is True
+        L = self.launcher
+        near = [n for n in self.map.neighbours().get(tid, {}).values() if n]
+        marks = [context.activity_mark(self.inst, tid, k) for k in ('start', 'ask')]
+        with L.cond:
+            tabs = self.terminal.tabs(fresh=True)
+            if tabs is None and self.terminal.can_close:
+                raise KonvolutError('The map terminal does not answer, so the session of %s cannot be ended: try '
+                                    'again in a moment.' % L.label(tid))
+            is_open = any(x['topic'] == tid for x in tabs or [])
+            if is_open and not self.terminal.can_close:
+                raise KonvolutError('Close the tab of %s in the terminal first: the map cannot end a session there.'
+                                    % L.label(tid))
+            if tid in L.queue:
+                L.queue.remove(tid)
+            t, folder = delete_topic(self.inst, tid)
+            self.map.invalidate()
+            moved = L.current == tid
+            if moved:            # a neighbour on the map becomes current, else the default topic
+                by_id = self.map.topics()
+                L.set_current(next((n for n in near if n in by_id), self.map.current()['default']))
+        if moved:
+            L.focus(L.current, 'canvas')                # its session starts as after a click on its dot
+        ended = self.terminal.close_tab(tid) if is_open else True
+        for kind in ('prompt', 'stop', 'ask', 'start'):
+            context.clear_activity(self.inst, tid, kind)
+        for d, ext in ((self.inst.settings_dir, '.json'), (self.inst.startup_dir, '.md'),
+                       (self.inst.delivered_dir, '.json'), (self.inst.refs_dir, '.json')):
+            try:
+                os.remove(os.path.join(d, tid + ext))
+            except FileNotFoundError:
+                pass
+        self._cards.pop(tid, None)
+        # another topic's session may go on in this conversation (a /resume of it there): then it stays
+        used = [o for o in self.map.topics() for k in ('start', 'ask')
+                if (context.activity_mark(self.inst, o, k) or {}).get('session') == t['session']]
+        deleted = (also_session and ended and not used
+                   and sessions.delete_session(self.inst.session_dir(), t['session']))
+        later = list(dict.fromkeys(m['session'] for m in marks if m and isinstance(m.get('session'), str)
+                                   and m['session'] != t['session'] and sessions.session_exists(self.inst.session_dir(),
+                                                                                                m['session'])))
+        log('deleted %s (card in %s%s)' % (tid, folder, ', its Claude Code session too' if deleted else ''))
+        msg = 'Deleted topic "%s". Its card is kept in %s.' % (t['label'], folder)
+        if also_session:
+            msg += (' Its Claude Code session was deleted too.' if deleted else
+                    ' Its Claude Code session is kept: it did not end in time.' if not ended else
+                    ' Its Claude Code session is kept: the session of %s goes on in it.' % L.label(used[0]) if used else
+                    ' It had no Claude Code session.')
+        if also_session and later:
+            msg += (' Its conversation went on in Claude Code session %s (after /clear or /bg); that one is kept.'
+                    % ', '.join(later))
+        return {'ok': True, 'id': tid, 'folder': folder, 'session_deleted': bool(deleted), 'message': msg}
+
     def api_link_set(self, data):
         a, b = self.need_topic(data, 'from'), self.need_topic(data, 'to')
         mode = data.get('mode')
@@ -515,6 +590,10 @@ class App:
             return self.api_place(data)
         if path == '/api/topic/color':
             return self.api_color(data)
+        if path == '/api/topic/rename':
+            return self.api_rename(data)
+        if path == '/api/topic/delete':
+            return self.api_delete(data)
         if path == '/api/link/set':
             return self.api_link_set(data)
         if path == '/api/link/remove':

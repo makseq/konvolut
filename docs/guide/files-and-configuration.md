@@ -186,6 +186,9 @@ A map folder (see [Where a map lives](install.md#where-a-map-lives)) holds:
 - **`cards/`**: one card per topic, `<topic id>.md` (see [The card file](#the-card-file)).
 - **`history/`** (optional): an earlier conversation of a topic as one file, `<topic id>.md`, which the
   session may search.
+- **`deleted/`** (once a topic was deleted): one folder per deleted topic, `<topic id>/`, with its card
+  (`card.md`), its earlier conversation (`history.md`, if it had one) and `topic.json`, the topic and its links
+  as `state.json` had them (see [Topics](using-the-map.md#topics)).
 - **`data/`**:
   - `visits.json`: what you have already seen of each topic (the "new" marks and the reply dot);
   - `past_messages.json` (optional): imported earlier messages for the Conversation tab;

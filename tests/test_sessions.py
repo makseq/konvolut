@@ -253,3 +253,18 @@ def test_question_answered(tmp_path):
     assert not answered(bash_done + [bash_ask] + meta, None, 'Bash')
     assert not answered(bash_done + [bash_ask, later_block, other], None, 'Bash')     # another tool's result
     assert answered(bash_done + [bash_ask] + meta + [bash_result], None, 'Bash')
+
+
+def test_delete_session(tmp_path):
+    """Claude Code's files of one session go: its conversation and its folder of helpers; nothing else, and nothing at
+    all for what is not a session id."""
+    sid, other = '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'
+    for s in (sid, other):
+        (tmp_path / (s + '.jsonl')).write_text('{}\n')
+        (tmp_path / s / 'subagents').mkdir(parents=True)
+    assert sessions.delete_session(str(tmp_path), sid) is True
+    assert sorted(os.listdir(tmp_path)) == [other, other + '.jsonl']
+    assert sessions.delete_session(str(tmp_path), sid) is False      # gone already
+    for bad in ('..', '../x', 'ABCDEF00-0000-4000-8000-000000000002', other + '/..', '', None, 7):
+        assert sessions.delete_session(str(tmp_path), bad) is False
+    assert sorted(os.listdir(tmp_path)) == [other, other + '.jsonl']

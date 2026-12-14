@@ -42,6 +42,9 @@ export const store = {
   newOpen: false,    // the new-topic dialog is open
   newN: 0,           // how many times it was opened (each opening clears its error and focuses the name)
   newLabel: '',      // the current topic when it was opened
+  delOpen: false,    // the dialog that deletes a topic is open (DeleteDialog.js)
+  delN: 0,           // how many times it was opened (each opening clears its choice and its error)
+  delId: null,       // the topic it deletes: the current one when it was opened
   searchOpen: false, // the search dialog is open (SearchDialog.js)
   searchN: 0,        // how many times it was opened (each opening selects the field's text and searches again)
   hints: false,      // Shift is held: the arrow-key caps show at the neighbours

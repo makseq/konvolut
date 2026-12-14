@@ -327,6 +327,198 @@ def test_topic_colour(server, inst):
     assert server.get('/api/card?id=kitchen')[1]['sees'][0]['color'] is None
 
 
+def test_rename_topic(server, inst):
+    """A new full name: in state.json and on the card's title line. The short name the map shows follows when it was the
+    old name's own shortening (Attic) and stays when it was chosen apart from the name (Garden)."""
+    def saved():
+        with open(inst.state_path, encoding='utf-8') as f:
+            return {t['id']: (t['label'], t['name']) for t in json.load(f)['topics']}
+
+    def title(tid):
+        with open(inst.card_path(tid), encoding='utf-8') as f:
+            return f.readline().rstrip('\n')
+
+    v0 = server.get('/api/state')[1]['version']
+    assert server.post('/api/topic/rename', {'id': 'attic', 'name': '  Loft  and   boxes '})[1] == {
+        'ok': True, 'id': 'attic', 'name': 'Loft and boxes', 'label': 'Loft and boxes', 'current': 'kitchen'}
+    assert saved()['attic'] == ('Loft and boxes', 'Loft and boxes') and title('attic') == '# Loft and boxes'
+    assert server.get('/api/state')[1]['version'] != v0
+    # a long name: the short name is its shortening
+    long = 'Loft, boxes, the old lamps and the winter clothes'
+    assert server.post('/api/topic/rename', {'id': 'attic', 'name': long})[1]['label'] == 'Loft, boxes, the old…'
+    # Garden's short name is its own: it stays
+    assert server.post('/api/topic/rename', {'id': 'garden', 'name': 'Garden and orchard'})[1]['label'] == 'Garden'
+    assert saved()['garden'] == ('Garden', 'Garden and orchard') and title('garden') == '# Garden and orchard'
+    c = server.get('/api/card?id=garden')[1]
+    assert (c['name'], len(c['conclusions']), len(c['debts'])) == ('Garden and orchard', 2, 3)   # the card is intact
+    # the links of other cards carry the new name
+    assert [x['name'] for x in server.get('/api/card?id=kitchen')[1]['sees'] if x['to'] == 'garden'] == [
+        'Garden and orchard']
+    v1 = server.get('/api/state')[1]['version']
+    for bad, why in (('', 'A topic needs a name.'), ('  \n ', 'A topic needs a name.'),
+                     ('x' * 201, 'The name is too long: at most 200 characters.')):
+        assert server.post('/api/topic/rename', {'id': 'garden', 'name': bad})[1] == {
+            'ok': False, 'message': why, 'current': 'kitchen'}
+    assert server.post('/api/topic/rename', {'id': 'pond', 'name': 'Pond'})[1]['message'] == 'No such topic: pond'
+    assert server.get('/api/state')[1]['version'] == v1
+
+
+def test_delete_topic(inst, home):
+    """A deleted topic leaves the map with its links; its card and imported conversation are kept in deleted/<id>/ with
+    the topic as state.json had it; its session in the terminal ends and the map's marks of it go; Claude Code's files
+    of its own conversation go only when asked, those of a conversation it went on in never. A current topic gives way
+    to a neighbour. The id is not given again."""
+    term = FakeTerminal()
+    server = make(home, term)
+    try:
+        sd = inst.session_dir()
+        os.makedirs(sd)
+        own = {t['id']: t['session'] for t in MapState(inst).load()['topics']}
+        fork = '00000000-0000-4000-8000-00000000f0f0'     # where kitchen's session went on after a /bg
+        for sid in list(own.values()) + [fork]:
+            with open(sessions.session_path(sd, sid), 'w') as f:
+                f.write('{}\n')
+        os.makedirs(os.path.join(sd, own['kitchen'], 'subagents'))
+        context.record_activity(inst, 'kitchen', 'start', {'offset': 0, 'session': fork})
+        context.record_activity(inst, 'kitchen', 'prompt')
+        context.record_activity(inst, 'garden', 'stop')
+        os.makedirs(inst.settings_dir, exist_ok=True)
+        with open(os.path.join(inst.settings_dir, 'kitchen.json'), 'w') as f:
+            f.write('{}')
+        server.post('/api/focus', {'id': 'kitchen', 'source': 'canvas'})
+        assert wait_for(lambda: [x['topic'] for x in term.list] == ['kitchen'])
+
+        # garden: not open, its session kept
+        r = server.post('/api/topic/delete', {'id': 'garden'})[1]
+        folder = os.path.join(inst.deleted_dir, 'garden')
+        assert r == {'ok': True, 'id': 'garden', 'folder': folder, 'session_deleted': False, 'current': 'kitchen',
+                     'message': 'Deleted topic "Garden". Its card is kept in %s.' % folder}
+        st = server.get('/api/state')[1]
+        assert [t['id'] for t in st['topics']] == ['kitchen', 'attic', 'shed']
+        assert not any('garden' in (l['from'], l['to']) for l in st['links'])
+        assert sorted(os.listdir(folder)) == ['card.md', 'history.md', 'topic.json']
+        assert not os.path.exists(inst.card_path('garden'))
+        assert not os.path.exists(os.path.join(inst.history_dir, 'garden.md'))
+        with open(os.path.join(folder, 'topic.json'), encoding='utf-8') as f:
+            kept = json.load(f)
+        assert kept['topic']['id'] == 'garden' and kept['topic']['session'] == own['garden']
+        assert [(l['from'], l['to']) for l in kept['links']] == [('kitchen', 'garden'), ('garden', 'kitchen')]
+        assert cards.parse_card(open(os.path.join(folder, 'card.md'), encoding='utf-8').read()).items('debts')
+        assert os.path.exists(sessions.session_path(sd, own['garden'])) and term.closed == []
+        assert context.activity_mark(inst, 'garden', 'stop') is None and context.activity_time(inst, 'garden', 'stop') is None
+        assert server.get('/api/card?id=garden')[0] == 404
+        assert server.post('/api/focus', {'id': 'garden', 'source': 'canvas'})[1]['ok'] is False
+
+        # kitchen: current and open, its own session deleted too; the conversation it went on in (after a /bg, run
+        # outside the terminal, or another topic's it resumed) is kept and named
+        context.record_activity(inst, 'kitchen', 'ask', {'offset': 0, 'session': own['attic']})
+        r = server.post('/api/topic/delete', {'id': 'kitchen', 'session': True})[1]
+        assert r['ok'] and r['session_deleted'] is True and r['current'] == 'attic'   # its neighbour below
+        assert r['message'].endswith(' Its Claude Code session was deleted too. Its conversation went on in Claude '
+                                     'Code session %s, %s (after /clear or /bg); that one is kept.' % (fork, own['attic']))
+        assert term.closed == ['kitchen']
+        assert not os.path.exists(sessions.session_path(sd, own['kitchen']))
+        assert not os.path.exists(os.path.join(sd, own['kitchen']))
+        assert os.path.exists(sessions.session_path(sd, fork))
+        assert all(os.path.exists(sessions.session_path(sd, own[t])) for t in ('garden', 'attic', 'shed'))
+        assert not any(os.path.exists(context.activity_path(inst, 'kitchen', k)) for k in ('start', 'prompt', 'ask'))
+        assert not os.path.exists(os.path.join(inst.settings_dir, 'kitchen.json'))
+        st = server.get('/api/state')[1]
+        assert st['current'] == 'attic' and st['default'] == 'attic' and st['links'] == []
+        assert MapState(inst).load()['default'] == 'attic'
+
+        # attic's session went on in pond's conversation (a /resume of it there): pond's file stays
+        pond = server.post('/api/topic/create', {'name': 'Pond', 'mode': 'none', 'from': 'attic'})[1]['id']
+        sid = next(t['session'] for t in MapState(inst).load()['topics'] if t['id'] == pond)
+        with open(sessions.session_path(sd, sid), 'w') as f:
+            f.write('{}\n')
+        context.record_activity(inst, 'attic', 'start', {'offset': 0, 'session': sid})
+        r = server.post('/api/topic/delete', {'id': pond, 'session': True})[1]
+        assert r['ok'] and r['session_deleted'] is False
+        assert r['message'].endswith(' Its Claude Code session is kept: the session of "Attic" goes on in it.')
+        assert os.path.exists(sessions.session_path(sd, sid))
+
+        # a session that does not end in time keeps its files
+        server.post('/api/focus', {'id': 'shed', 'source': 'canvas'})
+        assert wait_for(lambda: 'shed' in [x['topic'] for x in term.list])
+        term.ends = False
+        r = server.post('/api/topic/delete', {'id': 'shed', 'session': True})[1]
+        assert r['ok'] and r['session_deleted'] is False and r['current'] == 'attic'
+        assert r['message'].endswith(' Its Claude Code session is kept: it did not end in time.')
+        assert os.path.exists(sessions.session_path(sd, own['shed']))
+
+        # a terminal that does not answer: the session cannot be ended, the topic stays
+        term.reachable = False
+        r = server.post('/api/topic/delete', {'id': 'attic', 'session': True})[1]
+        assert r['ok'] is False and r['message'] == ('The map terminal does not answer, so the session of "Attic" '
+                                                     'cannot be ended: try again in a moment.')
+        assert os.path.exists(inst.card_path('attic')) and os.path.exists(sessions.session_path(sd, own['attic']))
+        term.reachable = True
+
+        # the last topic stays; a deleted topic's id is not given to a new one
+        r = server.post('/api/topic/delete', {'id': 'attic'})[1]
+        assert r['ok'] is False and r['message'] == 'The last topic of the map cannot be deleted.'
+        assert os.path.exists(inst.card_path('attic'))
+        assert server.post('/api/topic/create', {'name': 'Garden', 'mode': 'none', 'from': 'attic'})[1]['id'] == 'garden_2'
+        assert server.post('/api/topic/delete', {'id': 'pond'})[1]['message'] == 'No such topic: pond'
+    finally:
+        server.close()
+
+
+def test_delete_topic_while_its_session_opens(inst, home):
+    """A start of the topic's session already under way when the delete comes (the launcher opens tabs under its
+    lock): the delete sees the tab and ends it, or the start finds the topic gone. No session of it is left."""
+    class Racy(FakeTerminal):
+        app, opener = None, None
+
+        def tabs(self, fresh=False):
+            out = super().tabs(fresh)
+            if self.app and self.opener is None:
+                L = self.app.launcher
+
+                def start():
+                    with L.cond:
+                        try:
+                            self.started = L.start_tab('garden')
+                        except Exception as e:      # noqa: BLE001 - the launcher thread would die of it
+                            self.started = e
+                self.opener = threading.Thread(target=start)
+                self.opener.start()
+                self.opener.join(0.3)       # while the delete holds the lock the start waits for it
+            return out
+
+    term = Racy()
+    server = Server(Instance(home, env=clean_env(home)), term, launcher_thread=False)
+    try:
+        term.app = server.app
+        assert server.post('/api/topic/delete', {'id': 'garden', 'session': True})[1]['ok']
+        term.opener.join(5)
+        assert term.started is False                 # the start found the topic gone
+        assert 'garden' not in [t['id'] for t in MapState(inst).load()['topics']]
+        assert 'garden' not in [x['topic'] for x in term.list]
+    finally:
+        server.close()
+
+
+def test_delete_topic_open_in_kitty(inst, home):
+    """A session the map cannot end (kitty): the topic is not deleted while its tab is open."""
+    term = FakeTerminal()
+    term.can_close = False
+    server = make(home, term)
+    try:
+        server.post('/api/focus', {'id': 'garden', 'source': 'canvas'})
+        assert wait_for(lambda: [x['topic'] for x in term.list] == ['garden'])
+        r = server.post('/api/topic/delete', {'id': 'garden', 'session': True})[1]
+        assert r['ok'] is False and r['message'] == (
+            'Close the tab of "Garden" in the terminal first: the map cannot end a session there.')
+        assert 'garden' in [t['id'] for t in MapState(inst).load()['topics']] and os.path.exists(inst.card_path('garden'))
+        assert term.closed == []
+        r = server.post('/api/topic/delete', {'id': 'shed'})[1]      # one with no tab open goes
+        assert r['ok'] and 'shed' not in [t['id'] for t in MapState(inst).load()['topics']]
+    finally:
+        server.close()
+
+
 def test_card_actions(server):
     r = server.post('/api/debt/add', {'id': 'attic', 'text': 'Fix the hatch'})[1]
     assert r['ok'] and r['card']['debts'][0]['text'] == 'Fix the hatch' and r['card']['debts'][0]['new'] is False

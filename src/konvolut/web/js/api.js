@@ -86,6 +86,43 @@ export function createTopic(body) {
   return postJson('/api/topic/create', body);
 }
 
+// a server started before it had these changes knows nothing of them
+function oldServerWords(res, what) {
+  return res.message === 'not found' ? Object.assign({}, res, { message: 'Restart the map to ' + what + '.' }) : res;
+}
+
+// A new full name of a topic (the card's head): the page shows it at once, with the short name the server gives
+// back, and reads the map again, which then has it too.
+export function renameTopic(id, name) {
+  return postJson('/api/topic/rename', { id: id, name: name })
+    .then(function (res) { return oldServerWords(res, 'rename topics'); })
+    .catch(function () { return { ok: false, message: NO_SERVER }; })
+    .then(function (res) {
+      if (!res.ok) { toast(res.message || 'Could not rename the topic.'); return res; }
+      const t = store.byId[id];
+      if (t) { t.name = res.name; t.label = res.label; }
+      setState({});
+      poll(true);
+      return res;
+    });
+}
+
+// Deleting a topic (DeleteDialog.js); session: Claude Code's files of its conversation go too. The topic the server
+// makes current instead (a neighbour) is current at once; the map is read again, without the deleted topic.
+export function deleteTopic(id, session) {
+  return postJson('/api/topic/delete', { id: id, session: session })
+    .then(function (res) { return oldServerWords(res, 'delete topics'); })
+    .catch(function () { return { ok: false, message: NO_SERVER }; })
+    .then(function (res) {
+      if (res.ok) {
+        toast(res.message);
+        if (res.current && res.current !== store.cur && store.byId[res.current]) setCur(res.current);
+        poll(true);
+      }
+      return res;
+    });
+}
+
 function setCur(id) {                     // shown at once, the server confirms
   setState({ cur: id });
   askView(true, true);

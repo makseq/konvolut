@@ -239,14 +239,18 @@ def inst(home):
 class FakeTerminal(Terminal):
     """Tabs in memory; open_tab records what would have been started, send_request what would have been typed
     (screen: per topic what its session shows, 'box' when not set: the input box, empty; 'draft': the owner's
-    text in it; 'none': no box, a dialog or a session starting; 'stuck': the request stays in the box)."""
+    text in it; 'none': no box, a dialog or a session starting; 'stuck': the request stays in the box); close_tab
+    records the sessions it ended, which end in time unless `ends` is false."""
 
     takes_requests = True
+    can_close = True
 
     def __init__(self, reachable=True):
         self.reachable = reachable
         self.list = []
         self.opened = []
+        self.closed = []
+        self.ends = True          # close_tab: the session's programs exit in time
         self.raised = 0
         self.screen = {}
         self.sent = []
@@ -273,6 +277,13 @@ class FakeTerminal(Terminal):
 
     def raise_window(self):
         self.raised += 1
+
+    def close_tab(self, topic_id):
+        self.closed.append(topic_id)
+        self.list = [t for t in self.list if t['topic'] != topic_id]
+        for i, t in enumerate(self.list):
+            t['index'] = i + 1
+        return self.ends
 
     def send_request(self, topic_id, text):
         screen = self.screen.get(topic_id, 'box')

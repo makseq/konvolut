@@ -29,9 +29,10 @@ TOPIC_ID = re.compile(r'[a-z0-9_]+')
 
 
 class Terminal:
-    """The terminal window with the topic tabs. takes_requests: send_request works."""
+    """The terminal window with the topic tabs. takes_requests: send_request works; can_close: close_tab works."""
 
     takes_requests = False
+    can_close = False
 
     def tabs(self, fresh=False):
         """[{index (1-based), id, topic, active}], or None when the terminal is not reachable."""
@@ -52,6 +53,33 @@ class Terminal:
         """Types text into the topic's session and submits it, as if the owner had. Returns ('sent', ''),
         ('hold', 'no_box' | 'draft'): it cannot take typed text now, try again later, or ('failed', why)."""
         raise NotImplementedError
+
+    def close_tab(self, topic_id):
+        """Ends the topic's session (a deleted topic) and waits a little for its programs to exit. True when they have,
+        or it had none."""
+        return False
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _with_children(pids):
+    """The processes and their children: a pane's shell and the program it runs (claude.topic_command's wrapper and
+    Claude Code)."""
+    try:
+        out = subprocess.run(['ps', '-A', '-o', 'pid=,ppid='], capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return list(pids)
+    kids = [int(a) for a, b in (line.split() for line in out.splitlines() if len(line.split()) == 2)
+            if a.isdigit() and b.isdigit() and int(b) in pids]
+    return list(pids) + kids
 
 
 def i3_focus(window_class):
@@ -230,6 +258,7 @@ class TmuxTerminal(Terminal):
     opened in the foreground. attach_wait: seconds a new session waits for the page to attach."""
 
     takes_requests = True
+    can_close = True
 
     def __init__(self, tmux, sock, conf, attach_wait=5.0):
         self.tmux = tmux
@@ -294,6 +323,26 @@ class TmuxTerminal(Terminal):
 
     def has_session(self, topic_id):
         return bool(TOPIC_ID.fullmatch(topic_id or '')) and self.run('has-session', '-t', '=' + topic_id)[0] is True
+
+    def close_tab(self, topic_id, wait=5.0):
+        """Ends the topic's tmux session: its programs get SIGHUP. Waits, at most `wait` seconds, until the pane's shell
+        and its children (Claude Code) have exited, so nothing of the session writes its files any more."""
+        if not TOPIC_ID.fullmatch(topic_id or ''):
+            return True
+        ok, out, _ = self.run('list-panes', '-s', '-t', '=' + topic_id, '-F', '#{pane_pid}')
+        if not ok:
+            return ok is False and not self.has_session(topic_id)   # no such session: nothing to end
+        pids = _with_children([int(x) for x in out.split() if x.isdigit()])
+        self.run('kill-session', '-t', '=' + topic_id)
+        self._cache = (0.0, None)
+        if self.active == topic_id:
+            self.active = None
+        end = time.monotonic() + wait
+        while True:
+            pids = [p for p in pids if _alive(p)]
+            if not pids or time.monotonic() >= end:
+                return not pids
+            time.sleep(0.05)
 
     def send_request(self, topic_id, text):
         """Pastes text into Claude Code's input box in the topic's session and presses Enter (the recipe observed in
